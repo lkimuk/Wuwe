@@ -73,6 +73,16 @@ The host runtime can load server definitions from JSON files, initialize process
 
 The listener binds to `127.0.0.1` by default and supports an ephemeral port. Treat broader network exposure as an application security decision; add authentication and transport security outside or around the listener as required.
 
+## Remote HTTP servers
+
+Remote Streamable HTTP servers need no local process to host. `examples/src/mcp_http_client_example.cpp` connects to one directly: it POSTs JSON-RPC to the Floo MCP server at `https://api.getfloo.com/mcp` with Wuwe's `http_client`, mirroring the `mcp_stdio_client` surface (`initialize`, `tools/list`, `tools/call`). Floo builds and runs production web apps with your agent (hosting, Postgres, auth, scheduled jobs, and storage, managed through MCP), so the example lists Floo's tools and can call one, for example `list_apps`:
+
+```bash
+FLOO_KEY=<your Floo API key> ./mcp_http_client_example list_apps
+```
+
+The key is read from the `FLOO_KEY` environment variable and sent as an `Authorization: Bearer` header on every request; the session id returned by `initialize` is echoed back on later requests when the server provides one. Adapt the URL, header, and client info to connect the same way to any other remote MCP server.
+
 ## Security and telemetry
 
 `mcp_access_policy` can restrict tools and resources. `mcp_auth_context` carries host authentication data, and audit callbacks record access decisions.
