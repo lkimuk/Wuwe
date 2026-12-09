@@ -62,7 +62,7 @@ namespace wuwe::agent::llm::detail {
   return parts;
 }
 
-[[nodiscard]] inline void append_gemini_images(
+inline void append_gemini_images(
   nlohmann::json& parts, const ::wuwe::chat_message& message) {
   for (const auto& image : message.images) {
     parts.push_back({ { "inlineData",
