@@ -297,6 +297,7 @@ struct reasoning_budget {
   std::size_t max_model_calls { 8 };
   std::size_t max_tool_calls { 16 };
   std::size_t max_tool_rounds { 4 };
+  // Total evaluated candidates, including the initial answer.
   std::size_t max_reflection_attempts { 2 };
   std::chrono::milliseconds timeout { 0 };
   std::size_t max_prompt_tokens { 0 };

@@ -657,10 +657,22 @@ void reflect_and_retry_retries_until_reflection_passes() {
       .reflector = reflector,
     });
 
+  agent::memory::memory_context memory;
+  memory.set_scope({ .conversation_id = "reflection" });
   reasoning::reasoning_runner runner({
     .client = &client,
+    .memory = &memory,
     .reflection = reflection_runner,
   });
+
+  auto disabled = runner.run({
+    .input = "no candidates",
+    .policy = { .mode = reasoning::reasoning_mode::reflect_and_retry,
+      .budget = { .max_reflection_attempts = 0 } },
+  });
+  require(!disabled && client.requests.empty() &&
+      disabled.reasoning_error == reasoning::reasoning_error_code::reflection_budget_exceeded,
+    "zero attempts fail before generation");
 
   auto result = runner.run({
     .input = "make it good",
@@ -674,6 +686,12 @@ void reflect_and_retry_retries_until_reflection_passes() {
 
   require(result.completed, "reflect-and-retry completes after passing reflection");
   require(result.content == "good answer", "reflect-and-retry returns passing output");
+  const auto remembered = memory.list();
+  require(std::count_if(remembered.begin(), remembered.end(),
+            [](const auto& record) { return record.content == "good answer"; }) == 1 &&
+      std::none_of(remembered.begin(), remembered.end(), [](const auto& record) {
+        return record.content.find("bad answer") != std::string::npos;
+      }), "memory receives the accepted answer once, never drafts or correction prompts");
   require(result.reflections.size() == 2, "reflect-and-retry records reflection attempts");
   require(client.requests.size() == 2, "reflect-and-retry calls model twice");
   require(result.usage.model_calls == 2, "reflect-and-retry records model usage");

@@ -55,6 +55,10 @@ struct reasoning_runner_options {
   bool retain_guardrail_evidence { false };
   std::shared_ptr<routing::model_router> model_router;
   routing::llm_token_estimator token_estimator;
+  // Fold post-guardrail tool observations into run-local reflection context.
+  // Keep it bounded and safe for inclusion in a reflection record.
+  std::function<void(std::string&, const llm_tool_call&, const llm_tool_result&)>
+    update_reflection_context;
 };
 
 class reasoning_run {
@@ -297,7 +301,7 @@ public:
       state->guardrail_runs.push_back(guardrail_diagnostics(guardrail_run));
     }
 
-    if (result.completed && request.policy.enable_streaming && buffers_guarded_output() &&
+    if (result.completed && request.policy.enable_streaming && buffers_output(request.policy.mode) &&
         !result.content.empty()) {
       notify(
         {
@@ -307,7 +311,7 @@ public:
         },
         state.get());
     }
-    if (result.completed && buffers_guarded_output() && !result.reasoning_summary.empty()) {
+    if (result.completed && buffers_output(request.policy.mode) && !result.reasoning_summary.empty()) {
       notify(
         {
           .type = reasoning_event_type::reasoning_completed,
@@ -337,10 +341,9 @@ public:
         result.error_code = make_error_code(result.reasoning_error);
       }
     }
-    if (result.completed && state->effects.persist_memory && options_.guardrail_pipeline &&
-        options_.memory && request.policy.mode != reasoning_mode::plan_execute &&
-        !result.content.empty()) {
-      options_.memory->observe({ .role = "assistant", .content = result.content });
+    if (state->effects.persist_memory && request.policy.mode != reasoning_mode::plan_execute &&
+        (options_.guardrail_pipeline || request.policy.mode == reasoning_mode::reflect_and_retry)) {
+      commit_selected_result(result);
     }
     const auto terminal_type = result.completed
                                  ? reasoning_event_type::completed
@@ -422,6 +425,7 @@ private:
     std::optional<std::size_t> active_estimated_input_tokens;
     std::optional<std::size_t> active_estimated_output_tokens;
     reasoning_effect_policy effects;
+    std::string reflection_context;
     bool side_effect_blocked { false };
     reasoning_error_code budget_error_code { reasoning_error_code::unknown };
     std::string budget_error;
@@ -437,10 +441,13 @@ private:
 
     auto llm_request = make_llm_request(request, input);
     llm_agent_run_options run_options;
+    run_options.stop_token = state->stop_token;
     run_options.callbacks = make_agent_callbacks(request, state);
-    run_options.persist_request_messages = state->effects.persist_memory;
+    run_options.persist_request_messages = state->effects.persist_memory &&
+      state->usage.reflection_calls == 0;
     run_options.persist_assistant_messages =
-      state->effects.persist_memory && !options_.guardrail_pipeline;
+      state->effects.persist_memory && !options_.guardrail_pipeline &&
+      request.policy.mode != reasoning_mode::reflect_and_retry;
     run_options.persist_tool_messages = state->effects.persist_memory;
 
     auto response = complete_agent(std::move(llm_request), std::move(run_options), request.policy);
@@ -448,7 +455,7 @@ private:
     result.content = response.content;
     result.reasoning_summary = response.reasoning_summary;
     if (!response.reasoning_summary.empty() && !state->emitted_reasoning_completed &&
-        !buffers_guarded_output()) {
+        !buffers_output(request.policy.mode)) {
       notify(
         {
           .type = reasoning_event_type::reasoning_completed,
@@ -499,18 +506,20 @@ private:
       throw std::invalid_argument("reflect_and_retry requires reflection runner");
     }
 
-    auto policy = request.policy;
     std::string current_input = request.input;
     reasoning_result last;
     last.mode = reasoning_mode::reflect_and_retry;
 
-    const auto max_attempts =
-      (std::max<std::size_t>)(std::size_t { 1 }, request.policy.budget.max_reflection_attempts);
+    const auto max_attempts = request.policy.budget.max_reflection_attempts;
     for (std::size_t attempt = 0; attempt < max_attempts; ++attempt) {
       if (budget_cancelled(*state)) {
         return cancelled_result(std::move(last), state.get());
       }
-      request.policy = policy;
+      // Corrections are answer-only. Never replay actions, even if a provider
+      // attempts a tool call despite receiving an empty catalog.
+      if (attempt != 0) {
+        state->effects.allow_tool_calls = false;
+      }
       auto candidate = run_model_once(request, current_input, state);
       last.final_response = candidate.final_response;
       last.content = candidate.content;
@@ -534,8 +543,7 @@ private:
         return last;
       }
       notify({ .type = reasoning_event_type::reflection_started,
-               .mode = reasoning_mode::reflect_and_retry,
-               .message = candidate.content },
+               .mode = reasoning_mode::reflect_and_retry },
         state.get());
 
       auto reflected = options_.reflection->run(
@@ -543,6 +551,7 @@ private:
           .task = "Evaluate reasoning output",
           .original_input = request.input,
           .candidate_output = candidate.content,
+          .context = state->reflection_context,
           .subject_type = "reasoning_output",
           .rubric = request.rubric,
           .metadata = request.metadata,
@@ -725,8 +734,9 @@ private:
     };
   }
 
-  [[nodiscard]] bool buffers_guarded_output() const noexcept {
-    return options_.guardrail_pipeline && options_.buffer_guarded_output;
+  [[nodiscard]] bool buffers_output(reasoning_mode mode) const noexcept {
+    return mode == reasoning_mode::reflect_and_retry ||
+      (options_.guardrail_pipeline && options_.buffer_guarded_output);
   }
 
   void emit_guardrail_event(
@@ -1160,7 +1170,7 @@ private:
     llm_agent_callbacks callbacks;
     const auto mode = reasoning_request.policy.mode;
     const auto enable_streaming = reasoning_request.policy.enable_streaming;
-    const bool buffer_guarded_output = buffers_guarded_output();
+    const bool buffer_guarded_output = buffers_output(mode);
     auto model_requirements = reasoning_request.model_routing;
     model_requirements.require_streaming =
       model_requirements.require_streaming ||
@@ -1174,6 +1184,13 @@ private:
           llm_request request) mutable {
           return prepare_routed_model_request(std::move(request), requirements, mode, state);
         };
+    }
+    if (!state->effects.allow_tool_calls && mode == reasoning_mode::reflect_and_retry) {
+      callbacks.prepare_model_request = [prepare = std::move(callbacks.prepare_model_request)](
+          llm_request request) -> std::optional<llm_request> {
+        request.tools.clear();
+        return prepare ? prepare(std::move(request)) : std::move(request);
+      };
     }
     callbacks.on_model_result = [this, state](const llm_request&, const llm_response& response) {
       record_model_usage(response, state);
@@ -1400,6 +1417,9 @@ private:
     };
     callbacks.on_tool_result = [this, mode, state](
                                  const llm_tool_call& call, const llm_tool_result& result) {
+      if (mode == reasoning_mode::reflect_and_retry && options_.update_reflection_context) {
+        options_.update_reflection_context(state->reflection_context, call, result);
+      }
       notify(
         {
           .type = reasoning_event_type::tool_completed,

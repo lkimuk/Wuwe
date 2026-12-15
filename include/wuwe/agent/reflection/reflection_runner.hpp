@@ -1,6 +1,7 @@
 #ifndef WUWE_AGENT_REFLECTION_RUNNER_HPP
 #define WUWE_AGENT_REFLECTION_RUNNER_HPP
 
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -69,7 +70,7 @@ public:
 private:
   reflection_store* store_ {};
   reflection_observer observer_;
-  inline static std::size_t next_id_ { 1 };
+  inline static std::atomic_size_t next_id_ { 1 };
 };
 
 class reflection_runner {
