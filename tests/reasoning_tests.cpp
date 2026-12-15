@@ -425,6 +425,27 @@ void policy_selector_and_trace_json_are_stable() {
   require(planned.mode == reasoning::reasoning_mode::plan_execute,
     "policy selector chooses planning for multi-step workflow");
 
+  auto ordinary_tool_request = reasoning::select_policy({
+    .input = "Read the current target metadata and summarize it",
+    .has_tools = true,
+  });
+  require(ordinary_tool_request.mode == reasoning::reasoning_mode::react,
+    "automatic selector keeps a bounded tool request in react mode");
+
+  auto dependency_heavy_request = reasoning::select_policy({
+    .input = "Inspect the package, then compare its permissions after the manifest is loaded",
+    .has_tools = true,
+  });
+  require(dependency_heavy_request.mode == reasoning::reasoning_mode::plan_execute,
+    "automatic selector promotes dependent work to planning");
+
+  auto broad_analysis = reasoning::select_policy({
+    .input = std::string(1800, 'x') + " investigate and verify the target",
+    .has_tools = true,
+  });
+  require(broad_analysis.mode == reasoning::reasoning_mode::plan_execute,
+    "automatic selector promotes broad investigative work to planning");
+
   reasoning::reasoning_trace_record record {
     .sequence = 1,
     .type = reasoning::reasoning_event_type::completed,
