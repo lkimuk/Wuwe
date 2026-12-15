@@ -10,6 +10,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <stop_token>
 #include <string>
 #include <utility>
 #include <vector>
@@ -165,6 +166,7 @@ struct planning_request {
   std::vector<llm_tool> available_tools;
   std::vector<std::string> available_agents;
   std::map<std::string, std::string> metadata;
+  std::stop_token stop_token;
 };
 
 struct plan_policy {

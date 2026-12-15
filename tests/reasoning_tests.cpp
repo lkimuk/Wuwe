@@ -913,6 +913,35 @@ void plan_execute_mode_delegates_to_planning() {
     executed[0] == "first" && executed[1] == "second", "plan reasoning respects dependencies");
 }
 
+void planning_cancellation_reaches_model_before_execution() {
+  struct cancelling_client final : llm_client {
+    std::stop_source stop;
+    bool received_stop = false;
+    llm_response complete(const llm_request& request) override { return complete(request, {}); }
+    llm_response complete(const llm_request&, std::stop_token token) override {
+      stop.request_stop();
+      received_stop = token.stop_requested();
+      return { .error_code = agent::make_error_code(agent::llm_error_code::cancelled) };
+    }
+  } client;
+  int cancelled = 0, errors = 0, executed = 0;
+  reasoning::reasoning_runner runner({
+    .planner = std::make_shared<planning::llm_planner>(client),
+    .executor = std::make_shared<planning::function_plan_executor>([&](const auto&, const auto&) {
+      ++executed;
+      return planning::plan_step_result::completed("unexpected");
+    }),
+  });
+  reasoning::reasoning_run_options options;
+  options.stop_token = client.stop.get_token();
+  options.callbacks.on_cancelled = [&](const auto&) { ++cancelled; };
+  options.callbacks.on_error = [&](const auto&) { ++errors; };
+  const auto result = runner.run_async({ .input = "cancel while planning",
+    .policy = { .mode = reasoning::reasoning_mode::plan_execute } }, options).get();
+  require(client.received_stop && result.reasoning_error == reasoning::reasoning_error_code::cancelled
+      && cancelled == 1 && errors == 0 && executed == 0, "planner cancellation must reach the model and terminate once");
+}
+
 void plan_execute_run_timeout_maps_to_planning_budget_error() {
   auto planner = std::make_shared<planning::static_planner>(std::vector<planning::plan_step> {
     { .id = "slow", .title = "Slow" },
@@ -1655,6 +1684,7 @@ int main() {
     run("tool budget stops tool before invocation", tool_budget_stops_tool_before_invocation);
     run("tool round budget maps to stable reasoning error",
       tool_round_budget_maps_to_stable_reasoning_error);
+    run("planning cancellation", planning_cancellation_reaches_model_before_execution);
     run("plan execute mode delegates to planning", plan_execute_mode_delegates_to_planning);
     run("plan execute run timeout maps to planning budget error",
       plan_execute_run_timeout_maps_to_planning_budget_error);

@@ -6,6 +6,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -110,7 +111,10 @@ public:
       .content = create_prompt(request),
     });
 
-    const auto response = client_.complete(llm_request);
+    const auto response = client_.complete(llm_request, request.stop_token);
+    if (request.stop_token.stop_requested()) {
+      throw std::system_error(std::make_error_code(std::errc::operation_canceled));
+    }
     if (!response) {
       throw std::runtime_error("llm planner failed: " + response.error_code.message());
     }

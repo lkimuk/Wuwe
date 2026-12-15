@@ -315,6 +315,7 @@ public:
       request.max_steps = options_.policy.max_steps;
     }
 
+    if (options_.stop_token.stop_possible()) request.stop_token = options_.stop_token;
     plan current = options_.planner->create_plan(request);
     validate_or_throw(current, validation_for(request));
     notify({ .type = plan_event_type::plan_created, .current_plan = &current });

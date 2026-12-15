@@ -229,6 +229,16 @@ public:
           }
         }
       }
+      catch (const std::system_error& ex) {
+        if (state->stop_token.stop_requested() && ex.code() == std::errc::operation_canceled) {
+          result = cancelled_result(std::move(result), state.get());
+        } else {
+          result.reasoning_error = reasoning_error_code::unknown;
+          result.underlying_error = ex.code();
+          result.error_code = make_error_code(result.reasoning_error);
+          result.error = ex.what();
+        }
+      }
       catch (const std::exception& ex) {
         result.mode = request.policy.mode;
         result.completed = false;
@@ -603,6 +613,10 @@ private:
 
     reasoning_result result;
     result.mode = reasoning_mode::plan_execute;
+
+    if (cancelled(*state) || budget_cancelled(*state)) {
+      return cancelled_result(std::move(result), state.get());
+    }
 
     auto policy = request.policy.planning;
     if (policy.max_steps == 0) {
