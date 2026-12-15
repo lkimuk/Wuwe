@@ -203,11 +203,16 @@ enum class reasoning_event_type {
   reflection_started,
   reflection_completed,
   plan_created,
+  plan_resumed,
   plan_step_started,
   plan_step_completed,
   plan_step_failed,
   plan_step_blocked,
+  plan_step_reflected,
+  plan_step_approval_required,
   plan_revised,
+  plan_finished,
+  plan_timed_out,
   completed,
   failed,
   cancelled,
@@ -249,6 +254,8 @@ inline std::string to_string(reasoning_event_type type) {
       return "reflection_completed";
     case reasoning_event_type::plan_created:
       return "plan_created";
+    case reasoning_event_type::plan_resumed:
+      return "plan_resumed";
     case reasoning_event_type::plan_step_started:
       return "plan_step_started";
     case reasoning_event_type::plan_step_completed:
@@ -257,8 +264,16 @@ inline std::string to_string(reasoning_event_type type) {
       return "plan_step_failed";
     case reasoning_event_type::plan_step_blocked:
       return "plan_step_blocked";
+    case reasoning_event_type::plan_step_reflected:
+      return "plan_step_reflected";
+    case reasoning_event_type::plan_step_approval_required:
+      return "plan_step_approval_required";
     case reasoning_event_type::plan_revised:
       return "plan_revised";
+    case reasoning_event_type::plan_finished:
+      return "plan_finished";
+    case reasoning_event_type::plan_timed_out:
+      return "plan_timed_out";
     case reasoning_event_type::completed:
       return "completed";
     case reasoning_event_type::failed:
@@ -371,9 +386,33 @@ inline reasoning_policy select_policy(const reasoning_task_description& task) {
   if (task.profile != reasoning_task_profile::auto_select) {
     return select_policy(task.profile);
   }
-  if (task.requires_plan || contains_case_insensitive(task.input, "multi-step") ||
-      contains_case_insensitive(task.input, "plan") ||
-      contains_case_insensitive(task.input, "workflow")) {
+
+  // Automatic selection is deliberately deterministic and conservative. A
+  // classifier must not promote every long prompt to a durable plan: planning
+  // has persistence, approval, and latency costs. Explicit product signals
+  // therefore win, followed by independent complexity signals.
+  const bool explicit_plan_language =
+      contains_case_insensitive(task.input, "multi-step") ||
+      contains_case_insensitive(task.input, "step by step") ||
+      contains_case_insensitive(task.input, "workflow") ||
+      contains_case_insensitive(task.input, "plan and execute") ||
+      contains_case_insensitive(task.input, "break this down");
+  const bool dependency_language =
+      contains_case_insensitive(task.input, "after") &&
+      (contains_case_insensitive(task.input, "then") ||
+       contains_case_insensitive(task.input, "once"));
+  const bool artifact_language =
+      contains_case_insensitive(task.input, "compare") ||
+      contains_case_insensitive(task.input, "audit") ||
+      contains_case_insensitive(task.input, "investigate") ||
+      contains_case_insensitive(task.input, "implement") ||
+      contains_case_insensitive(task.input, "verify");
+  const bool broad_input = task.input.size() >= 1800;
+  const bool multi_signal = explicit_plan_language || dependency_language ||
+      (artifact_language && broad_input) ||
+      (task.has_tools && task.input.size() >= 2400);
+
+  if (task.requires_plan || multi_signal) {
     return select_policy(reasoning_task_profile::plan_required);
   }
   if (task.high_confidence_required || task.high_risk) {
@@ -387,12 +426,14 @@ inline reasoning_policy select_policy(const reasoning_task_description& task) {
 
 struct reasoning_request {
   std::string input;
+  std::vector<chat_message> messages;
   std::string system_prompt;
   std::string model;
   double temperature { 0.2 };
   llm_language_preferences language;
   reasoning_policy policy;
   reflection::reflection_rubric rubric;
+  std::optional<planning::plan> resume_plan;
   std::map<std::string, std::string> metadata;
   routing::model_route_requirements model_routing;
   std::string provider;
