@@ -44,6 +44,11 @@ struct reasoning_runner_options {
   std::function<std::vector<llm_tool>()> available_tools;
   std::shared_ptr<reflection::reflection_runner> reflection;
   reasoning_observer observer;
+  std::function<planning::plan_policy_check(
+    const planning::plan_step&, const planning::plan&)> plan_policy_check;
+  std::function<planning::plan_approval_result(
+    const planning::plan_step&, const planning::plan&)> plan_approval_provider;
+  planning::plan_trace_sink plan_trace_sink;
   std::function<bool()> should_cancel;
   std::shared_ptr<guardrails::guardrail_pipeline> guardrail_pipeline;
   bool buffer_guarded_output { true };
@@ -98,6 +103,11 @@ struct default_agentic_runner_options {
   std::shared_ptr<planning::plan_executor> executor;
   planning::plan_store* plan_store {};
   reasoning_observer observer;
+  std::function<planning::plan_policy_check(
+    const planning::plan_step&, const planning::plan&)> plan_policy_check;
+  std::function<planning::plan_approval_result(
+    const planning::plan_step&, const planning::plan&)> plan_approval_provider;
+  planning::plan_trace_sink plan_trace_sink;
   std::function<bool()> should_cancel;
   std::shared_ptr<guardrails::guardrail_pipeline> guardrail_pipeline;
   bool buffer_guarded_output { true };
@@ -130,17 +140,19 @@ public:
     if (!options.available_tools) {
       options.available_tools = [provider] { return provider->tools(); };
     }
-    options.agent_complete =
-      [&client, provider = std::move(provider), memory = options.memory](
-        llm_request request, llm_agent_run_options run_options, const reasoning_policy& policy) {
-        if (policy.mode == reasoning_mode::simple) {
-          llm_agent_runner runner(client, memory, static_cast<int>(policy.budget.max_tool_rounds));
+    if (!options.agent_complete) {
+      options.agent_complete =
+        [&client, provider = std::move(provider), memory = options.memory](
+          llm_request request, llm_agent_run_options run_options, const reasoning_policy& policy) {
+          if (policy.mode == reasoning_mode::simple) {
+            llm_agent_runner runner(client, memory, static_cast<int>(policy.budget.max_tool_rounds));
+            return runner.complete(std::move(request), std::move(run_options));
+          }
+          llm_agent_runner runner(
+            client, provider, memory, static_cast<int>(policy.budget.max_tool_rounds));
           return runner.complete(std::move(request), std::move(run_options));
-        }
-        llm_agent_runner runner(
-          client, provider, memory, static_cast<int>(policy.budget.max_tool_rounds));
-        return runner.complete(std::move(request), std::move(run_options));
-      };
+        };
+    }
     return reasoning_runner(std::move(options));
   }
 
@@ -187,28 +199,30 @@ public:
 
     if (result.reasoning_error == reasoning_error_code::none) {
       try {
-        switch (request.policy.mode) {
-          case reasoning_mode::simple:
-            result = run_model_once(request, request.input, state);
-            break;
-          case reasoning_mode::react:
-            result = run_model_once(request, request.input, state);
-            break;
-          case reasoning_mode::reflect_and_retry:
-            result = run_reflect_and_retry(request, state);
-            break;
-          case reasoning_mode::plan_execute:
-            if (!state->effects.allow_plan_execution) {
-              result.mode = request.policy.mode;
-              result.completed = false;
-              result.reasoning_error = reasoning_error_code::side_effect_blocked;
-              result.error_code = make_error_code(result.reasoning_error);
-              result.error = "plan execution is disabled by the reasoning effect policy";
-            }
-            else {
-              result = run_plan_execute(request, state);
-            }
-            break;
+        if (request.policy.mode == reasoning_mode::plan_execute) {
+          if (!state->effects.allow_plan_execution) {
+            result.mode = request.policy.mode;
+            result.completed = false;
+            result.reasoning_error = reasoning_error_code::side_effect_blocked;
+            result.error_code = make_error_code(result.reasoning_error);
+            result.error = "plan execution is disabled by the reasoning effect policy";
+          }
+          else {
+            result = run_plan_execute(request, state);
+          }
+        }
+        else {
+          switch (request.policy.mode) {
+            case reasoning_mode::simple:
+            case reasoning_mode::react:
+              result = run_model_once(request, request.input, state);
+              break;
+            case reasoning_mode::reflect_and_retry:
+              result = run_reflect_and_retry(request, state);
+              break;
+            case reasoning_mode::plan_execute:
+              break;
+          }
         }
       }
       catch (const std::exception& ex) {
@@ -598,22 +612,35 @@ private:
       .store = state->effects.persist_plan ? options_.plan_store : nullptr,
       .memory = state->effects.persist_memory ? options_.memory : nullptr,
       .policy = policy,
+      .policy_check = options_.plan_policy_check,
+      .approval_provider = options_.plan_approval_provider,
       .stop_token = state->stop_token,
       .should_cancel = [this, state] { return cancelled(*state); },
       .observer =
         [this, mode = request.policy.mode, state](
           const planning::plan_event& event) { emit_plan_event(mode, event, state.get()); },
+      .trace_sink = options_.plan_trace_sink,
     });
 
-    auto plan_result = runner.run({
-      .goal = request.input,
-      .input = request.input,
-      .system_prompt = request.system_prompt,
-      .max_steps = request.policy.budget.max_steps,
-      .available_tools =
-        options_.available_tools ? options_.available_tools() : std::vector<llm_tool> {},
-      .metadata = request.metadata,
-    });
+    auto plan_result = request.resume_plan
+      ? runner.resume(*request.resume_plan, {
+          .goal = request.input,
+          .input = request.input,
+          .system_prompt = request.system_prompt,
+          .max_steps = request.policy.budget.max_steps,
+          .available_tools =
+            options_.available_tools ? options_.available_tools() : std::vector<llm_tool> {},
+          .metadata = request.metadata,
+        })
+      : runner.run({
+          .goal = request.input,
+          .input = request.input,
+          .system_prompt = request.system_prompt,
+          .max_steps = request.policy.budget.max_steps,
+          .available_tools =
+            options_.available_tools ? options_.available_tools() : std::vector<llm_tool> {},
+          .metadata = request.metadata,
+        });
 
     result.completed = plan_result.completed;
     result.content = plan_result.final_output;
@@ -646,10 +673,30 @@ private:
     output.provider = request.provider;
     output.temperature = request.temperature;
     output.language = request.language;
-    if (!request.system_prompt.empty()) {
-      output.messages.push_back({ .role = "system", .content = request.system_prompt });
+    if (!request.messages.empty()) {
+      output.messages = request.messages;
+      if (!request.system_prompt.empty()) {
+        auto system = std::find_if(output.messages.begin(), output.messages.end(),
+          [](const auto& message) { return message.role == "system"; });
+        if (system != output.messages.end()) {
+          system->content += "\n\n" + request.system_prompt;
+        }
+        else {
+          output.messages.insert(output.messages.begin(),
+            { .role = "system", .content = request.system_prompt });
+        }
+      }
+      if (!input.empty() && (output.messages.empty() || output.messages.back().role != "user" ||
+          output.messages.back().content != input)) {
+        output.messages.push_back({ .role = "user", .content = input });
+      }
     }
-    output.messages.push_back({ .role = "user", .content = input });
+    else {
+      if (!request.system_prompt.empty()) {
+        output.messages.push_back({ .role = "system", .content = request.system_prompt });
+      }
+      output.messages.push_back({ .role = "user", .content = input });
+    }
     return output;
   }
 
@@ -1376,17 +1423,29 @@ private:
       case planning::plan_event_type::plan_created:
         type = reasoning_event_type::plan_created;
         break;
+      case planning::plan_event_type::plan_resumed:
+        type = reasoning_event_type::plan_resumed;
+        break;
       case planning::plan_event_type::step_started:
         type = reasoning_event_type::plan_step_started;
         if (state) {
           ++state->usage.plan_steps;
         }
         break;
+      case planning::plan_event_type::step_completed:
+        type = reasoning_event_type::plan_step_completed;
+        break;
       case planning::plan_event_type::step_failed:
         type = reasoning_event_type::plan_step_failed;
         break;
       case planning::plan_event_type::step_blocked:
         type = reasoning_event_type::plan_step_blocked;
+        break;
+      case planning::plan_event_type::step_reflected:
+        type = reasoning_event_type::plan_step_reflected;
+        break;
+      case planning::plan_event_type::step_approval_required:
+        type = reasoning_event_type::plan_step_approval_required;
         break;
       case planning::plan_event_type::plan_revised:
         type = reasoning_event_type::plan_revised;
@@ -1395,10 +1454,11 @@ private:
         type = reasoning_event_type::cancelled;
         break;
       case planning::plan_event_type::plan_timed_out:
-        type = reasoning_event_type::failed;
+        type = reasoning_event_type::plan_timed_out;
         break;
       case planning::plan_event_type::plan_finished:
-        return;
+        type = reasoning_event_type::plan_finished;
+        break;
       default:
         type = reasoning_event_type::plan_step_completed;
         break;
@@ -1760,6 +1820,9 @@ reasoning_runner make_default_agentic_runner(llm_client& client,
     .available_tools = [provider] { return provider->tools(); },
     .reflection = options.reflection ? options.reflection : make_default_reflection_runner(),
     .observer = std::move(options.observer),
+    .plan_policy_check = std::move(options.plan_policy_check),
+    .plan_approval_provider = std::move(options.plan_approval_provider),
+    .plan_trace_sink = std::move(options.plan_trace_sink),
     .should_cancel = std::move(options.should_cancel),
     .guardrail_pipeline = options.guardrail_pipeline,
     .buffer_guarded_output = options.buffer_guarded_output,
@@ -1785,6 +1848,9 @@ inline reasoning_runner make_default_agentic_runner(
     .memory = options.memory,
     .reflection = options.reflection ? options.reflection : make_default_reflection_runner(),
     .observer = std::move(options.observer),
+    .plan_policy_check = std::move(options.plan_policy_check),
+    .plan_approval_provider = std::move(options.plan_approval_provider),
+    .plan_trace_sink = std::move(options.plan_trace_sink),
     .should_cancel = std::move(options.should_cancel),
     .guardrail_pipeline = options.guardrail_pipeline,
     .buffer_guarded_output = options.buffer_guarded_output,
