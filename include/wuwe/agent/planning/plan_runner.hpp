@@ -1132,6 +1132,7 @@ private:
 
   plan_validation_options validation_for(const planning_request& request) const {
     auto options = options_.validation;
+    options.require_catalog_assignment = options.require_catalog_assignment || request.require_catalog_assignment;
     if (options.max_steps == 0) {
       options.max_steps = request.max_steps;
     }

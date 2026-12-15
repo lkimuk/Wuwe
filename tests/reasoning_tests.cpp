@@ -913,6 +913,25 @@ void plan_execute_mode_delegates_to_planning() {
     executed[0] == "first" && executed[1] == "second", "plan reasoning respects dependencies");
 }
 
+void model_plan_is_intent_not_execution_history() {
+  scripted_llm_client client({
+    { .content = R"({"goal":"work","artifacts":{"x":1},"steps":[{"id":"s","title":"work","status":"completed","approved":true,"requires_approval":true,"output":"fake","output_json":{"fake":1},"attempts":4,"produced_artifacts":["x"]}]})" },
+    { .content = R"({"goal":"work","steps":[{"id":"s","title":"work","assigned_agent":"worker","depends_on":["missing"]}]})" },
+  });
+  planning::llm_planner planner(client);
+  auto plan = planner.create_plan({ .goal = "work" });
+  const auto& step = plan.steps.front();
+  require(plan.artifacts.empty() && step.status == planning::plan_step_status::pending &&
+      !step.approved && step.requires_approval && step.output.empty() && step.output_json.is_null() &&
+      step.attempts == 0 && step.produced_artifacts.empty(), "new plans cannot supply execution results");
+  bool invalid = false;
+  try {
+    (void)planner.create_plan({ .goal = "work", .available_agents = { "worker" },
+      .require_catalog_assignment = true });
+  } catch (const std::runtime_error&) { invalid = true; }
+  require(invalid, "strict planning must not silently drop dependencies");
+}
+
 void planning_cancellation_reaches_model_before_execution() {
   struct cancelling_client final : llm_client {
     std::stop_source stop;
@@ -940,6 +959,48 @@ void planning_cancellation_reaches_model_before_execution() {
     .policy = { .mode = reasoning::reasoning_mode::plan_execute } }, options).get();
   require(client.received_stop && result.reasoning_error == reasoning::reasoning_error_code::cancelled
       && cancelled == 1 && errors == 0 && executed == 0, "planner cancellation must reach the model and terminate once");
+}
+
+void closed_plan_catalog_is_checked_before_execution() {
+  planning::plan value { .id = "p", .goal = "inspect",
+    .steps = { { .id = "s", .title = "inspect", .assigned_agent = "worker" } } };
+  auto planner = std::make_shared<planning::static_planner>(value);
+  int calls = 0;
+  auto executor = std::make_shared<planning::function_plan_executor>(
+    [&](const auto&, const auto&) {
+      ++calls;
+      return planning::plan_step_result::completed("done");
+    });
+  reasoning::reasoning_runner runner({ .planner = planner, .executor = executor,
+    .available_agents = { "worker" }, .require_catalog_assignment = true });
+  reasoning::reasoning_request request { .input = value.goal,
+    .policy = { .mode = reasoning::reasoning_mode::plan_execute, .budget = { .max_steps = 1 } } };
+  require(runner.run(request).completed && calls == 1, "registered agent executes");
+  auto reject = [&](const planning::plan& invalid) {
+    planner->set_plan(invalid);
+    request.resume_plan.reset();
+    require(!runner.run(request) && calls == 1, "invalid new plan stopped before execution");
+    request.resume_plan = invalid;
+    require(!runner.run_async(request).get() && calls == 1, "invalid resumed plan stopped before execution");
+  };
+  auto invalid = value;
+  invalid.steps.push_back({ .id = "extra", .title = "extra", .assigned_agent = "worker" });
+  reject(invalid);
+  auto& step = value.steps.front();
+  step.assigned_agent = "missing";
+  reject(value);
+  step.assigned_agent.reset();
+  reject(value);
+  step.assigned_tool = "missing";
+  step.input = "{}";
+  reject(value);
+  step.assigned_agent = "worker";
+  reject(value);
+  step.assigned_tool.reset();
+  reasoning::reasoning_runner empty({ .planner = planner, .executor = executor,
+    .require_catalog_assignment = true });
+  request.resume_plan = value;
+  require(!empty.run(request) && calls == 1, "empty closed agent catalog denies assignment");
 }
 
 void plan_execute_run_timeout_maps_to_planning_budget_error() {
@@ -1684,7 +1745,9 @@ int main() {
     run("tool budget stops tool before invocation", tool_budget_stops_tool_before_invocation);
     run("tool round budget maps to stable reasoning error",
       tool_round_budget_maps_to_stable_reasoning_error);
+    run("fresh plan intent", model_plan_is_intent_not_execution_history);
     run("planning cancellation", planning_cancellation_reaches_model_before_execution);
+    run("closed plan catalog", closed_plan_catalog_is_checked_before_execution);
     run("plan execute mode delegates to planning", plan_execute_mode_delegates_to_planning);
     run("plan execute run timeout maps to planning budget error",
       plan_execute_run_timeout_maps_to_planning_budget_error);

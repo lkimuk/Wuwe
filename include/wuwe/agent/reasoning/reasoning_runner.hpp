@@ -59,6 +59,8 @@ struct reasoning_runner_options {
   // Keep it bounded and safe for inclusion in a reflection record.
   std::function<void(std::string&, const llm_tool_call&, const llm_tool_result&)>
     update_reflection_context;
+  std::vector<std::string> available_agents;
+  bool require_catalog_assignment { false };
 };
 
 class reasoning_run {
@@ -119,6 +121,8 @@ struct default_agentic_runner_options {
   std::shared_ptr<routing::model_router> model_router;
   routing::llm_token_estimator token_estimator;
   std::string provider;
+  std::vector<std::string> available_agents;
+  bool require_catalog_assignment { false };
 };
 
 class reasoning_runner {
@@ -619,13 +623,15 @@ private:
     }
 
     auto policy = request.policy.planning;
-    if (policy.max_steps == 0) {
+    if (policy.max_steps == 0 || (request.policy.budget.max_steps != 0 &&
+          request.policy.budget.max_steps < policy.max_steps)) {
       policy.max_steps = request.policy.budget.max_steps;
     }
     if (request.policy.allow_replanning) {
       policy.allow_replanning = true;
     }
-    if (request.policy.budget.timeout.count() > 0 && policy.run_timeout.count() == 0) {
+    if (request.policy.budget.timeout.count() > 0 &&
+        (policy.run_timeout.count() == 0 || request.policy.budget.timeout < policy.run_timeout)) {
       policy.run_timeout = request.policy.budget.timeout;
     }
 
@@ -635,6 +641,7 @@ private:
       .store = state->effects.persist_plan ? options_.plan_store : nullptr,
       .memory = state->effects.persist_memory ? options_.memory : nullptr,
       .policy = policy,
+      .validation = { .max_steps = policy.max_steps },
       .policy_check = options_.plan_policy_check,
       .approval_provider = options_.plan_approval_provider,
       .stop_token = state->stop_token,
@@ -645,25 +652,19 @@ private:
       .trace_sink = options_.plan_trace_sink,
     });
 
+    planning::planning_request plan_request {
+      .goal = request.input,
+      .input = request.input,
+      .system_prompt = request.system_prompt,
+      .max_steps = policy.max_steps,
+      .available_tools = options_.available_tools ? options_.available_tools() : std::vector<llm_tool> {},
+      .available_agents = options_.available_agents,
+      .metadata = request.metadata,
+      .require_catalog_assignment = options_.require_catalog_assignment,
+    };
     auto plan_result = request.resume_plan
-      ? runner.resume(*request.resume_plan, {
-          .goal = request.input,
-          .input = request.input,
-          .system_prompt = request.system_prompt,
-          .max_steps = request.policy.budget.max_steps,
-          .available_tools =
-            options_.available_tools ? options_.available_tools() : std::vector<llm_tool> {},
-          .metadata = request.metadata,
-        })
-      : runner.run({
-          .goal = request.input,
-          .input = request.input,
-          .system_prompt = request.system_prompt,
-          .max_steps = request.policy.budget.max_steps,
-          .available_tools =
-            options_.available_tools ? options_.available_tools() : std::vector<llm_tool> {},
-          .metadata = request.metadata,
-        });
+      ? runner.resume(*request.resume_plan, std::move(plan_request))
+      : runner.run(std::move(plan_request));
 
     result.completed = plan_result.completed;
     result.content = plan_result.final_output;
@@ -1863,6 +1864,8 @@ reasoning_runner make_default_agentic_runner(llm_client& client,
     .retain_guardrail_evidence = options.retain_guardrail_evidence,
     .model_router = options.model_router,
     .token_estimator = options.token_estimator,
+    .available_agents = std::move(options.available_agents),
+    .require_catalog_assignment = options.require_catalog_assignment,
   };
   return reasoning_runner::with_tools(client, std::move(provider), std::move(runner_options));
 }
@@ -1891,6 +1894,8 @@ inline reasoning_runner make_default_agentic_runner(
     .retain_guardrail_evidence = options.retain_guardrail_evidence,
     .model_router = options.model_router,
     .token_estimator = options.token_estimator,
+    .available_agents = std::move(options.available_agents),
+    .require_catalog_assignment = options.require_catalog_assignment,
   });
 }
 
