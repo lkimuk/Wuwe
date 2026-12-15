@@ -446,6 +446,22 @@ void policy_selector_and_trace_json_are_stable() {
   require(broad_analysis.mode == reasoning::reasoning_mode::plan_execute,
     "automatic selector promotes broad investigative work to planning");
 
+  for (const auto& input : {"先分析结构，然后整理依赖，最后生成报告", "分步执行这个任务",
+         "First inspect the data, then summarize it", "Audit and verify the result"}) {
+    require(reasoning::select_policy({.input = input, .has_tools = true}).mode ==
+        reasoning::reasoning_mode::plan_execute, "ordered and investigative requests use plans");
+  }
+  for (const auto& input : {std::string(2600, 'x'), std::string("What is a workflow?"),
+         std::string("查看当前文件的基本信息"), std::string("compare versions"),
+         std::string("explain the planet and the thermostat")}) {
+    require(reasoning::select_policy({.input = input, .has_tools = true}).mode ==
+        reasoning::reasoning_mode::react, "length and isolated nouns do not require a plan");
+  }
+  require(reasoning::select_policy({.input = "check", .has_tools = true, .high_risk = true}).mode ==
+      reasoning::reasoning_mode::reflect_and_retry, "explicit risk is independent of tool availability");
+  require(reasoning::select_policy({.input = "check", .requires_plan = true, .high_risk = true}).mode ==
+      reasoning::reasoning_mode::plan_execute, "explicit plans take precedence");
+
   reasoning::reasoning_trace_record record {
     .sequence = 1,
     .type = reasoning::reasoning_event_type::completed,
