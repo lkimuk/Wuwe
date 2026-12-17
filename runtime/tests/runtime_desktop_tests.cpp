@@ -1,0 +1,196 @@
+#include "runtime_controller.hpp"
+#include "runtime_desktop.hpp"
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QGuiApplication>
+#include <QPointer>
+#include <QProcess>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QThreadPool>
+#include <cstdlib>
+#include <iostream>
+
+using namespace wuwe::runtime;
+using json = nlohmann::json;
+
+static void check(bool condition, const char* message) {
+  if (!condition)
+    throw std::runtime_error(message);
+}
+
+template<class Predicate>
+void until(Predicate predicate, const char* message) {
+  QElapsedTimer timer;
+  timer.start();
+  while (!predicate()) {
+    check(timer.elapsed() < 12000, message);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    QThread::msleep(2);
+  }
+}
+
+// Exercise the production provider, HTTP transport and streaming parser, not a mock llm_client.
+class endpoint : public QTcpServer {
+public:
+  std::vector<json> requests;
+  QPointer<QTcpSocket> stream;
+  endpoint() {
+    check(listen(QHostAddress::LocalHost), "Cannot bind loopback fixture");
+    connect(this, &QTcpServer::newConnection, this, [this] {
+      auto socket = nextPendingConnection();
+      connect(socket, &QTcpSocket::readyRead, this, [this, socket, input = QByteArray()]() mutable {
+        input += socket->readAll();
+        const auto split = input.indexOf("\r\n\r\n");
+        if (split < 0)
+          return;
+        int size = -1;
+        for (auto header : input.left(split).split('\n'))
+          if (header.toLower().startsWith("content-length:"))
+            size = header.mid(15).trimmed().toInt();
+        if (size < 0 || input.size() < split + 4 + size)
+          return;
+        requests.push_back(json::parse(input.mid(split + 4, size).toStdString()));
+        stream = socket;
+        socket->write(
+          "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n");
+        if (requests.size() == 2) {
+          socket->write(
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"part\"},\"done\":false}\n");
+          return;
+        }
+        if (requests.size() == 3)
+          socket->write(
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"second\"},\"done\":true}\n");
+        else
+          socket->write(
+            R"({"message":{"role":"assistant","content":"","tool_calls":[{"id":"t1","function":{"name":"local_time","arguments":{}}}]},"done":true})"
+            "\n");
+        socket->disconnectFromHost();
+      });
+    });
+  }
+};
+
+int main(int argc, char** argv) {
+  QGuiApplication app(argc, argv);
+  try {
+    QTemporaryDir temp;
+    check(temp.isValid(), "Missing temporary directory");
+    // Explicit opt-in only. Normal CTest never uses the operator's provider.
+    if (argc == 2 && QByteArray(argv[1]) == "--live") {
+      auto host = desktop_backend(temp.path());
+      auto sessions = std::make_shared<session_manager>(
+        std::make_shared<file_session_store>(temp.path() + "/sessions"));
+      controller ui(host, sessions);
+      for (const auto& prompt : { "Reply only with the word ORCHID. Do not use tools.",
+             "Repeat the word from your previous answer in uppercase. Do not use tools." }) {
+        ui.setDraftPrompt(prompt);
+        ui.submit();
+        QElapsedTimer timer;
+        timer.start();
+        while (ui.running() && timer.elapsed() < 90000) {
+          QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+          QThread::msleep(5);
+        }
+        check(ui.status() == "completed", "Live provider did not complete");
+        const auto message = ui.messages().last().toMap();
+        check(message["role"] == "assistant" && message["content"].toString().contains("ORCHID"),
+          "Live context check failed");
+        std::cout << "Live turn verified: ORCHID\n";
+      }
+      return 0;
+    }
+    if (argc == 3 && QByteArray(argv[1]) == "--interrupt") {
+      const auto root = QString::fromLocal8Bit(argv[2]);
+      auto sessions =
+        std::make_shared<session_manager>(std::make_shared<file_session_store>(root + "/sessions"));
+      controller child(desktop_backend(root), sessions);
+      child.setDraftPrompt("first");
+      child.submit();
+      until([&] { return !child.approvalText().isEmpty(); }, "Child did not suspend");
+      check(child.createSession().isEmpty(), "Switched while suspended");
+      std::_Exit(0); // No destructors: verify recovery from the committed state alone.
+    }
+    endpoint server;
+    qputenv("WUWE_RUNTIME_PROVIDER", "Ollama");
+    qputenv("WUWE_RUNTIME_MODEL", "runtime-test");
+    qputenv("WUWE_RUNTIME_BASE_URL", "http://127.0.0.1:" + QByteArray::number(server.serverPort()));
+    qputenv("NO_PROXY", "127.0.0.1");
+    const auto directory = temp.path() + "/sessions";
+    const auto open = [&] {
+      return std::make_unique<controller>(desktop_backend(temp.path()),
+        std::make_shared<session_manager>(std::make_shared<file_session_store>(directory)));
+    };
+    QProcess child;
+    child.setProcessChannelMode(QProcess::ForwardedChannels);
+    child.start(app.applicationFilePath(), { "--interrupt", temp.path() });
+    until([&] { return child.state() == QProcess::NotRunning; }, "Child failed to exit");
+    check(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0, "Child failed");
+    qputenv("WUWE_RUNTIME_MODEL", "different-model");
+    auto ui = open();
+    check(!ui->canSubmit() && !ui->running(), "Mismatched configuration lost pending run");
+    ui.reset();
+    qputenv("WUWE_RUNTIME_MODEL", "runtime-test");
+    ui = open();
+    until([&] { return !ui->approvalText().isEmpty(); }, "Restart lost approval");
+    check(ui->approvalText().contains("local_time"), "Missing local_time approval");
+    check(server.requests.size() == 1 && server.requests[0].at("tools").size() == 3 &&
+            server.requests[0].at("stream") == true,
+      "Default tool catalog or streaming missing");
+    check(ui->createSession().isEmpty(), "Switched while suspended");
+    QFile session(directory + "/" + ui->activeSessionId() + ".json");
+    check(session.open(QIODevice::ReadOnly) && !session.readAll().contains("continuation"),
+      "Unsafe session data");
+    session.close();
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("runtime", ui.get());
+    engine.load(QUrl::fromLocalFile(QString::fromLocal8Bit(argv[1])));
+    check(!engine.rootObjects().isEmpty(), "QML failed to load");
+    auto click = [&](const char* name) {
+      auto button = engine.rootObjects().first()->findChild<QObject*>(name);
+      check(button && button->property("visible").toBool() &&
+              QMetaObject::invokeMethod(button, "clicked"),
+        "Approval button not usable");
+    };
+    click("approveTool");
+    until(
+      [&] { return ui->messages().last().toMap()["content"] == "part"; }, "No incremental output");
+    check(ui->running() && server.requests.at(1).at("messages").back().at("role") == "tool",
+      "Missing tool result");
+    server.stream->write(
+      "{\"message\":{\"role\":\"assistant\",\"content\":\"ial\"},\"done\":true}\n");
+    server.stream->disconnectFromHost();
+    until([&] { return !ui->running(); }, "No final answer");
+    check(ui->messages().size() == 4 && ui->messages().last().toMap()["content"] == "partial",
+      "Duplicate or missing transcript");
+    ui->setDraftPrompt("next");
+    ui->submit();
+    until([&] { return !ui->running(); }, "Second turn incomplete");
+    const auto& history = server.requests.at(2).at("messages");
+    check(history.size() == 3 && history[0]["content"] == "first" &&
+            history[1]["content"] == "partial" && history[2]["content"] == "next",
+      "Invalid multi-turn request");
+    const auto original = ui->activeSessionId();
+    ui->createSession();
+    ui->setDraftPrompt("other");
+    ui->submit();
+    until([&] { return !ui->approvalText().isEmpty(); }, "Missing second review");
+    check(server.requests.at(3).at("messages").size() == 1, "Session history leaked");
+    click("denyTool");
+    until([&] { return !ui->running(); }, "Denial did not finish");
+    check(ui->status() == "failed" && server.requests.size() == 4, "Denied call resumed");
+    check(ui->selectSession(original) && ui->messages().last().toMap()["content"] == "second",
+      "Session switch lost answer");
+    return 0;
+  }
+  catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}

@@ -1,0 +1,92 @@
+#include "runtime_desktop.hpp"
+#include "runtime_workspace.hpp"
+#include "runtime_agent_host_service.hpp"
+#include <QDateTime>
+#include <QDir>
+#include <QTimeZone>
+#include <wuwe/agent/llm/llm_provider_factory.h>
+#include <wuwe/agent/llm/llm_provider_registry.h>
+#include <wuwe/agent/runtime/sqlite_agent_run_store.hpp>
+#include <wuwe/common/sha256.hpp>
+
+namespace wuwe::runtime {
+namespace {
+class desktop_tools {
+public:
+  std::vector<agent::tools::tool_descriptor> descriptors() const {
+    using namespace agent::tools;
+    const nlohmann::json empty = { { "type", "object" },
+      { "properties", nlohmann::json::object() },
+      { "additionalProperties", false } };
+    return { { .name = "utc_time",
+               .description = "Get the current UTC date and time in ISO 8601.",
+               .input_schema = empty },
+      { .name = "local_time",
+        .description = "Share this computer's local time and time zone with the model.",
+        .input_schema = empty,
+        .side_effect = tool_side_effect::read,
+        .approval = tool_approval_mode::always },
+      { .name = "sha256_text",
+        .description = "Compute the SHA-256 digest of UTF-8 text.",
+        .input_schema = { { "type", "object" },
+          { "properties", { { "text", { { "type", "string" }, { "maxLength", 65536 } } } } },
+          { "required", { "text" } },
+          { "additionalProperties", false } },
+        .idempotency = tool_idempotency::idempotent } };
+  }
+
+  llm_tool_result invoke(const agent::tools::tool_invocation& call) const {
+    if (call.name == "utc_time")
+      return { .content = QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toStdString() };
+    if (call.name == "local_time")
+      return { .content = QDateTime::currentDateTime().toString(Qt::ISODate).toStdString() + " " +
+                          QTimeZone::systemTimeZoneId().toStdString() };
+    if (call.name == "sha256_text")
+      return { .content = common::sha256_hex(
+                 nlohmann::json::parse(call.arguments_json).at("text").get<std::string>()) };
+    return { .error_code = std::make_error_code(std::errc::function_not_supported) };
+  }
+};
+} // namespace
+
+std::shared_ptr<backend> desktop_backend(const QString& directory, const QString& workspace, bool execution) {
+  const auto provider = llm_client_config::load_env_value("WUWE_RUNTIME_PROVIDER");
+  const auto model = llm_client_config::load_env_value("WUWE_RUNTIME_MODEL");
+  const auto* info = find_llm_provider(provider);
+  if (!info || model.empty())
+    return std::make_shared<unavailable_backend>();
+  llm_client_config config;
+  config.model = model;
+  config.load_api_key_from_environment = false;
+  if (info->api_key_required && !info->api_key_env_names.empty())
+    config.api_key = llm_client_config::load_env_value(info->api_key_env_names.front().c_str());
+  if (provider == "Ollama" || provider == "OpenAICompatible") {
+    config.base_url = llm_client_config::load_env_value("WUWE_RUNTIME_BASE_URL");
+    if (provider == "OpenAICompatible")
+      config.api_key = llm_client_config::load_env_value("WUWE_RUNTIME_API_KEY");
+  }
+  if ((info->base_url_required && config.base_url.empty()) ||
+      (info->api_key_required && config.api_key.empty()))
+    return std::make_shared<unavailable_backend>();
+  config = normalize_llm_client_config(*info, std::move(config));
+  auto identity =
+    common::sha256_hex(nlohmann::json::array({ provider, model, config.base_url }).dump());
+  auto client = make_llm_client(provider, std::move(config));
+  if (!client)
+    return std::make_shared<unavailable_backend>();
+  auto tools = compose_tool_providers(std::make_shared<desktop_tools>());
+  std::string scope;
+  if (!workspace.isEmpty()) {
+    scope = register_workspace(*tools, directory, workspace, execution);
+    identity = common::sha256_hex(identity + scope);
+  }
+  const auto path =
+    QDir(directory).filePath("runs-" + QString::fromStdString(identity) + ".sqlite");
+  auto store =
+    std::make_shared<agent::runtime::sqlite_agent_run_store>(QFileInfo(path).filesystemFilePath());
+  auto service = std::make_shared<agent_host_service>(std::move(client), tools, nullptr, 4, store);
+  return std::make_shared<host_backend>(service,
+    agent::core::agent_execution_context {
+      .application_id = "wuwe-runtime", .workspace_id = scope, .agent_id = identity });
+}
+} // namespace wuwe::runtime
