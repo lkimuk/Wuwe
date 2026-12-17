@@ -61,6 +61,26 @@ approval-gated. Shell and Python execution use bounded input/output and timeout
 limits, isolated environment handling, workspace working-directory checks and
 cancellation. Execution output and exit metadata are recorded in the run journal.
 
+## Extension API
+
+Runtime is extensible without modifying its controller or desktop shell. An extension
+implements `runtime_extension`, declares a stable manifest, and registers its tools
+through `extension_context::tools()`. The context exposes only the application-data
+location, the selected workspace and the explicit execution flag; credentials and
+continuation tokens are not part of the extension API.
+
+Extensions may also contribute agent profiles, namespaced commands and QML panel
+metadata. Profiles and panels carry their originating extension ID. Extension IDs
+must be unique, command IDs are namespaced as `<extension>.<command>`, and the
+registry digest is included in the Host identity so changing the active extension
+catalog cannot resume a run under a different tool scope.
+
+Domain products such as ReArk should register their extension at application startup,
+keep domain data under their own data boundary, and use Runtime's generic session,
+run and approval surfaces. Runtime does not dynamically load arbitrary binaries or
+execute untrusted extension code; applications choose and register trusted extension
+objects explicitly.
+
 ## Recovery and privacy
 
 One application instance owns the data directory. Sessions are atomically replaced JSON

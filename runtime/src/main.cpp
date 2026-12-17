@@ -1,5 +1,6 @@
 #include "runtime_controller.hpp"
 #include "runtime_desktop.hpp"
+#include "runtime_extension.hpp"
 #include <QDir>
 #include <QGuiApplication>
 #include <QLockFile>
@@ -19,12 +20,13 @@ int main(int argc, char* argv[]) try {
     qCritical("Cannot lock Runtime data directory. Check for another running instance.");
     return EXIT_FAILURE;
   }
-  auto backend = wuwe::runtime::desktop_backend(root);
+  wuwe::runtime::extension_registry extensions;
+  auto backend = wuwe::runtime::desktop_backend(root, {}, false, &extensions);
   auto store = std::make_shared<wuwe::runtime::file_session_store>(root + "/sessions");
   auto sessions = std::make_shared<wuwe::runtime::session_manager>(std::move(store));
   wuwe::runtime::controller runtime(backend, sessions);
-  runtime.setWorkspaceFactory([root](const QString& workspace, bool execution) {
-    return wuwe::runtime::desktop_backend(root, workspace, execution);
+  runtime.setWorkspaceFactory([root, &extensions](const QString& workspace, bool execution) {
+    return wuwe::runtime::desktop_backend(root, workspace, execution, &extensions);
   });
   QQmlApplicationEngine engine;
   engine.rootContext()->setContextProperty(QStringLiteral("runtime"), &runtime);

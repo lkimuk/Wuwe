@@ -11,7 +11,7 @@ endif()
 
 add_library(wuwe_runtime_core STATIC
     src/runtime_backend.cpp src/runtime_session.cpp src/runtime_session_manager.cpp
-    src/runtime_controller.cpp src/runtime_agent_host_service.cpp src/runtime_desktop.cpp src/runtime_workspace.cpp
+    src/runtime_controller.cpp src/runtime_agent_host_service.cpp src/runtime_desktop.cpp src/runtime_workspace.cpp src/runtime_extension.cpp
 )
 target_compile_features(wuwe_runtime_core PUBLIC cxx_std_20)
 target_include_directories(wuwe_runtime_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -77,6 +77,7 @@ if(WUWE_RUNTIME_BUILD_TESTS)
     set_tests_properties(wuwe_runtime_desktop_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
     runtime_test(workspace runtime_workspace_tests)
     set_tests_properties(wuwe_runtime_workspace_tests PROPERTIES SKIP_RETURN_CODE 77)
+    runtime_test(extension runtime_extension_tests)
     runtime_test(controller runtime_controller_tests)
     runtime_test(backend runtime_backend_tests)
     runtime_test(agent_host runtime_agent_host_service_tests)
