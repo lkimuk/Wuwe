@@ -1,0 +1,81 @@
+# Wuwe Runtime
+
+Wuwe Runtime is the optional Qt desktop application built on Wuwe. `runtime_desktop.cpp`
+composes the provider, tools and SQLite store. Domain applications can supply another
+`agent::host::agent_host_service` through `host_backend`, or inject a composite tool
+provider and approval policy into the built-in Host. QML never receives the client,
+provider credentials or continuation tokens.
+
+## Build and test
+
+Use Qt 6.5+ (Quick Controls, Concurrent, Network) and an SQLite3 development package.
+On Windows, make Qt and SQLite DLLs available on PATH when launching the executable.
+Set CMAKE_PREFIX_PATH for Qt and, if necessary, SQLite3_INCLUDE_DIR and SQLite3_LIBRARY.
+The framework alone does not require Qt or SQLite.
+
+```powershell
+cmake -S . -B build-runtime -DWUWE_BUILD_RUNTIME=ON -DWUWE_RUNTIME_BUILD_TESTS=ON -DWUWE_BUILD_TESTS=OFF -DWUWE_BUILD_EXAMPLES=OFF -DWUWE_SQLITE_MODE=on -DWUWE_FETCH_CPR=ON
+cmake --build build-runtime --config Debug
+ctest --test-dir build-runtime -C Debug -R '^wuwe_runtime_' --output-on-failure
+```
+
+## Configure the desktop Host
+
+Set `WUWE_RUNTIME_PROVIDER` (case-sensitive Wuwe registry ID) and `WUWE_RUNTIME_MODEL`
+before startup. For example, with an already running local Ollama instance:
+
+```powershell
+$env:WUWE_RUNTIME_PROVIDER = 'Ollama'
+$env:WUWE_RUNTIME_MODEL = '<installed model name>'
+.\build-runtime\runtime\Debug\wuwe-runtime.exe
+```
+
+Ollama defaults to localhost:11434. Override `WUWE_RUNTIME_BASE_URL` only for Ollama
+or OpenAICompatible. The latter requires an explicit base URL and `WUWE_RUNTIME_API_KEY`
+for that endpoint. Other hosted providers use the first key variable in the Wuwe registry
+for the selected provider, not a fallback key from a different provider. Use only trusted
+endpoints. Missing configuration does not trigger automatic provider selection.
+
+Default tools are `utc_time`, `sha256_text` and `local_time`. Sharing the computer's
+local time and zone requires approval once per invocation. Denial ends the run.
+File access, shell commands and other workspace operations are not registered.
+Streaming text is a transient preview; only completed user/assistant pairs are sent
+as history within a conversation. Tool status labels are not model inputs.
+
+## Workspaces and general tools
+
+Opening a workspace creates a session scoped to the canonical directory. Files-only
+mode exposes `read_file`, `file_info`, `list_directory`, `glob_files`, `search_text`,
+`write_file`, `replace_text` and `create_directory`. Writes are always approval-gated;
+new writes cannot silently overwrite an existing file, and edits require the revision
+returned by a prior read. Workspace paths are root-scoped and reject absolute paths,
+parent traversal, Windows device names, symlinks, junctions and hard-linked files.
+The application data directory cannot overlap the workspace.
+
+The optional `Files + commands` mode additionally exposes `run_process`, `run_shell`
+and, when `WUWE_RUNTIME_PYTHON` names an approved interpreter, `run_python_snippet`.
+Executables are explicitly allowlisted with `WUWE_RUNTIME_PROGRAMS` (a conservative
+platform fallback is used when it is unset). Commands are not sandboxed: they can
+access other folders and the network, so the mode is opt-in and every invocation is
+approval-gated. Shell and Python execution use bounded input/output and timeout
+limits, isolated environment handling, workspace working-directory checks and
+cancellation. Execution output and exit metadata are recorded in the run journal.
+
+## Recovery and privacy
+
+One application instance owns the data directory. Sessions are atomically replaced JSON
+files in `AppDataLocation/sessions`; the framework stores runs in separate SQLite files
+scoped to provider, model and endpoint. The database contains sensitive conversation,
+tool and continuation state in plaintext. Protect it as private application data. Removing
+a session does not purge the separate run database.
+
+On restart the desktop replays durable results, not transient deltas. Pending approvals
+can be decided again from the UI; already approved but unclaimed continuations require
+an explicit Resume. An interrupted in-flight run is closed without automatically repeating
+external operations. Restore the original provider configuration to reconnect a pending run.
+
+The desktop regression test uses a temporary directory, a loopback Ollama protocol fixture,
+the production HTTP client, a child process and offscreen QML. It needs no model or keys.
+For an explicit live two-turn check, configure a provider as above and run
+`wuwe_runtime_desktop_tests.exe --live`. This sends two synthetic prompts to the selected
+provider and may incur charges. It never loads your saved sessions.

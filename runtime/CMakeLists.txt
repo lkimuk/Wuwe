@@ -1,0 +1,93 @@
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Concurrent)
+
+qt_standard_project_setup(REQUIRES 6.5)
+if(Qt6_VERSION VERSION_GREATER_EQUAL 6.8)
+    qt_policy(SET QTP0004 NEW)
+endif()
+
+if(NOT WUWE_BUILT_WITH_SQLITE)
+    message(FATAL_ERROR "Wuwe Runtime requires SQLite3 for run recovery. Install SQLite3 and enable WUWE_SQLITE_MODE=on.")
+endif()
+
+add_library(wuwe_runtime_core STATIC
+    src/runtime_backend.cpp src/runtime_session.cpp src/runtime_session_manager.cpp
+    src/runtime_controller.cpp src/runtime_agent_host_service.cpp src/runtime_desktop.cpp src/runtime_workspace.cpp
+)
+target_compile_features(wuwe_runtime_core PUBLIC cxx_std_20)
+target_include_directories(wuwe_runtime_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(wuwe_runtime_core PUBLIC Qt6::Core Qt6::Concurrent wuwe)
+if(MSVC)
+    target_compile_options(wuwe_runtime_core PRIVATE /W4 /permissive- /utf-8 /bigobj)
+endif()
+
+qt_add_executable(wuwe_runtime src/main.cpp)
+qt_add_qml_module(wuwe_runtime
+    URI Wuwe.Runtime
+    VERSION 1.0
+    QML_FILES
+        qml/Main.qml
+)
+
+target_compile_features(wuwe_runtime PRIVATE cxx_std_20)
+target_link_libraries(wuwe_runtime PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Qml
+    Qt6::Quick
+    Qt6::QuickControls2
+    wuwe_runtime_core
+)
+
+target_include_directories(wuwe_runtime PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+
+if(MSVC)
+    target_compile_options(wuwe_runtime PRIVATE /W4 /permissive- /utf-8)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(wuwe_runtime PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+set_target_properties(wuwe_runtime PROPERTIES
+    OUTPUT_NAME "wuwe-runtime"
+)
+
+option(WUWE_RUNTIME_BUILD_TESTS "Build Wuwe Runtime tests" ${WUWE_BUILD_TESTS})
+
+if(WUWE_RUNTIME_BUILD_TESTS)
+    find_package(Qt6 REQUIRED COMPONENTS Network)
+    set(runtime_test_env "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+    if(WIN32 AND SQLite3_LIBRARY)
+        get_filename_component(sqlite_lib_dir "${SQLite3_LIBRARY}" DIRECTORY)
+        find_file(WUWE_RUNTIME_SQLITE_DLL sqlite3.dll HINTS "${sqlite_lib_dir}/../bin" "${sqlite_lib_dir}" NO_DEFAULT_PATH)
+        if(WUWE_RUNTIME_SQLITE_DLL)
+            get_filename_component(sqlite_bin "${WUWE_RUNTIME_SQLITE_DLL}" DIRECTORY)
+            list(APPEND runtime_test_env "PATH=path_list_prepend:${sqlite_bin}")
+        endif()
+    endif()
+    function(runtime_test name source)
+        set(target wuwe_runtime_${name}_tests)
+        qt_add_executable(${target} tests/${source}.cpp)
+        target_link_libraries(${target} PRIVATE wuwe_runtime_core ${ARGN})
+        add_test(NAME ${target} COMMAND ${target} "${CMAKE_CURRENT_SOURCE_DIR}/qml/Main.qml")
+        set_tests_properties(${target} PROPERTIES TIMEOUT 60
+            ENVIRONMENT_MODIFICATION "${runtime_test_env}")
+    endfunction()
+    runtime_test(desktop runtime_desktop_tests Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network)
+    set_tests_properties(wuwe_runtime_desktop_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
+    runtime_test(workspace runtime_workspace_tests)
+    set_tests_properties(wuwe_runtime_workspace_tests PROPERTIES SKIP_RETURN_CODE 77)
+    runtime_test(controller runtime_controller_tests)
+    runtime_test(backend runtime_backend_tests)
+    runtime_test(agent_host runtime_agent_host_service_tests)
+    runtime_test(session runtime_session_tests)
+    runtime_test(session_restart runtime_session_restart_tests)
+endif()
+
+include(GNUInstallDirs)
+if(WUWE_ENABLE_INSTALL)
+    install(TARGETS wuwe_runtime
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        BUNDLE DESTINATION .
+    )
+endif()
