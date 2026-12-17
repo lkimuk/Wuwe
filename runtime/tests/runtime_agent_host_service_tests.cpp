@@ -1,0 +1,294 @@
+#include "runtime_agent_host_service.hpp"
+#include <QFileInfo>
+#include <QTemporaryDir>
+#include <wuwe/agent/runtime/sqlite_agent_run_store.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <iostream>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
+
+namespace {
+
+class fake_client final : public wuwe::llm_client {
+public:
+  wuwe::llm_response complete(const wuwe::llm_request& request) override {
+    std::unique_lock lock(mutex_);
+    started_ = true;
+    started_condition_.notify_all();
+    if (!release_)
+      release_condition_.wait_for(lock, std::chrono::seconds(5), [&] { return release_; });
+    return { .content = request.messages.back().content + " -> done" };
+  }
+
+  bool wait_started() {
+    std::unique_lock lock(mutex_);
+    return started_condition_.wait_for(lock, std::chrono::seconds(2), [&] { return started_; });
+  }
+
+  void release() {
+    std::scoped_lock lock(mutex_);
+    release_ = true;
+    release_condition_.notify_all();
+  }
+
+private:
+  std::mutex mutex_;
+  std::condition_variable started_condition_;
+  std::condition_variable release_condition_;
+  bool started_ { false };
+  bool release_ { false };
+};
+
+class approval_client final : public wuwe::llm_client {
+public:
+  wuwe::llm_response complete(const wuwe::llm_request& request) override {
+    if (calls_++ == 0)
+      return { .tool_calls = { { .id = "call-1", .name = "dangerous", .arguments_json = "{}" } } };
+    const auto& message = request.messages.back();
+    const auto result = nlohmann::json::parse(message.content);
+    if (message.role != "tool" || message.tool_call_id != "call-1" || result.at("ok") != true ||
+        result.at("message") != "tool result" || result.at("data").at("ok") != true)
+      throw std::runtime_error("Invalid projected tool result");
+    return { .content = "approved result" };
+  }
+
+private:
+  int calls_ {};
+};
+
+class manual_approval final : public wuwe::agent::approval::approval_service {
+public:
+  wuwe::agent::approval::approval_decision decide(
+    const wuwe::agent::approval::approval_request& request) override {
+    last_request = request;
+    return { .kind = wuwe::agent::approval::approval_decision_kind::needs_manual_review,
+      .reason = "operator review required" };
+  }
+
+  wuwe::agent::approval::approval_request last_request;
+};
+
+class test_tool_provider {
+public:
+  mutable std::atomic_int calls {};
+  std::vector<wuwe::agent::tools::tool_descriptor> descriptors() const {
+    return { {
+      .name = "dangerous",
+      .version = "1",
+      .description = "A test tool requiring approval.",
+      .input_schema = { { "type", "object" } },
+      .output_schema = { { "type", "object" } },
+      .side_effect = wuwe::agent::tools::tool_side_effect::write,
+      .idempotency = wuwe::agent::tools::tool_idempotency::idempotent,
+      .approval = wuwe::agent::tools::tool_approval_mode::always,
+    } };
+  }
+
+  wuwe::llm_tool_result invoke(const wuwe::agent::tools::tool_invocation&) const {
+    ++calls;
+    return { .content = "tool result", .data = { { "ok", true } } };
+  }
+};
+
+void require(bool value, const char* message) {
+  if (!value) {
+    std::cerr << message << '\n';
+    throw std::runtime_error(message);
+  }
+}
+
+void host_service_runs_a_durable_agent() {
+  auto client = std::make_shared<fake_client>();
+  wuwe::runtime::agent_host_service service(client);
+  wuwe::agent::host::create_run_request request;
+  request.context.conversation_id = "conversation-e2e";
+  request.input = { { "prompt", "hello" } };
+  auto submitted = service.create_run({}, request);
+  require(static_cast<bool>(submitted), "host service should create a run");
+  require(client->wait_started(), "agent should execute asynchronously");
+  const auto run_id = submitted.value_if()->run_id;
+  auto running = service.get_run({}, { .run_id = run_id });
+  require(static_cast<bool>(running) &&
+            running.value_if()->status == wuwe::agent::runtime::agent_run_status::running,
+    "run should remain durable while the model is pending");
+  client->release();
+  for (int attempt = 0; attempt != 100; ++attempt) {
+    auto view = service.get_run({}, { .run_id = run_id });
+    if (view.value_if() &&
+        view.value_if()->status == wuwe::agent::runtime::agent_run_status::completed) {
+      require(view.value_if()->result.at("content") == "hello -> done",
+        "completed result should be persisted");
+      auto events = service.list_events({}, { .run_id = run_id });
+      require(static_cast<bool>(events) && events.value_if()->events.size() >= 2,
+        "durable run events should be replayable");
+      return;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  throw std::runtime_error("durable run did not complete");
+}
+
+void host_service_cancels_pending_run() {
+  auto client = std::make_shared<fake_client>();
+  wuwe::runtime::agent_host_service service(client);
+  wuwe::agent::host::create_run_request request;
+  request.input = { { "prompt", "cancel me" } };
+  auto submitted = service.create_run({}, request);
+  require(static_cast<bool>(submitted) && client->wait_started(), "run should start");
+  auto running = service.get_run({}, { .run_id = submitted.value_if()->run_id });
+  require(static_cast<bool>(running), "run should be queryable before cancellation");
+  auto cancelled = service.cancel_run({},
+    {
+      .run_id = submitted.value_if()->run_id,
+      .expected_revision = running.value_if()->revision,
+      .reason = "test cancellation",
+    });
+  client->release();
+  require(static_cast<bool>(cancelled) &&
+            cancelled.value_if()->status == wuwe::agent::runtime::agent_run_status::cancelled,
+    "cancel should transition the durable run");
+}
+
+void host_service_requires_and_resumes_approval(bool approve) {
+  auto client = std::make_shared<approval_client>();
+  auto approvals = std::make_shared<manual_approval>();
+  auto tools = std::make_shared<wuwe::composite_tool_provider>();
+  auto provider = std::make_shared<test_tool_provider>();
+  tools->add(provider);
+  wuwe::runtime::agent_host_service service(client, tools, approvals);
+
+  wuwe::agent::host::create_run_request request;
+  request.context.conversation_id = "conversation-approval";
+  request.input = { { "prompt", "use the tool" } };
+  auto submitted = service.create_run({}, request);
+  require(static_cast<bool>(submitted), "approval run should be created");
+  const auto run_id = submitted.value_if()->run_id;
+
+  wuwe::agent::host::run_view view;
+  for (int attempt = 0; attempt != 100; ++attempt) {
+    auto current = service.get_run({}, { .run_id = run_id });
+    require(static_cast<bool>(current), "approval run should remain queryable");
+    view = *current.value_if();
+    if (view.status == wuwe::agent::runtime::agent_run_status::waiting_for_approval)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  require(view.status == wuwe::agent::runtime::agent_run_status::waiting_for_approval,
+    "manual approval should suspend the durable run");
+  require(view.approval && view.approval->tool_name == "dangerous" &&
+            approvals->last_request.metadata.at("tool_call_id") == "call-1" && provider->calls == 0,
+    "the requested tool must not run before approval");
+  const auto id = view.approval->approval_id;
+  using resolution = wuwe::agent::runtime::approval_resolution;
+  require(!service.resume_run({}, { run_id, view.revision, id }), "premature resume accepted");
+  require(!service.resolve_approval({}, { run_id, view.revision, "wrong", resolution::approved }),
+    "wrong approval accepted");
+  require(!service.resolve_approval({}, { run_id, view.revision - 1, id, resolution::approved }),
+    "stale decision accepted");
+  auto resolved = service.resolve_approval({},
+    {
+      .run_id = run_id,
+      .expected_revision = view.revision,
+      .approval_id = view.approval->approval_id,
+      .resolution = approve ? resolution::approved : resolution::denied,
+    });
+  require(static_cast<bool>(resolved), "approval should resolve");
+  const auto revision = resolved.value_if()->revision;
+  require(!service.resolve_approval({}, { run_id, revision, id, resolution::approved }),
+    "duplicate approval accepted");
+  if (!approve) {
+    require(resolved.value_if()->status == wuwe::agent::runtime::agent_run_status::failed &&
+              !service.resume_run({}, { run_id, revision, id }) && provider->calls == 0,
+      "denial must prevent execution");
+    return;
+  }
+  require(!service.resume_run({}, { run_id, view.revision, id }), "stale resume accepted");
+  auto resumed = service.resume_run({},
+    {
+      .run_id = run_id,
+      .expected_revision = resolved.value_if()->revision,
+      .approval_id = view.approval->approval_id,
+    });
+  require(static_cast<bool>(resumed), "approved run should resume");
+  require(!service.resume_run({}, { run_id, revision, id }), "duplicate resume accepted");
+  for (int attempt = 0; attempt != 100; ++attempt) {
+    auto current = service.get_run({}, { .run_id = run_id });
+    if (current.value_if() &&
+        current.value_if()->status == wuwe::agent::runtime::agent_run_status::completed) {
+      require(provider->calls == 1, "tool must run exactly once");
+      int claims = 0;
+      std::uint64_t cursor = 0;
+      for (;;) {
+        auto page = service.list_events({}, { run_id, cursor, 2 });
+        require(page && page.value_if()->events.size() <= 2, "invalid event page");
+        for (const auto& event : page.value_if()->events) {
+          require(event.sequence == ++cursor && !event.data.contains("continuation_token"),
+            "invalid event replay");
+          if (event.type == "run_resumed" || event.type == "run_resume_reclaimed")
+            ++claims;
+        }
+        if (!page.value_if()->has_more)
+          break;
+      }
+      require(claims == 1, "continuation claimed more than once");
+      require(current.value_if()->result.at("content") == "approved result",
+        "resumed run should persist the final result");
+      return;
+    }
+    if (attempt == 99 && current.value_if())
+      std::cerr << "resume status=" << static_cast<int>(current.value_if()->status)
+                << " error=" << current.value_if()->error << '\n';
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  throw std::runtime_error("approved run did not complete");
+}
+
+void interrupted_worker_is_not_replayed() {
+  namespace ar = wuwe::agent::runtime;
+  QTemporaryDir temp;
+  require(temp.isValid(), "Missing temporary run directory");
+  const auto db = QFileInfo(temp.filePath("runs.sqlite")).filesystemFilePath();
+  {
+    ar::agent_run_runtime runtime(std::make_shared<ar::sqlite_agent_run_store>(db));
+    const auto run = runtime.start({ .run_id = "interrupted" });
+    const auto started =
+      runtime.transition(run.id, run.revision, ar::agent_run_status::running, "run_started");
+    require(static_cast<bool>(started), "Run did not start");
+    const auto admission = runtime.admit_tool_result(run.id,
+      started.revision,
+      { .tool_call_id = "call-1",
+        .idempotency_key = "interrupted:call-1",
+        .tool_name = "dangerous",
+        .outcome = { .content = "already done" } });
+    require(static_cast<bool>(admission), "Tool result not admitted");
+  }
+  auto provider = std::make_shared<test_tool_provider>();
+  auto store = std::make_shared<ar::sqlite_agent_run_store>(db);
+  wuwe::runtime::agent_host_service host(
+    std::make_shared<approval_client>(), wuwe::compose_tool_providers(provider), nullptr, 4, store);
+  auto result = host.get_run({}, { "interrupted" });
+  require(result && result.value_if()->status == ar::agent_run_status::cancelled &&
+            store->load("interrupted")->admitted_tool_results.size() == 1 && provider->calls == 0,
+    "Interrupted tool was replayed or its result was lost");
+}
+
+} // namespace
+
+int main() {
+  try {
+    interrupted_worker_is_not_replayed();
+    host_service_runs_a_durable_agent();
+    host_service_cancels_pending_run();
+    host_service_requires_and_resumes_approval(true);
+    host_service_requires_and_resumes_approval(false);
+    return 0;
+  }
+  catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}
