@@ -1,0 +1,60 @@
+#include "runtime_session_manager.hpp"
+
+#include <QCoreApplication>
+#include <QTemporaryDir>
+
+#include <stdexcept>
+
+namespace {
+
+void require(bool condition, const char* message) {
+  if (!condition)
+    throw std::runtime_error(message);
+}
+
+void file_store_round_trips_and_manager_switches() {
+  QTemporaryDir directory;
+  require(directory.isValid(), "temporary session directory should be valid");
+  auto store = std::make_shared<wuwe::runtime::file_session_store>(directory.path());
+  wuwe::runtime::session_record record {
+    .id = "session-1",
+    .title = "Research",
+    .conversation_id = "conversation-1",
+    .status = "completed",
+    .messages = { { "user", "hello" }, { "assistant", "world" } },
+  };
+  store->save(record);
+  const auto loaded = store->load(record.id);
+  require(loaded && loaded->title == record.title && loaded->messages.size() == 2,
+    "session store should preserve session metadata and messages");
+
+  int argc = 1;
+  char name[] = "session-tests";
+  char* argv[] = { name, nullptr };
+  QCoreApplication application(argc, argv);
+  auto manager = std::make_shared<wuwe::runtime::session_manager>(store);
+  require(manager->sessions().size() == 1, "manager should load persisted sessions");
+  const auto second = manager->create("Second");
+  require(manager->activeSessionId() == second, "new session should become active");
+  require(manager->select(record.id) && manager->activeSessionId() == record.id,
+    "manager should switch sessions");
+  manager->updateActive([](auto& session) { session.title = "Renamed"; });
+  require(store->load(record.id)->title == "Renamed", "manager updates should persist immediately");
+  require(manager->remove(record.id), "manager should remove an existing session");
+  require(manager->activeSessionId() == second,
+    "removing the active session should select the remaining session");
+  require(store->lastActiveSessionId() == second, "active session selection should be persisted");
+}
+
+} // namespace
+
+int main() {
+  try {
+    file_store_round_trips_and_manager_switches();
+    return 0;
+  }
+  catch (const std::exception& error) {
+    qCritical("%s", error.what());
+    return 1;
+  }
+}
