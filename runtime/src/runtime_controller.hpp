@@ -1,0 +1,107 @@
+#ifndef WUWE_RUNTIME_CONTROLLER_HPP
+#define WUWE_RUNTIME_CONTROLLER_HPP
+
+#include "runtime_backend.hpp"
+#include "runtime_session_manager.hpp"
+
+#include <QObject>
+#include <QString>
+#include <QTimer>
+#include <QUrl>
+#include <QHash>
+#include <QVariantList>
+#include <cstdint>
+#include <functional>
+#include <memory>
+
+namespace wuwe::runtime {
+
+class controller final : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(QString workspace READ workspace NOTIFY statusChanged)
+  Q_PROPERTY(bool executionEnabled READ executionEnabled NOTIFY statusChanged)
+  Q_PROPERTY(bool workspaceConnected READ workspaceConnected NOTIFY statusChanged)
+  Q_PROPERTY(QString draftPrompt READ draftPrompt WRITE setDraftPrompt NOTIFY draftPromptChanged)
+  Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)
+  Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+  Q_PROPERTY(bool canSubmit READ canSubmit NOTIFY statusChanged)
+  Q_PROPERTY(QString approvalText READ approvalText NOTIFY statusChanged)
+  Q_PROPERTY(bool approved READ approved NOTIFY statusChanged)
+  Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+  Q_PROPERTY(QVariantList sessions READ sessions NOTIFY sessionsChanged)
+  Q_PROPERTY(QString activeSessionId READ activeSessionId NOTIFY activeSessionChanged)
+
+public:
+  explicit controller(std::shared_ptr<backend> backend, std::shared_ptr<session_manager> sessions,
+    QObject* parent = nullptr);
+
+  [[nodiscard]] QString draftPrompt() const;
+  void setDraftPrompt(const QString& value);
+  [[nodiscard]] QVariantList messages() const;
+  [[nodiscard]] bool running() const noexcept;
+  [[nodiscard]] QString status() const;
+  [[nodiscard]] QVariantList sessions() const;
+  [[nodiscard]] QString activeSessionId() const;
+
+  using workspace_factory = std::function<std::shared_ptr<backend>(const QString&, bool)>;
+  void setWorkspaceFactory(workspace_factory factory) { factory_ = std::move(factory); }
+  QString workspace() const { return workspace_; }
+  bool executionEnabled() const { return execution_enabled_; }
+  bool workspaceConnected() const { return workspace_.isEmpty() || backend_ != nullptr; }
+  Q_INVOKABLE bool openWorkspace(const QUrl& folder, bool execution);
+  Q_INVOKABLE bool reconnectWorkspace();
+  Q_INVOKABLE void disconnectWorkspace();
+  bool canSubmit() const {
+    return backend_ && !running_ && active_run_id_.isEmpty();
+  }
+  QString approvalText() const;
+  bool approved() const;
+  Q_INVOKABLE void decide(bool allow);
+  Q_INVOKABLE void submit();
+  Q_INVOKABLE void cancel();
+  Q_INVOKABLE QString createSession(const QString& title = {});
+  Q_INVOKABLE bool selectSession(const QString& id);
+  Q_INVOKABLE bool removeSession(const QString& id);
+
+signals:
+  void draftPromptChanged();
+  void messagesChanged();
+  void runningChanged();
+  void statusChanged();
+  void sessionsChanged();
+  void activeSessionChanged();
+
+private:
+  void restore();
+  void present();
+  void save();
+  void dispatch(std::function<void(backend&, run_callback)> operation);
+  void applySnapshot(run_snapshot snapshot);
+  void schedulePoll();
+
+  workspace_factory factory_;
+  std::shared_ptr<backend> default_backend_;
+  QHash<QString, std::shared_ptr<backend>> connections_;
+  QString workspace_;
+  bool execution_enabled_ {};
+  std::shared_ptr<backend> backend_;
+  std::shared_ptr<session_manager> sessions_;
+  QString draft_prompt_;
+  std::vector<session_message> messages_;
+  QString partial_;
+  std::optional<agent::host::approval_view> approval_;
+  std::uint64_t generation_ {};
+  bool cancel_requested_ {};
+  bool recovering_ {};
+  QString active_run_id_;
+  QString status_ { QStringLiteral("ready") };
+  std::uint64_t revision_ { 0 };
+  std::uint64_t event_sequence_ { 0 };
+  QTimer poll_timer_;
+  bool poll_in_flight_ { false };
+  bool running_ { false };
+};
+
+} // namespace wuwe::runtime
+
+#endif // WUWE_RUNTIME_CONTROLLER_HPP

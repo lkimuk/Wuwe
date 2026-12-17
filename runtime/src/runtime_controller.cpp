@@ -1,0 +1,369 @@
+#include "runtime_controller.hpp"
+
+#include <QCoreApplication>
+#include <QPointer>
+#include <QFileInfo>
+#include <QDir>
+#include <QUuid>
+#include <QVariantMap>
+#include <QtConcurrent/QtConcurrentRun>
+
+#include <stdexcept>
+#include <utility>
+
+namespace wuwe::runtime {
+
+controller::controller(
+  std::shared_ptr<backend> backend, std::shared_ptr<session_manager> sessions, QObject* parent)
+    : QObject(parent), default_backend_(std::move(backend)), sessions_(std::move(sessions)) {
+  if (!sessions_)
+    throw std::invalid_argument("controller requires a session manager");
+  connect(sessions_.get(), &session_manager::sessionsChanged, this, &controller::sessionsChanged);
+  connect(sessions_.get(),
+    &session_manager::activeSessionChanged,
+    this,
+    &controller::activeSessionChanged);
+  poll_timer_.setSingleShot(true);
+  connect(&poll_timer_, &QTimer::timeout, this, &controller::schedulePoll);
+  restore();
+}
+
+QString controller::draftPrompt() const {
+  return draft_prompt_;
+}
+
+void controller::setDraftPrompt(const QString& value) {
+  if (draft_prompt_ == value)
+    return;
+  draft_prompt_ = value;
+  emit draftPromptChanged();
+}
+
+QVariantList controller::messages() const {
+  QVariantList result;
+  for (const auto& m : messages_)
+    result.append(QVariantMap { { "role", m.role }, { "content", m.content } });
+  if (!partial_.isEmpty())
+    result.append(QVariantMap { { "role", "assistant" }, { "content", partial_ } });
+  return result;
+}
+
+bool controller::running() const noexcept {
+  return running_;
+}
+
+QString controller::status() const {
+  return status_;
+}
+
+QVariantList controller::sessions() const {
+  return sessions_->sessions();
+}
+
+QString controller::activeSessionId() const {
+  return sessions_->activeSessionId();
+}
+
+QString controller::approvalText() const {
+  if (!approval_)
+    return {};
+  const auto prefix = workspace_.isEmpty() ? QString{} : workspace_ + "\n";
+  return prefix + QString::fromStdString(approval_->tool_name + " — " + approval_->reason);
+}
+
+bool controller::approved() const {
+  return approval_ && approval_->resolution == agent::runtime::approval_resolution::approved;
+}
+
+bool controller::openWorkspace(const QUrl& folder, bool execution) {
+  if (running_ || !factory_ || !folder.isLocalFile() || !folder.host().isEmpty()) return false;
+  const QFileInfo info(folder.toLocalFile());
+  try {
+    const auto root = info.canonicalFilePath();
+    if (!info.isDir() || root.isEmpty() || info.isRoot()) throw std::invalid_argument("Invalid folder");
+    auto connection = factory_(root, execution);
+    if (!connection) throw std::runtime_error("Workspace unavailable");
+    const auto id = sessions_->create(QFileInfo(root).fileName());
+    sessions_->updateActive([&](session_record& record) {
+      record.workspace = root;
+      record.execution_enabled = execution;
+    });
+    connections_.insert(id, std::move(connection));
+    restore();
+    return true;
+  } catch (...) {
+    status_ = tr("Cannot open workspace. Check the folder, provider and program configuration.");
+    emit statusChanged();
+    return false;
+  }
+}
+
+bool controller::reconnectWorkspace() {
+  if (running_ || !factory_ || workspace_.isEmpty() || backend_) return false;
+  try {
+    auto connection = factory_(workspace_, execution_enabled_);
+    if (!connection) throw std::runtime_error("Workspace unavailable");
+    connections_.insert(activeSessionId(), std::move(connection));
+    restore();
+    return true;
+  } catch (...) {
+    status_ = tr("Cannot reconnect. Check folder and configuration.");
+    emit statusChanged();
+    return false;
+  }
+}
+
+void controller::disconnectWorkspace() {
+  if (running_ || workspace_.isEmpty()) return;
+  connections_.remove(activeSessionId());
+  restore();
+}
+
+void controller::restore() {
+  ++generation_;
+  poll_timer_.stop();
+  const auto record = sessions_->active();
+  workspace_ = record->workspace;
+  execution_enabled_ = record->execution_enabled;
+  backend_ = workspace_.isEmpty() ? default_backend_ : connections_.value(record->id);
+  messages_ = record->messages;
+  active_run_id_ = record->active_run_id;
+  status_ = record->status;
+  revision_ = record->revision;
+  event_sequence_ = 0; // A fresh host rebuilds the presentation journal from durable events.
+  partial_.clear();
+  approval_.reset();
+  cancel_requested_ = poll_in_flight_ = false;
+  recovering_ = running_ = !active_run_id_.isEmpty();
+  if (!workspaceConnected()) {
+    running_ = recovering_ = false;
+    status_ = tr("Workspace disconnected");
+  } else if (recovering_ &&
+      (!backend_ || (!record->host_identity.isEmpty() &&
+                      record->host_identity != QString::fromStdString(backend_->identity())))) {
+    running_ = recovering_ = false;
+    status_ = tr("Restore the original provider and model to recover this run.");
+  }
+  else if (recovering_) {
+    status_ = "recovering";
+    poll_timer_.start(0);
+  }
+  else if (status_ == "submitting" || status_ == "running" || status_ == "waiting_for_approval") {
+    status_ = "interrupted";
+    save();
+  }
+  setDraftPrompt({});
+  present();
+}
+
+void controller::present() {
+  emit messagesChanged();
+  emit statusChanged();
+  emit runningChanged();
+}
+
+void controller::save() {
+  sessions_->updateActive([&](session_record& session) {
+    session.host_identity = active_run_id_.isEmpty() || !backend_
+                              ? QString {}
+                              : QString::fromStdString(backend_->identity());
+    session.messages = messages_;
+    session.active_run_id = active_run_id_;
+    session.status = status_;
+    session.revision = revision_;
+    session.event_sequence = event_sequence_;
+  });
+}
+
+QString controller::createSession(const QString& title) {
+  if (running_)
+    return {};
+  const auto id = sessions_->create(title);
+  restore();
+  return id;
+}
+
+bool controller::selectSession(const QString& id) {
+  if (running_ || !sessions_->select(id))
+    return false;
+  restore();
+  return true;
+}
+
+bool controller::removeSession(const QString& id) {
+  if (running_ || !sessions_->remove(id))
+    return false;
+  connections_.remove(id);
+  restore();
+  return true;
+}
+
+void controller::dispatch(std::function<void(backend&, run_callback)> operation) {
+  poll_timer_.stop();
+  poll_in_flight_ = true;
+  const auto generation = ++generation_;
+  const QPointer<controller> guard(this);
+  auto deliver = [guard, generation](run_snapshot snapshot) {
+    QMetaObject::invokeMethod(
+      QCoreApplication::instance(),
+      [guard, generation, snapshot = std::move(snapshot)]() mutable {
+        if (!guard || guard->generation_ != generation || !guard->poll_in_flight_)
+          return;
+        guard->poll_in_flight_ = false;
+        guard->applySnapshot(std::move(snapshot));
+      },
+      Qt::QueuedConnection);
+  };
+  (void)QtConcurrent::run([service = backend_, operation = std::move(operation), deliver] {
+    try {
+      operation(*service, deliver);
+    }
+    catch (...) {
+      deliver({ .status = "offline",
+        .error = "Host error. Reopen this session to retry.",
+        .preserve_run = true });
+    }
+  });
+}
+
+void controller::submit() {
+  const auto prompt = draft_prompt_.trimmed();
+  if (prompt.isEmpty() || running_ || !backend_ || !active_run_id_.isEmpty())
+    return;
+  active_run_id_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+  run_request request { prompt.toStdString(),
+    sessions_->active()->conversation_id.toStdString(),
+    active_run_id_.toStdString() };
+  // Only completed user/assistant pairs enter model history. Tool labels,
+  // interrupted prompts and system diagnostics are presentation-only.
+  QString user;
+  for (const auto& message : messages_) {
+    if (message.role == "user")
+      user = message.content;
+    if (message.role == "assistant" && !user.isEmpty()) {
+      request.history.push_back({ { "role", "user" }, { "content", user.toStdString() } });
+      request.history.push_back(
+        { { "role", "assistant" }, { "content", message.content.toStdString() } });
+      user.clear();
+    }
+  }
+  messages_.push_back({ "user", prompt });
+  revision_ = event_sequence_ = 0;
+  running_ = true;
+  status_ = "submitting";
+  save();
+  setDraftPrompt({});
+  dispatch([request = std::move(request)](backend& host, run_callback cb) mutable {
+    host.submit(std::move(request), std::move(cb));
+  });
+  present();
+}
+
+void controller::cancel() {
+  if (!running_ || !backend_)
+    return;
+  if (poll_in_flight_) {
+    cancel_requested_ = true;
+    return;
+  }
+  cancel_requested_ = false;
+  approval_.reset();
+  status_ = "cancelling";
+  dispatch([id = active_run_id_.toStdString(), revision = revision_](
+             backend& host, run_callback cb) { host.cancel(id, revision, std::move(cb)); });
+  emit statusChanged();
+}
+
+void controller::decide(bool allow) {
+  if (!approval_ || !running_ || poll_in_flight_ || (!allow && approved()))
+    return;
+  auto approval = std::move(*approval_);
+  approval_.reset();
+  status_ = allow ? "resuming" : "denying";
+  dispatch([id = active_run_id_.toStdString(), revision = revision_, approval, allow](backend& host,
+             run_callback cb) { host.decide(id, revision, approval, allow, std::move(cb)); });
+  emit statusChanged();
+}
+
+void controller::schedulePoll() {
+  if (!running_ || !backend_ || poll_in_flight_ || approval_)
+    return;
+  dispatch([id = active_run_id_.toStdString(), cursor = event_sequence_](
+             backend& host, run_callback cb) { host.poll(id, cursor, std::move(cb)); });
+}
+
+void controller::applySnapshot(run_snapshot snapshot) {
+  if (!snapshot.run_id.empty())
+    active_run_id_ = QString::fromStdString(snapshot.run_id);
+  const auto previous = revision_;
+  revision_ = (std::max)(revision_, snapshot.revision);
+  const auto before = messages_.size();
+  const auto oldPartial = partial_;
+  const auto oldStatus = status_;
+  if (recovering_ && !snapshot.preserve_run) {
+    // Reconstruct this turn's presentation only, never repeat a tool invocation.
+    while (!messages_.empty() && messages_.back().role != "user")
+      messages_.pop_back();
+    recovering_ = false;
+  }
+  for (const auto& event : snapshot.events) {
+    if (event.sequence <= event_sequence_)
+      continue;
+    event_sequence_ = event.sequence;
+    if (event.type == "model_started")
+      partial_.clear();
+    if (event.type == "model_content_delta")
+      partial_ += QString::fromStdString(event.data.value("delta", ""));
+    if (event.type == "assistant_message") {
+      partial_.clear();
+      messages_.push_back({ "assistant", QString::fromStdString(event.data.value("content", "")) });
+    }
+    if (!workspace_.isEmpty() && (event.type == "approval_required" || event.type == "approval_granted" || event.type == "approval_denied")) {
+      const auto label = event.type == "approval_required" ? tr("Review: ") + QString::fromStdString(event.data.value("tool_name", "tool")) :
+        (event.type == "approval_granted" ? tr("Approved once") : tr("Denied"));
+      messages_.push_back({"tool", label});
+    }
+    if (event.type == "tool_started" || event.type == "tool_completed" ||
+        event.type == "tool_result_admitted") {
+      partial_.clear();
+      auto name = QString::fromStdString(event.data.value("tool_name", "tool"));
+      if (event.data.contains("exit_code")) name += tr(" (exit %1)").arg(QString::fromStdString(event.data.at("exit_code").get<std::string>()));
+      const auto label =
+        event.type == "tool_started"
+          ? tr("Started: ")
+          : (event.data.value("succeeded", true) ? tr("Completed: ") : tr("Failed: "));
+      if (event.type != "tool_completed" || messages_.empty() || messages_.back().role != "tool" ||
+          messages_.back().content.startsWith(tr("Started: ")))
+        messages_.push_back({ "tool", label + name });
+    }
+  }
+  event_sequence_ = (std::max)(event_sequence_, snapshot.next_sequence);
+  status_ = snapshot.has_more ? QStringLiteral("running") : QString::fromStdString(snapshot.status);
+  running_ = status_ == "created" || status_ == "running" || status_ == "waiting_for_approval";
+  if (status_ == "waiting_for_approval")
+    approval_ = snapshot.approval;
+  if (!snapshot.error.empty() && !snapshot.preserve_run && !snapshot.has_more)
+    messages_.push_back({ "system", QString::fromStdString(snapshot.error) });
+  if (!running_) {
+    partial_.clear();
+    cancel_requested_ = false;
+    if (!snapshot.preserve_run)
+      active_run_id_.clear();
+    else
+      status_ = QString::fromStdString(snapshot.error);
+    if (snapshot.status == "cancelled" && snapshot.error.empty())
+      messages_.push_back({ "system", tr("Run cancelled.") });
+  }
+  if (!snapshot.preserve_run &&
+      (!running_ || approval_ || previous != revision_ || before != messages_.size()))
+    save();
+  if (running_ && cancel_requested_)
+    cancel();
+  else if (running_ && !approval_)
+    poll_timer_.start(snapshot.has_more ? 0 : 120);
+  if (!running_ || before != messages_.size() || oldPartial != partial_ || oldStatus != status_ ||
+      approval_)
+    present();
+}
+
+} // namespace wuwe::runtime
