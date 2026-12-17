@@ -1,6 +1,7 @@
 #ifndef WUWE_AGENT_TOOLS_TOOL_CONTRACT_HPP
 #define WUWE_AGENT_TOOLS_TOOL_CONTRACT_HPP
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <concepts>
@@ -22,6 +23,7 @@
 #include <wuwe/agent/core/execution_context.hpp>
 #include <wuwe/agent/llm/llm_types.h>
 #include <wuwe/agent/llm/tool_output_projection_types.hpp>
+#include <wuwe/common/sha256.hpp>
 
 namespace wuwe::agent::tools {
 
@@ -445,6 +447,74 @@ inline nlohmann::json tool_descriptor_to_json(const tool_descriptor& value) {
   };
 }
 
+inline std::string tool_descriptor_digest(const tool_descriptor& value) {
+  return common::sha256_hex(tool_descriptor_to_json(value).dump());
+}
+
+inline std::string tool_descriptor_digest_set(const std::vector<tool_descriptor>& descriptors) {
+  std::vector<std::pair<std::string, std::string>> canonical_descriptors;
+  canonical_descriptors.reserve(descriptors.size());
+  for (const auto& descriptor : descriptors) {
+    canonical_descriptors.emplace_back(descriptor.name, tool_descriptor_to_json(descriptor).dump());
+  }
+  std::sort(canonical_descriptors.begin(), canonical_descriptors.end(),
+    [](const auto& left, const auto& right) {
+      return left < right;
+    });
+  std::string canonical;
+  for (const auto& [_, serialized] : canonical_descriptors) {
+    canonical += serialized;
+    canonical.push_back('\n');
+  }
+  return common::sha256_hex(canonical);
+}
+
+struct tool_catalog_snapshot {
+  std::vector<tool_descriptor> descriptors;
+  std::string digest;
+};
+
+[[nodiscard]] inline tool_catalog_snapshot make_tool_catalog_snapshot(
+  std::vector<tool_descriptor> descriptors) {
+  auto digest = tool_descriptor_digest_set(descriptors);
+  return {
+    .descriptors = std::move(descriptors),
+    .digest = std::move(digest),
+  };
+}
+struct tool_provider_contract_issue {
+  std::string tool_name;
+  std::string message;
+};
+
+[[nodiscard]] inline std::vector<tool_provider_contract_issue> validate_tool_provider_contract(
+  const std::vector<tool_descriptor>& descriptors, const tool_provider_capabilities& capabilities) {
+  std::vector<tool_provider_contract_issue> issues;
+  if (!valid_tool_provider_capabilities(capabilities)) {
+    issues.push_back({ {}, "provider capability declaration is inconsistent" });
+  }
+  for (const auto& descriptor : descriptors) {
+    try {
+      validate_tool_descriptor(descriptor);
+    }
+    catch (const std::exception& error) {
+      issues.push_back({ descriptor.name, error.what() });
+    }
+    if (descriptor.heartbeat.timeout > std::chrono::milliseconds::zero() &&
+        !capabilities.heartbeat) {
+      issues.push_back({ descriptor.name, "tool heartbeat requires provider heartbeat capability" });
+    }
+    if (descriptor.compensation.enabled && !capabilities.compensation) {
+      issues.push_back({ descriptor.name, "tool compensation requires provider compensation capability" });
+    }
+    if (descriptor.retry.max_attempts > 1 &&
+        descriptor.idempotency == tool_idempotency::idempotent_with_key &&
+        !capabilities.idempotency_key) {
+      issues.push_back({ descriptor.name, "idempotency-key retries require provider key capability" });
+    }
+  }
+  return issues;
+}
 inline tool_descriptor descriptor_from_llm_tool(const llm_tool& value) {
   auto schema = nlohmann::json::parse(
     value.parameters_json_schema.empty() ? "{}" : value.parameters_json_schema, nullptr, false);
@@ -459,6 +529,7 @@ inline tool_descriptor descriptor_from_llm_tool(const llm_tool& value) {
   validate_tool_descriptor(descriptor);
   return descriptor;
 }
+
 
 } // namespace wuwe::agent::tools
 

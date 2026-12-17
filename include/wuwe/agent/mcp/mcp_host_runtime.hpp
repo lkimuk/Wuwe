@@ -14,6 +14,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <wuwe/agent/core/observability.hpp>
 #include <wuwe/agent/mcp/mcp_process_client.hpp>
 
 namespace wuwe::agent::mcp {
@@ -106,12 +107,28 @@ struct mcp_host_event {
   json metadata = json::object();
 };
 
+struct mcp_host_event_history {
+  std::vector<mcp_host_event> events;
+  std::size_t oldest_sequence { 0 };
+  std::size_t latest_sequence { 0 };
+  bool cursor_gap { false };
+};
+
+struct mcp_host_runtime_options {
+  std::size_t max_event_history { 4096 };
+};
+
 class mcp_host_runtime {
 public:
   using event_sink = std::function<void(const mcp_host_event&)>;
 
-  void set_event_sink(event_sink sink);
+  explicit mcp_host_runtime(mcp_host_runtime_options options = {});
+
+  void set_event_sink(event_sink sink,
+    observability::telemetry_failure_mode failure_mode = observability::telemetry_failure_mode::ignore);
   std::vector<mcp_host_event> events() const;
+  std::vector<mcp_host_event> events_after(std::size_t sequence) const;
+  mcp_host_event_history event_history_after(std::size_t sequence) const;
   void clear_events();
 
   void add_server(mcp_host_server_config config);
@@ -180,8 +197,12 @@ private:
   std::map<std::string, server_entry> servers_;
   mutable std::mutex events_mutex_;
   event_sink event_sink_;
+  observability::telemetry_failure_mode event_sink_failure_mode_ {
+    observability::telemetry_failure_mode::ignore
+  };
   std::vector<mcp_host_event> events_;
   std::size_t next_event_sequence_ { 1 };
+  std::size_t max_event_history_ { 4096 };
 };
 
 std::string to_string(mcp_host_server_state state);

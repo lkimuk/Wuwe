@@ -849,6 +849,19 @@ llm::scripted_llm_client scripted_tool_loop(std::string arguments = "{}") {
   });
 }
 
+void test_retry_and_timeout_fault_injection_preserves_contract() {
+  auto provider = std::make_shared<test_tool_provider>();
+  provider->behavior = test_tool_provider::mode::heartbeat_timeout;
+  auto client = scripted_tool_loop();
+  llm_agent_runner runner(client, provider);
+  llm_tool_result observed;
+  const auto response = runner.complete("run", {
+    .callbacks = { .on_tool_result = [&](const auto&, const auto& result) { observed = result; } },
+  });
+  require(response && observed.error_category == tools::tool_error_category::timeout &&
+            observed.metadata.at("heartbeat_timeout") == "true",
+    "fault-injected heartbeat timeout must remain a stable tool contract failure");
+}
 void test_tool_contract_runtime() {
   {
     auto provider = std::make_shared<test_tool_provider>();
@@ -997,7 +1010,8 @@ int main() {
     test_context_budget_runner_integration();
     test_executor_and_scheduler();
     test_json_schema_validation();
-    test_tool_contract_runtime();
+    test_retry_and_timeout_fault_injection_preserves_contract();
+  test_tool_contract_runtime();
     return 0;
   }
   catch (const std::exception& error) {
