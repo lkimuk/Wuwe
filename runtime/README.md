@@ -75,6 +75,24 @@ must be unique, command IDs are namespaced as `<extension>.<command>`, and the
 registry digest is included in the Host identity so changing the active extension
 catalog cannot resume a run under a different tool scope.
 
+Applications may additionally expose extension panel metadata to QML through the
+`extensionPanels` model. The generic shell only displays namespaced panel actions and
+keeps the selected panel identity; the extension owns the actual QML component and
+must explicitly register trusted QML resources with its host application.
+
+Extension manifests declare workspace read/write, execution and network permissions.
+Untrusted extensions are forced to read-only, non-execution, non-network mode. Each
+extension receives a separate `AppDataLocation/extensions/<extension-id>` directory;
+domain data must stay there or in an application-owned directory selected by the host.
+Runtime does not dynamically load arbitrary binaries or execute untrusted extension
+code.
+
+Skill packages use Wuwe's bounded, digest-verified directory loader and registry.
+Hosts may load an extension's declared `skill_root` with an explicit trust level;
+loaded resources remain immutable and untrusted by default unless the extension is
+application-trusted. Skill loading never puts resource contents into Runtime logs or
+session JSON.
+
 Domain products such as ReArk should register their extension at application startup,
 keep domain data under their own data boundary, and use Runtime's generic session,
 run and approval surfaces. Runtime does not dynamically load arbitrary binaries or

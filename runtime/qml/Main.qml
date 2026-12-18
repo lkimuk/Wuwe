@@ -11,6 +11,7 @@ ApplicationWindow {
     minimumHeight: 520
     visible: true
     property string selectedExtensionPanel: ""
+    property string selectedExtensionSource: ""
 
     FolderDialog {
         id: folderDialog
@@ -117,7 +118,10 @@ ApplicationWindow {
                 delegate: Button {
                     text: modelData.title
                     visible: modelData.qmlUri.length > 0
-                    onClicked: window.selectedExtensionPanel = modelData.title
+                    onClicked: {
+                        window.selectedExtensionPanel = modelData.title
+                        window.selectedExtensionSource = modelData.qmlUri
+                    }
                 }
             }
         }
