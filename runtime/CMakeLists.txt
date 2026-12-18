@@ -98,7 +98,10 @@ if(WUWE_ENABLE_INSTALL)
         src/runtime_backend.hpp
         src/runtime_desktop.hpp
         src/runtime_extension.hpp
+        src/runtime_session.hpp
+        src/runtime_session_manager.hpp
         src/runtime_session_migration.hpp
+        src/runtime_agent_host_service.hpp
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/wuwe/runtime"
     )
     install(TARGETS wuwe_runtime_core
