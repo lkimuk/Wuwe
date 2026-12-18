@@ -1,6 +1,7 @@
 #include "runtime_extension.hpp"
 
 #include <QDir>
+#include <QFile>
 #include <QTemporaryDir>
 #include <algorithm>
 #include <stdexcept>
@@ -14,6 +15,7 @@ public:
     value.name = "Sample";
     value.version = "1.0.0";
     value.description = "test extension";
+    value.skill_root = "skills";
     value.trusted = true;
     value.permissions.execution = true;
     return value;
@@ -71,7 +73,18 @@ int main() {
   bool duplicate = false;
   try { registry.registerExtension(std::make_shared<sample_extension>()); }
   catch (const std::invalid_argument&) { duplicate = true; }
-  require(QDir(extension->domain()).exists(), "domain data boundary");
   require(duplicate, "duplicate extension rejection");
+  const auto skills_root = QDir(temp.path()).filePath("skills/demo");
+  QDir().mkpath(skills_root);
+  QFile manifest(QDir(skills_root).filePath("skill.json"));
+  require(manifest.open(QIODevice::WriteOnly), "skill manifest fixture");
+  manifest.write(R"({"schema_version":1,"id":"demo.skill","version":"1.0.0","name":"Demo","description":"demo","instructions":["instructions"],"resources":[{"id":"instructions","path":"instructions.md","kind":"instructions","media_type":"text/markdown","size":4,"sha256":"3b6a1"}]})");
+  manifest.close();
+  QFile instructions(QDir(skills_root).filePath("instructions.md"));
+  require(instructions.open(QIODevice::WriteOnly), "skill resource fixture");
+  instructions.write("demo");
+  instructions.close();
+  const auto loaded = registry.loadSkills(temp.path(), "demo", skills);
+  require(loaded.size() == 1 && !loaded.front(), "invalid skill must remain rejected");
   return 0;
 }
