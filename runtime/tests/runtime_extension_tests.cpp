@@ -1,5 +1,7 @@
 #include "runtime_extension.hpp"
 
+#include <QDir>
+#include <QTemporaryDir>
 #include <algorithm>
 #include <stdexcept>
 
@@ -17,8 +19,10 @@ public:
     return value;
   }
   void registerExtension(wuwe::runtime::extension_context& context) override {
+    domain_ = context.domainDataDirectory();
     context.tools().add(std::make_shared<sample_tools>());
   }
+  const QString& domain() const noexcept { return domain_; }
   std::vector<wuwe::runtime::agent_profile> profiles() const override {
     return { { "default", "Sample default", "", {} } };
   }
@@ -30,6 +34,7 @@ public:
   }
 
 private:
+  QString domain_;
   struct sample_tools {
     std::vector<wuwe::agent::tools::tool_descriptor> descriptors() const {
       return { { .name = "sample_tool", .description = "Sample extension tool",
@@ -47,14 +52,17 @@ void require(bool value, const char* message) {
 } // namespace
 
 int main() {
+  QTemporaryDir temp;
+  require(temp.isValid(), "temporary data");
+  const auto extension = std::make_shared<sample_extension>();
   wuwe::runtime::extension_registry registry;
-  registry.registerExtension(std::make_shared<sample_extension>());
+  registry.registerExtension(extension);
   require(registry.manifests().size() == 1, "manifest registry");
   require(registry.profiles().front().metadata.at("extension_id") == "sample", "profile scope");
   require(registry.commands().front().id == "sample.analyze", "command namespace");
   wuwe::composite_tool_provider tools;
   wuwe::agent::skills::skill_registry skills;
-  registry.activate(tools, QStringLiteral("data"), {}, false, &skills);
+  registry.activate(tools, temp.path(), {}, false, &skills);
   const auto descriptors = tools.descriptors();
   require(std::any_of(descriptors.begin(), descriptors.end(), [](const auto& descriptor) {
     return descriptor.name == "sample_tool";
@@ -63,6 +71,7 @@ int main() {
   bool duplicate = false;
   try { registry.registerExtension(std::make_shared<sample_extension>()); }
   catch (const std::invalid_argument&) { duplicate = true; }
+  require(QDir(extension->domain()).exists(), "domain data boundary");
   require(duplicate, "duplicate extension rejection");
   return 0;
 }
