@@ -50,7 +50,7 @@ public:
 } // namespace
 
 std::shared_ptr<backend> desktop_backend(const QString& directory, const QString& workspace, bool execution,
-  const extension_registry* extensions) {
+  const extension_registry* extensions, agent::skills::skill_registry* skills) {
   const auto provider = llm_client_config::load_env_value("WUWE_RUNTIME_PROVIDER");
   const auto model = llm_client_config::load_env_value("WUWE_RUNTIME_MODEL");
   const auto* info = find_llm_provider(provider);
@@ -82,7 +82,7 @@ std::shared_ptr<backend> desktop_backend(const QString& directory, const QString
     identity = common::sha256_hex(identity + scope);
   }
   if (extensions) {
-    extensions->activate(*tools, directory, workspace, execution);
+    extensions->activate(*tools, directory, workspace, execution, skills);
     identity = common::sha256_hex(identity + extensions->digest() + tools->descriptor_digest());
   }
   const auto path =

@@ -7,7 +7,14 @@ namespace {
 class sample_extension final : public wuwe::runtime::runtime_extension {
 public:
   wuwe::runtime::extension_manifest manifest() const override {
-    return { "sample", "Sample", "1.0.0", "test extension", true };
+    wuwe::runtime::extension_manifest value;
+    value.id = "sample";
+    value.name = "Sample";
+    value.version = "1.0.0";
+    value.description = "test extension";
+    value.trusted = true;
+    value.permissions.execution = true;
+    return value;
   }
   void registerExtension(wuwe::runtime::extension_context& context) override {
     context.tools().add(std::make_shared<sample_tools>());
@@ -46,7 +53,8 @@ int main() {
   require(registry.profiles().front().metadata.at("extension_id") == "sample", "profile scope");
   require(registry.commands().front().id == "sample.analyze", "command namespace");
   wuwe::composite_tool_provider tools;
-  registry.activate(tools, QStringLiteral("data"), {}, false);
+  wuwe::agent::skills::skill_registry skills;
+  registry.activate(tools, QStringLiteral("data"), {}, false, &skills);
   const auto descriptors = tools.descriptors();
   require(std::any_of(descriptors.begin(), descriptors.end(), [](const auto& descriptor) {
     return descriptor.name == "sample_tool";

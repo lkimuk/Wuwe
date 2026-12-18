@@ -1,6 +1,9 @@
 #include "runtime_extension.hpp"
 
 #include <wuwe/common/sha256.hpp>
+#include <QDir>
+#include <QFileInfo>
+#include <QVariantMap>
 
 #include <algorithm>
 #include <stdexcept>
@@ -85,19 +88,70 @@ std::vector<extension_command> extension_registry::commands() const {
   return result;
 }
 
+QVariantList extension_registry::panelModels() const {
+  QVariantList result;
+  for (const auto& panel : panels()) {
+    QVariantMap item;
+    item.insert("id", QString::fromStdString(panel.id));
+    item.insert("title", QString::fromStdString(panel.title));
+    item.insert("qmlUri", QString::fromStdString(panel.qml_uri));
+    item.insert("metadata", QString::fromStdString(panel.metadata.dump()));
+    result.push_back(item);
+  }
+  return result;
+}
+
 void extension_registry::activate(composite_tool_provider& tools, const QString& data_directory,
-  const QString& workspace, bool execution) const {
+  const QString& workspace, bool execution, agent::skills::skill_registry* skills) const {
+  agent::skills::skill_registry local_skills;
+  auto& skill_registry = skills ? *skills : local_skills;
   for (const auto& extension : extensions()) {
-    extension_context context(tools, data_directory, workspace, execution);
+    const auto manifest = extension->manifest();
+    extension_permissions permissions = manifest.permissions;
+    if (!manifest.trusted) {
+      permissions.execution = false;
+      permissions.network = false;
+      permissions.workspace_write = false;
+    }
+    const auto domain = QDir(data_directory).filePath("extensions/" + QString::fromStdString(manifest.id));
+    QDir().mkpath(domain);
+    extension_context context(tools, data_directory, workspace,
+      execution && permissions.execution, std::move(permissions), domain, skill_registry);
     extension->registerExtension(context);
   }
+}
+
+std::vector<agent::skills::skill_load_result> extension_registry::loadSkills(
+  const QString& root, const QString& relative_path, agent::skills::skill_registry& skills) const {
+  std::vector<agent::skills::skill_load_result> results;
+  for (const auto& extension : extensions()) {
+    const auto manifest = extension->manifest();
+    if (manifest.skill_root.empty()) continue;
+    const auto package_root = QDir(root).filePath(QString::fromStdString(manifest.skill_root));
+    agent::skills::directory_skill_loader loader({
+      .root = QFileInfo(package_root).filesystemFilePath(),
+      .trust = manifest.trusted ? agent::core::content_trust_level::application_trusted
+                                : agent::core::content_trust_level::retrieved_untrusted,
+    });
+    auto result = loader.load(relative_path.toStdString());
+    results.push_back(result);
+    if (result) {
+      auto registered = skills.register_package(result.package);
+      if (!registered) results.back().message = registered.error.message;
+    }
+  }
+  return results;
 }
 
 std::string extension_registry::digest() const {
   nlohmann::json value = nlohmann::json::array();
   for (const auto& manifest : manifests()) {
     value.push_back({ { "id", manifest.id }, { "name", manifest.name },
-      { "version", manifest.version }, { "trusted", manifest.trusted } });
+      { "version", manifest.version }, { "trusted", manifest.trusted },
+      { "skill_root", manifest.skill_root },
+      { "permissions", { { "workspace_read", manifest.permissions.workspace_read },
+          { "workspace_write", manifest.permissions.workspace_write },
+          { "execution", manifest.permissions.execution }, { "network", manifest.permissions.network } } } });
   }
   return common::sha256_hex(value.dump());
 }
