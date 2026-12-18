@@ -10,7 +10,7 @@ ApplicationWindow {
     minimumWidth: 760
     minimumHeight: 520
     visible: true
-    title: qsTr("Wuwe Runtime")
+    property string selectedExtensionPanel: ""
 
     FolderDialog {
         id: folderDialog
@@ -107,6 +107,30 @@ ApplicationWindow {
 
         RowLayout {
             Layout.fillWidth: true
+            Label {
+                text: qsTr("Extensions")
+                font.bold: true
+                visible: extensionPanels.length > 0
+            }
+            Repeater {
+                model: extensionPanels
+                delegate: Button {
+                    text: modelData.title
+                    visible: modelData.qmlUri.length > 0
+                    onClicked: window.selectedExtensionPanel = modelData.title
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Label {
+                visible: window.selectedExtensionPanel.length > 0
+                text: window.selectedExtensionPanel
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignRight
+                opacity: 0.7
+            }
             Button {
                 objectName: "openWorkspace"
                 text: qsTr("Open folder…")
