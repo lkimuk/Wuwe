@@ -93,6 +93,11 @@ loaded resources remain immutable and untrusted by default unless the extension 
 application-trusted. Skill loading never puts resource contents into Runtime logs or
 session JSON.
 
+Runtime's built-in shell currently exposes panel metadata and a guarded Loader; a
+consumer may replace that shell area with a registered QML component after validating
+its resource URI. Panel loading failures are presentation-only and do not affect the
+Agent Host or durable runs.
+
 Domain products such as ReArk should register their extension at application startup,
 keep domain data under their own data boundary, and use Runtime's generic session,
 run and approval surfaces. Runtime does not dynamically load arbitrary binaries or
