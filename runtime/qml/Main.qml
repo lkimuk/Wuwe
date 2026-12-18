@@ -166,8 +166,18 @@ ApplicationWindow {
             }
         }
 
-        ScrollView {
+        Frame {
+            visible: window.selectedExtensionSource.length > 0
             Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(window.height * 0.28, 220)
+            Loader {
+                anchors.fill: parent
+                source: window.selectedExtensionSource
+                onStatusChanged: if (status === Loader.Error) window.selectedExtensionPanel = qsTr("Unable to load extension panel")
+            }
+        }
+
+        ScrollView {
             Layout.fillHeight: true
             clip: true
 
