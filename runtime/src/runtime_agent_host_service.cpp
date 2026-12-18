@@ -83,11 +83,23 @@ struct agent_host_service::journal {
   void collect(ar::agent_run_runtime& runtime, const std::string& id) {
     for (const auto& item : runtime.list_events(id, revision)) {
       auto event = host::host_event_from_runtime(item);
+      if (item.type == "model_content_delta") {
+        event.data["text"] = item.data.value("delta", "");
+      } else if (item.type == "tool_started" || item.type == "tool_completed" ||
+                 item.type == "tool_result_admitted") {
+        event.data["name"] = item.data.value("tool_name", "");
+        if (item.data.contains("arguments")) event.data["arguments"] = item.data.at("arguments");
+        if (item.data.contains("content")) event.data["content"] = item.data.at("content");
+        event.data["state"] = item.type == "tool_started" ? "active" : "done";
+      } else if (item.type == "tool_approval_required") {
+        event.data["state"] = "waiting";
+      }
       if (item.type == "tool_result_admitted") {
         const auto record = runtime.get(id);
         if (record && record->admitted_tool_results.contains(item.tool_call_id)) {
           const auto& outcome = record->admitted_tool_results.at(item.tool_call_id).outcome;
           if (outcome.metadata.contains("exit_code")) event.data["exit_code"] = outcome.metadata.at("exit_code");
+          if (!outcome.succeeded()) event.data["error"] = outcome.error_code.message();
         }
       }
       if (ar::terminal(item.status)) {
