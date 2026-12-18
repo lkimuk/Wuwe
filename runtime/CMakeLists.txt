@@ -14,7 +14,10 @@ add_library(wuwe_runtime_core STATIC
     src/runtime_controller.cpp src/runtime_agent_host_service.cpp src/runtime_desktop.cpp src/runtime_workspace.cpp src/runtime_extension.cpp
 )
 target_compile_features(wuwe_runtime_core PUBLIC cxx_std_20)
-target_include_directories(wuwe_runtime_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(wuwe_runtime_core PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/wuwe/runtime>"
+)
 target_link_libraries(wuwe_runtime_core PUBLIC Qt6::Core Qt6::Concurrent wuwe)
 if(MSVC)
     target_compile_options(wuwe_runtime_core PRIVATE /W4 /permissive- /utf-8 /bigobj)
@@ -90,5 +93,30 @@ if(WUWE_ENABLE_INSTALL)
     install(TARGETS wuwe_runtime
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
         BUNDLE DESTINATION .
+    )
+    install(FILES
+        src/runtime_backend.hpp
+        src/runtime_desktop.hpp
+        src/runtime_extension.hpp
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/wuwe/runtime"
+    )
+    install(TARGETS wuwe_runtime_core
+        EXPORT wuwe-runtime-targets
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    )
+    install(EXPORT wuwe-runtime-targets
+        NAMESPACE wuwe::
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/wuwe"
+    )
+    include(CMakePackageConfigHelpers)
+    configure_package_config_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/wuwe-runtime-config.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/wuwe-runtime-config.cmake"
+        INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/wuwe"
+    )
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/wuwe-runtime-config.cmake"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/wuwe"
     )
 endif()

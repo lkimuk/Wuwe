@@ -104,7 +104,21 @@ run and approval surfaces. Runtime does not dynamically load arbitrary binaries 
 execute untrusted extension code; applications choose and register trusted extension
 objects explicitly.
 
-## Recovery and privacy
+## ReArk as a Runtime consumer
+
+ReArk is expected to integrate Runtime as an application-owned consumer rather than
+copying Runtime's controller or run store. Build Wuwe with `WUWE_ENABLE_INSTALL=ON`
+and point the ReArk build at that prefix with `WUWE_INSTALL_PREFIX`. ReArk should
+register a trusted Extension that owns its analysis tools, profiles, panels and
+commands, while Runtime owns the generic session, approval, workspace and Durable Run
+surfaces.
+
+The first migration slice is intentionally additive: ReArk's existing
+`ReArkAgentToolRuntime` can remain as a product composition adapter while its tool
+providers are registered through the Runtime Extension boundary. After that slice is
+verified, the product-specific reasoning wrapper and duplicated session/runtime state
+can be removed incrementally. Do not make Runtime depend on ReArk headers.
+
 
 One application instance owns the data directory. Sessions are atomically replaced JSON
 files in `AppDataLocation/sessions`; the framework stores runs in separate SQLite files
