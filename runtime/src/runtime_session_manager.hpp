@@ -31,6 +31,10 @@ public:
   Q_INVOKABLE bool select(const QString& id);
   Q_INVOKABLE bool remove(const QString& id);
 
+  // Imports an application-owned identity while preserving Runtime's durable
+  // session format. Used by consumers migrating an existing session catalog.
+  bool upsert(const session_record& session, bool make_active = false);
+
   void updateActive(std::function<void(session_record&)> update);
 
 signals:

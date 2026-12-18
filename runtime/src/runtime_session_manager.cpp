@@ -135,6 +135,25 @@ bool session_manager::remove(const QString& id) {
   return true;
 }
 
+bool session_manager::upsert(const session_record& session, bool make_active) {
+  if (session.id.isEmpty() || session.conversation_id.isEmpty()) return false;
+  std::unique_lock lock(mutex_);
+  auto found = std::find_if(sessions_.begin(), sessions_.end(), [&](const auto& item) {
+    return item.id == session.id;
+  });
+  if (found == sessions_.end()) sessions_.insert(sessions_.begin(), session);
+  else *found = session;
+  store_->save(session);
+  if (make_active) {
+    active_session_id_ = session.id;
+    store_->setLastActiveSessionId(active_session_id_);
+  }
+  lock.unlock();
+  emit sessionsChanged();
+  if (make_active) emit activeSessionChanged();
+  return true;
+}
+
 void session_manager::updateActive(std::function<void(session_record&)> update) {
   if (!update)
     return;
