@@ -54,7 +54,15 @@ int main(int argc, char** argv) try {
     check(item != nullptr, "settings control missing");
     return item;
   };
-  check(QMetaObject::invokeMethod(control("providerSettings"), "clicked"), "open settings");
+  auto* composer = control("agentComposer");
+  check(composer->property("height").toInt() == 130 && !control("sendMessage")->property("enabled").toBool(),
+    "first-run composer");
+  const auto width = composer->property("width").toInt();
+  QMetaObject::invokeMethod(control("toggleHistory"), "clicked");
+  QCoreApplication::processEvents();
+  check(composer->property("width").toInt() != width, "sidebar did not resize conversation");
+  QMetaObject::invokeMethod(control("toggleHistory"), "clicked");
+  check(QMetaObject::invokeMethod(control("modelSelector"), "clicked"), "open model settings");
   QCoreApplication::processEvents();
   check(control("providerPicker")->property("currentText") == "Ollama", "initial provider");
   control("modelName")->setProperty("text", "test-model");
