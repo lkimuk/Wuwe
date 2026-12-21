@@ -146,13 +146,15 @@ host::host_result<host::run_view> agent_host_service::view(
   auto result = host::run_view_from_runtime(record);
   // Display exactly the arguments held by the continuation, not a second
   // model-supplied summary. Never copy the continuation into the transcript.
-  if (record.suspension && result.approval && !record.context.workspace_id.empty()) {
+  if (record.suspension && result.approval && (!record.context.workspace_id.empty() ||
+      record.suspension->tool_name == "knowledge_search" || record.suspension->tool_name == "mcp_list_tools" ||
+      record.suspension->tool_name == "mcp_call_tool")) {
     const auto continuation = ar::llm_continuation_from_json(record.suspension->continuation);
     for (const auto& call : continuation.pending_calls) {
       if (call.id != record.suspension->tool_call_id || call.name != record.suspension->tool_name) continue;
       const auto args = nlohmann::json::parse(call.arguments_json, nullptr, false);
       if (!args.is_object()) throw std::invalid_argument("Invalid pending arguments");
-      result.approval->reason = record.suspension->reason + "\n" + args.dump(2, ' ', true);
+      result.approval->reason = record.suspension->reason + "\n" + args.dump(2, ' ', false);
       break;
     }
   }
@@ -205,7 +207,8 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
     options.callbacks.authorize_tool_call = [](const agent::tools::tool_invocation& call) {
       if (call.descriptor.approval == agent::tools::tool_approval_mode::never)
         return llm_tool_authorization {};
-      if (!call.context.workspace_id.empty() && !nlohmann::json::parse(call.arguments_json, nullptr, false).is_object())
+      if ((!call.context.workspace_id.empty() || call.name == "knowledge_search" || call.name == "mcp_list_tools" ||
+           call.name == "mcp_call_tool") && !nlohmann::json::parse(call.arguments_json, nullptr, false).is_object())
         return llm_tool_authorization { .kind = llm_tool_authorization_kind::deny, .reason = "Invalid tool arguments" };
       return llm_tool_authorization { .kind = llm_tool_authorization_kind::suspend,
         .reason = call.descriptor.description };

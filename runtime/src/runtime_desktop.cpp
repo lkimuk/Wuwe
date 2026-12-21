@@ -1,5 +1,6 @@
 #include "runtime_desktop.hpp"
 #include "runtime_settings.hpp"
+#include "runtime_services.hpp"
 #include "runtime_workspace.hpp"
 #include "runtime_agent_host_service.hpp"
 #include <QDateTime>
@@ -86,11 +87,13 @@ std::shared_ptr<backend> configured_backend(const provider_settings& settings, c
     extensions->activate(*tools, directory, workspace, execution, skills);
     identity = common::sha256_hex(identity + extensions->digest() + tools->descriptor_digest());
   }
+  const auto services = register_services(*tools, directory);
+  if (!services.empty()) identity = common::sha256_hex(identity + services + tools->descriptor_digest());
   const auto path =
     QDir(directory).filePath("runs-" + QString::fromStdString(identity) + ".sqlite");
   auto store =
     std::make_shared<agent::runtime::sqlite_agent_run_store>(QFileInfo(path).filesystemFilePath());
-  auto service = std::make_shared<agent_host_service>(std::move(client), tools, nullptr, 4, store);
+  auto service = std::make_shared<agent_host_service>(std::move(client), tools, nullptr, services.empty() ? 4 : 8, store);
   return std::make_shared<host_backend>(service,
     agent::core::agent_execution_context {
       .application_id = "wuwe-runtime", .workspace_id = scope, .agent_id = identity });
