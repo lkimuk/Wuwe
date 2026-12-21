@@ -6,6 +6,11 @@ import QtCore
 
 ApplicationWindow {
     id: window
+    menuBar: AppMenuBar {
+        objectName: "appMenuBar"
+        shell: window
+        agent: runtime
+    }
     width: 1200
     height: 770
     Settings {
@@ -229,6 +234,15 @@ ApplicationWindow {
         if (!runtime.running && (hasMessages || runtime.workspace)) runtime.createSession()
         composer.focusPrompt()
     }
+    readonly property bool commandsEnabled: !preferences.visible && !permission.visible && !confirmDelete.visible
+        && !guide.visible && !about.visible && !folderDialog.visible
+    readonly property bool sidebarHidden: history.collapsed
+    function toggleSidebar() { history.collapsed = !history.collapsed }
+    function toggleTheme() { layout.dark = !layout.dark }
+    function focusPrompt() { composer.focusPrompt() }
+    function searchChats() { history.searchChats() }
+    function showGuide() { guide.open() }
+    function showAbout() { about.open() }
     function chooseFolder() {
         if (configured) folderDialog.open()
         else configure()
@@ -240,6 +254,39 @@ ApplicationWindow {
             permission.reconnecting = true
             execution.checked = runtime.executionEnabled
             permission.open()
+        }
+    }
+    Sheet {
+        id: guide
+        objectName: "gettingStarted"
+        title: qsTr("Getting started")
+        ColumnLayout {
+            width: parent.width; spacing: 14
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: qsTr("Choose a provider and model in Options → Model settings, then restart. Set any required API key outside the app.")
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: qsTr("Press Enter to send or Shift+Enter for a new line. Ctrl+N starts a chat and Ctrl+K searches history.")
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: qsTr("Use + to open a trusted folder. Commands are not sandboxed. Review each request before approving it.")
+            }
+            AgentButton { Layout.alignment: Qt.AlignRight; text: qsTr("Close"); filled: true; onClicked: guide.close() }
+        }
+    }
+    Sheet {
+        id: about
+        objectName: "aboutRuntime"
+        title: qsTr("About Wuwe Runtime")
+        ColumnLayout {
+            width: parent.width; spacing: 14
+            Label { text: "Wuwe Runtime  " + Qt.application.version; font.pixelSize: 16 }
+            Label { text: qsTr("Desktop agent built on the Wuwe framework.") }
+            Label { text: "Apache License 2.0"; color: palette.placeholderText }
+            AgentButton { Layout.alignment: Qt.AlignRight; text: qsTr("Close"); filled: true; onClicked: about.close() }
         }
     }
     HistoryPane {
