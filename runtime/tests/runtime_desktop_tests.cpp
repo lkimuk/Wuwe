@@ -65,7 +65,7 @@ public:
             "{\"message\":{\"role\":\"assistant\",\"content\":\"part\"},\"done\":false}\n");
           return;
         }
-        if (requests.size() == 3)
+        if (requests.size() == 3 || requests.size() == 5)
           socket->write(
             "{\"message\":{\"role\":\"assistant\",\"content\":\"second\"},\"done\":true}\n");
         else
@@ -173,6 +173,8 @@ int main(int argc, char** argv) {
               QMetaObject::invokeMethod(button, "clicked"),
         "Approval button not usable");
     };
+    auto list = engine.rootObjects().first()->findChild<QObject*>("agentChatList");
+    check(list && !ui->editUserMessage(0, "blocked"), "Allowed editing during approval");
     click("approveTool");
     until(
       [&] { return ui->messages().last().toMap()["content"] == "part"; }, "No incremental output");
@@ -202,6 +204,20 @@ int main(int argc, char** argv) {
     check(ui->status() == "failed" && server.requests.size() == 4, "Denied call resumed");
     check(ui->selectSession(original) && ui->messages().last().toMap()["content"] == "second",
       "Session switch lost answer");
+    check(list->property("count").toInt() == 4 && !ui->editUserMessage(1, "tool") &&
+            !ui->editUserMessage(3, "answer") && !ui->editUserMessage(0, " "),
+      "Invalid grouped transcript or message editing guards");
+    ui->setDraftPrompt("unsent");
+    check(QMetaObject::invokeMethod(list, "beginEditMessage", Q_ARG(QVariant, 2), Q_ARG(QVariant, "next")) &&
+            list->setProperty("editingMessageText", "replacement") &&
+            QMetaObject::invokeMethod(list, "saveEditedMessage"), "Inline edit unavailable");
+    until([&] { return !ui->running(); }, "Edit did not finish");
+    check(server.requests.size() == 5 && server.requests.back()["messages"].size() == 3 &&
+            server.requests.back()["messages"].back()["content"] == "replacement" &&
+            ui->draftPrompt() == "unsent", "Edited prompt leaked stale history or discarded draft");
+    const auto restored = open()->messages();
+    check(restored.size() == 6 && restored[4].toMap()["content"] == "replacement" &&
+            restored[5].toMap()["timestamp"].toLongLong() > 0, "Edited turn or time lost on reopen");
     qputenv("WUWE_RUNTIME_MODEL", "another-model");
     auto other = open();
     check(!other->canSubmit(), "Completed conversation crossed provider profiles");
