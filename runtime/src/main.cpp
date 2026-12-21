@@ -1,6 +1,7 @@
 #include "runtime_controller.hpp"
 #include "window_chrome.hpp"
 #include "runtime_settings.hpp"
+#include "service_settings.hpp"
 #include "runtime_desktop.hpp"
 #include "runtime_extension.hpp"
 #include <wuwe/agent/skills/skill_registry.hpp>
@@ -79,6 +80,7 @@ int main(int argc, char* argv[]) try {
   auto sessions = std::make_shared<wuwe::runtime::session_manager>(std::move(store));
   wuwe::runtime::controller runtime(backend, sessions);
   runtime.setWorkspaceFactory(connectHost);
+  wuwe::runtime::service_settings services(root);
   WindowChrome chrome;
   QQmlApplicationEngine engine;
   auto applyLanguage = [&] {
@@ -93,6 +95,7 @@ int main(int argc, char* argv[]) try {
   engine.rootContext()->setContextProperty(QStringLiteral("desktopLayoutUrl"),
     QUrl::fromLocalFile(QDir(root).filePath("desktop.ini")));
   engine.rootContext()->setContextProperty(QStringLiteral("windowChrome"), &chrome);
+  engine.rootContext()->setContextProperty(QStringLiteral("serviceSettings"), &services);
   engine.rootContext()->setContextProperty(QStringLiteral("desktopSettings"), &settings);
   engine.rootContext()->setContextProperty(QStringLiteral("runtime"), &runtime);
   engine.rootContext()->setContextProperty(QStringLiteral("extensionPanels"), extensions.panelModels());
