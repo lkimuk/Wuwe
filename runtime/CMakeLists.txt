@@ -24,7 +24,11 @@ if(MSVC)
     target_compile_options(wuwe_runtime_core PRIVATE /W4 /permissive- /utf-8 /bigobj)
 endif()
 
-qt_add_executable(wuwe_runtime src/main.cpp)
+qt_add_executable(wuwe_runtime WIN32 src/main.cpp)
+if(WIN32)
+    configure_file(packaging/windows.rc.in "${CMAKE_CURRENT_BINARY_DIR}/windows.rc" @ONLY)
+    target_sources(wuwe_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/windows.rc")
+endif()
 qt_add_qml_module(wuwe_runtime
     URI Wuwe.Runtime
     VERSION 1.0
