@@ -11,7 +11,7 @@ endif()
 
 add_library(wuwe_runtime_core STATIC
     src/runtime_settings.cpp src/runtime_settings.hpp
-    src/runtime_services.cpp src/runtime_services.hpp
+    src/runtime_services.cpp src/runtime_services.hpp src/runtime_knowledge.cpp
     src/runtime_backend.cpp src/runtime_session.cpp src/runtime_session_manager.cpp
     src/runtime_controller.cpp src/runtime_agent_host_service.cpp src/runtime_desktop.cpp src/runtime_workspace.cpp src/runtime_extension.cpp src/runtime_session_migration.cpp
 )
