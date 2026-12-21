@@ -18,6 +18,7 @@ ComboBox {
     contentItem: Text {
         leftPadding: 9
         rightPadding: 26
+        textFormat: Text.PlainText
         text: comboRoot.displayText
         color: theme.primaryTextColor
         verticalAlignment: Text.AlignVCenter
@@ -89,6 +90,7 @@ ComboBox {
         contentItem: Text {
             leftPadding: 9
             rightPadding: 9
+            textFormat: Text.PlainText
             text: comboRoot.delegateText(comboDelegate.model, comboDelegate.modelData)
             color: comboDelegate.enabled ? theme.primaryTextColor : theme.subtleTextColor
             font: comboRoot.font
@@ -144,6 +146,7 @@ ComboBox {
                 && model[role] !== null) {
             return model[role]
         }
+        if (role && modelData && modelData[role] !== undefined) return modelData[role]
         return modelData === null || modelData === undefined ? "" : modelData
     }
 }

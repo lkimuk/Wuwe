@@ -8,8 +8,7 @@ AppDialogWindow {
     required property var theme
     required property var controller
     property string profileId: ""
-    readonly property bool customEndpoint: provider.currentText === "Ollama" || provider.currentText === "OpenAICompatible"
-    readonly property string key: controller ? controller.keyVariable(provider.currentText) : ""
+    property string errorMessage: ""
     width: Math.max(640, Math.min(780, Screen.desktopAvailableWidth - 32))
     height: Math.max(532, Math.min(752, Screen.desktopAvailableHeight - 32))
     minimumWidth: 640; minimumHeight: 532
@@ -19,16 +18,15 @@ AppDialogWindow {
     function edit(profile) {
         profileId = profile ? profile.id : ""
         nameField.text = profile ? profile.name : ""
-        provider.currentIndex = provider.indexOfValue(profile ? profile.provider : "Ollama")
-        endpoint.text = profile ? profile.endpoint : ""
-        modelField.text = profile ? profile.model : ""
-        problem.text = ""
+        errorMessage = ""
+        connectionForm.setValues(profile)
         scroll.contentY = 0
         show()
         raise()
         requestActivate()
         nameField.forceActiveFocus()
     }
+    onClosing: connectionForm.discard()
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 24
         spacing: 16
@@ -53,52 +51,30 @@ AppDialogWindow {
                         placeholderText: qsTr("Model profile name")
                     }
                 }
-                SettingRow {
+                ModelConnectionForm {
+                    id: connectionForm
+                    objectName: "modelProfileConnection"
+                    Layout.fillWidth: true
                     theme: editor.theme
-                    title: qsTr("Provider")
-                    SettingsComboBox {
-                        id: provider
-                        objectName: "providerPicker"
-                        theme: editor.theme
-                        model: editor.controller ? editor.controller.providers : []
-                        onActivated: { endpoint.clear(); modelField.clear(); problem.text = "" }
-                    }
-                }
-                SettingRow {
-                    theme: editor.theme
-                    title: qsTr("Base URL")
-                    description: editor.customEndpoint ? qsTr("Use HTTPS or local loopback HTTP. Omit credentials, query and fragment.")
-                        : qsTr("This provider uses a fixed endpoint.")
-                    SettingsTextField {
-                        id: endpoint
-                        objectName: "profileEndpoint"
-                        theme: editor.theme
-                        readOnly: !editor.customEndpoint
-                        maximumLength: 2048
-                        placeholderText: editor.controller ? editor.controller.defaultEndpoint(provider.currentText) || "https://…" : ""
-                    }
-                }
-                SettingRow {
-                    theme: editor.theme; title: qsTr("Model")
-                    SettingsTextField {
-                        id: modelField
-                        objectName: "modelName"
-                        theme: editor.theme
-                        maximumLength: 256
-                        placeholderText: qsTr("Exact model name")
-                    }
-                }
-                SettingRow {
-                    theme: editor.theme; title: qsTr("API key")
-                    description: editor.key ? qsTr("Set %1 outside the app. Never enter credentials in these fields.").arg(editor.key)
-                        : qsTr("No API key required. Use only a trusted endpoint.")
+                    settingsController: editor.controller
+                    profileId: editor.profileId
+                    onDraftChanged: editor.errorMessage = ""
                 }
             }
-            ScrollBar.vertical: ScrollBar { }
+            ScrollBar.vertical: ScrollBar {
+                id: bar
+                padding: 2; hoverEnabled: true
+                background: Item {}
+                contentItem: Rectangle {
+                    implicitWidth: 6; implicitHeight: 6; radius: 3
+                    color: editor.theme.darkTheme ? "#747b84" : "#9aa8b5"
+                    opacity: bar.active || bar.hovered ? 0.82 : 0.45
+                }
+            }
         }
         Label {
-            id: problem
             Layout.fillWidth: true; visible: text.length > 0
+            text: editor.errorMessage; textFormat: Text.PlainText
             color: editor.theme.dangerTextColor; wrapMode: Text.Wrap
         }
         RowLayout {
@@ -108,9 +84,8 @@ AppDialogWindow {
             SettingsButton {
                 objectName: "saveSettings"; theme: editor.theme; text: qsTr("Save")
                 onClicked: {
-                    problem.text = editor.controller.saveModelProfile(editor.profileId, nameField.text,
-                        provider.currentText, modelField.text, editor.customEndpoint ? endpoint.text : "")
-                    if (!problem.text) editor.close()
+                    editor.errorMessage = connectionForm.save(nameField.text)
+                    if (!editor.errorMessage) editor.close()
                 }
             }
         }

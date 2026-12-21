@@ -8,6 +8,7 @@ ColumnLayout {
 
     property string title: ""
     property string description: ""
+    property color descriptionColor: theme.secondaryTextColor
     default property alias controls: controlSlot.data
 
     Layout.fillWidth: true
@@ -35,7 +36,7 @@ ColumnLayout {
         visible: text.length > 0
         text: rowRoot.description
         textFormat: Text.PlainText
-        color: theme.secondaryTextColor
+        color: rowRoot.descriptionColor
         font.pixelSize: 12
         wrapMode: Text.WordWrap
     }
