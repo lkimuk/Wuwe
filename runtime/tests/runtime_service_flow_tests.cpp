@@ -1,0 +1,235 @@
+#include "runtime_controller.hpp"
+#include "runtime_desktop.hpp"
+#include "service_settings.hpp"
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QThread>
+#include <cstdio>
+#include <stdexcept>
+
+using namespace wuwe::runtime;
+using json = nlohmann::json;
+
+namespace {
+void check(bool value, const char* why) {
+  if (!value) throw std::runtime_error(why);
+}
+
+template<class Predicate> void until(Predicate ready) {
+  QElapsedTimer timer;
+  timer.start();
+  while (!ready()) {
+    check(timer.elapsed() < 12000, "fixture timed out");
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    QThread::msleep(2);
+  }
+}
+
+json rpc(const json& request) {
+  const auto method = request.at("method").get<std::string>();
+  json result;
+  if (method == "initialize") {
+    result = {{"protocolVersion", "2025-06-18"}, {"capabilities", {{"tools", json::object()}}},
+      {"serverInfo", {{"name", "fixture"}, {"version", "1"}}}};
+  } else if (method == "tools/list") {
+    result = json::parse(R"({"tools":[{"name":"lookup","description":"look up a key","inputSchema":{"type":"object","properties":{"key":{"type":"string"}},"required":["key"]}}]})");
+  } else {
+    check(method == "tools/call" && request.at("params").at("name") == "lookup" &&
+      request.at("params").at("arguments").at("key") == "orchid", "MCP arguments changed");
+    result = json::parse(R"({"content":[{"type":"text","text":"MCP_REPLY"}],"_meta":{"private":"DO_NOT_FORWARD"}})");
+  }
+  return {{"jsonrpc", "2.0"}, {"id", request.at("id")}, {"result", result}};
+}
+
+int child() {
+  char line[8192];
+  bool initialized = false;
+  while (std::fgets(line, sizeof(line), stdin)) {
+    const auto request = json::parse(line);
+    if (request.at("method") == "notifications/initialized") { initialized = true; continue; }
+    if (!initialized && request.at("method") != "initialize") return 2;
+    std::puts(rpc(request).dump().c_str());
+    std::fflush(stdout);
+  }
+  return 0;
+}
+
+struct fixture : QTcpServer {
+  int embeddings = 0, handshakes = 0, calls = 0, parsed = 0;
+  bool valid = true;
+  std::vector<json> chat;
+  std::string tool;
+  json arguments;
+
+  fixture() {
+    check(listen(QHostAddress::LocalHost), "loopback");
+    connect(this, &QTcpServer::newConnection, this, [this] {
+      auto* socket = nextPendingConnection();
+      connect(socket, &QTcpSocket::readyRead, socket, [this, socket, data = QByteArray{}]() mutable {
+        data += socket->readAll();
+        const auto split = data.indexOf("\r\n\r\n");
+        if (split < 0) return;
+        const auto headers = data.left(split).toLower();
+        int length = -1;
+        for (const auto& line : headers.split('\n'))
+          if (line.startsWith("content-length:")) length = line.mid(15).trimmed().toInt();
+        if (length < 0 || data.size() < split + 4 + length) return;
+        QByteArray body, type = "application/json", extra;
+        try {
+          const auto raw = data.mid(split + 4, length).toStdString();
+          if (headers.startsWith("put /tika ")) {
+            ++parsed;
+            valid &= raw == "test pdf";
+            body = "PARSED_DOCUMENT";
+          } else if (headers.startsWith("post /v1/embeddings ")) {
+            ++embeddings;
+            valid &= !headers.contains("authorization:");
+            const auto input = json::parse(raw).at("input");
+            json vectors = json::array();
+            for (std::size_t i = 0; i < (input.is_array() ? input.size() : 1); ++i)
+              vectors.push_back({{"index", i}, {"embedding", {1.0, 0.0}}});
+            body = QByteArray::fromStdString(json{{"data", vectors}}.dump());
+          } else if (headers.startsWith("post /mcp ")) {
+            const auto request = json::parse(raw);
+            if (request.at("method") == "initialize") {
+              ++handshakes;
+              extra = "Mcp-Session-Id: opaque-session\r\n";
+            } else {
+              valid &= headers.contains("mcp-session-id: opaque-session") && headers.contains("mcp-protocol-version: 2025-06-18");
+            }
+            if (request.at("method") == "tools/call") ++calls;
+            if (request.contains("id")) {
+              body = QByteArray::fromStdString(rpc(request).dump());
+              if (request.at("method") == "tools/list") {
+                type = "text/event-stream";
+                body = "data: " + body + "\n\n";
+              }
+            }
+          } else {
+            check(headers.startsWith("post /api/chat "), "unexpected endpoint");
+            valid &= raw.find("opaque-session") == std::string::npos && raw.find("DO_NOT_FORWARD") == std::string::npos &&
+              raw.find("--child") == std::string::npos;
+            chat.push_back(json::parse(raw));
+            json message = {{"role", "assistant"}, {"content", "finished"}};
+            if (!tool.empty()) {
+              message["content"] = "";
+              message["tool_calls"] = json::array({{{"id", "call_" + std::to_string(chat.size())},
+                {"function", {{"name", tool}, {"arguments", arguments}}}}});
+              tool.clear();
+            }
+            type = "application/x-ndjson";
+            body = QByteArray::fromStdString(json{{"message", message}, {"done", true}}.dump()) + '\n';
+          }
+        } catch (...) { valid = false; }
+        socket->write("HTTP/1.1 200 OK\r\nContent-Type: " + type + "\r\n" + extra +
+          "Connection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+        socket->disconnectFromHost();
+      });
+    });
+  }
+};
+} // namespace
+
+int main(int argc, char** argv) try {
+  QCoreApplication app(argc, argv);
+  if (app.arguments().contains("--child")) return child();
+  QTemporaryDir dir;
+  check(dir.isValid(), "temp");
+  fixture server;
+  const auto base = "http://127.0.0.1:" + QByteArray::number(server.serverPort());
+  qputenv("WUWE_RUNTIME_PROVIDER", "Ollama");
+  qputenv("WUWE_RUNTIME_MODEL", "fixture");
+  qputenv("WUWE_RUNTIME_BASE_URL", base);
+  qputenv("NO_PROXY", "127.0.0.1");
+  service_settings settings(dir.path());
+  auto sessions = std::make_shared<session_manager>(std::make_shared<file_session_store>(dir.filePath("sessions")));
+  controller ui(desktop_backend(dir.path()), sessions);
+  ui.setWorkspaceFactory([&](const QString& folder, bool execution) { return desktop_backend(dir.path(), folder, execution); });
+  QObject::connect(&settings, &service_settings::knowledgeChanged, &ui, &controller::invalidateServices);
+  QObject::connect(&settings, &service_settings::serversChanged, &ui, &controller::invalidateServices);
+  check(settings.saveKnowledgeSettings(base, "embed", false, base).isEmpty(), "embedding settings");
+  auto import = [&](QString name, const QByteArray& bytes) {
+    QFile file(dir.filePath(name));
+    check(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size(), "write document");
+    file.close();
+    bool ok = false;
+    const auto signal = QObject::connect(&settings, &service_settings::importFinished, [&](bool result, const QString&) { ok = result; });
+    settings.importKnowledge(QUrl::fromLocalFile(file.fileName()));
+    until([&] { return !settings.testing(); });
+    QObject::disconnect(signal);
+    check(ok && settings.hasKnowledge(), "index document");
+  };
+  import("manual.md", "ORCHID_SOURCE");
+  import("manual.pdf", "test pdf");
+  check(settings.saveMcpServer({}, {{"id", "web"}, {"type", "http"}, {"url", QString::fromUtf8(base + "/mcp")}}).isEmpty(), "HTTP config");
+  check(settings.saveMcpServer({}, {{"id", "local"}, {"type", "stdio"}, {"command", app.applicationFilePath()},
+    {"args", QStringList{"--child"}}}).isEmpty(), "stdio config");
+  check(settings.setMcpServerEnabled("web", true).isEmpty() && settings.setMcpServerEnabled("local", true).isEmpty(), "enable");
+  check(!ui.createSession().isEmpty(), "new chat");
+  auto review = [&](std::string name, const json& args) {
+    server.tool = name;
+    server.arguments = args;
+    ui.setDraftPrompt("use a service");
+    ui.submit();
+    until([&] { return !ui.approvalText().isEmpty() || !ui.running(); });
+    check(ui.approvalText().contains(QString::fromStdString(name)), "missing tool approval");
+    check(server.chat.back().at("tools").dump().find(name) != std::string::npos, "missing registered tool");
+  };
+  auto allow = [&](const char* expected) {
+    ui.decide(true);
+    until([&] { return !ui.running(); });
+    check(ui.status() == "completed", "resume failed");
+    check(server.chat.back().at("messages").back().dump().find(expected) != std::string::npos, expected);
+  };
+  review("knowledge_search", {{"query", "orchid"}});
+  check(ui.approvalText().contains("orchid") && server.embeddings == 2 && server.parsed == 1, "unapproved search");
+  allow("ORCHID_SOURCE");
+  check(server.chat.back().at("messages").back().dump().find("PARSED_DOCUMENT") != std::string::npos && server.embeddings == 3, "Tika results");
+  review("mcp_list_tools", {{"server", "web"}});
+  check(server.handshakes == 0, "server launched without approval");
+  allow("lookup");
+  json args = {{"server", "web"}, {"name", "lookup"}, {"arguments", {{"key", "orchid"}}}};
+  review("mcp_call_tool", args);
+  check(server.calls == 0 && ui.approvalText().contains("lookup") && ui.approvalText().contains("orchid"), "call preview");
+  allow("MCP_REPLY");
+  check(server.calls == 1 && server.valid, "unsafe request or duplicate call");
+  args["server"] = "local";
+  review("mcp_call_tool", args);
+  allow("MCP_REPLY");
+  args["server"] = "web";
+  review("mcp_call_tool", args);
+  ui.decide(false);
+  until([&] { return !ui.running(); });
+  check(server.calls == 1, "denied MCP call executed");
+  review("mcp_call_tool", args);
+  check(settings.setMcpServerEnabled("web", false).isEmpty(), "disable");
+  ui.decide(true);
+  until([&] { return !ui.running(); });
+  check(server.calls == 1 && server.handshakes == 2, "disabled server reached");
+  check(settings.setMcpServerEnabled("web", true).isEmpty(), "reenable");
+  check(!ui.createSession().isEmpty(), "combined conversation");
+  review("knowledge_search", {{"query", "orchid"}});
+  const auto advance = [&](std::string next, json input, const char* expected) {
+    server.tool = next;
+    server.arguments = std::move(input);
+    ui.decide(true);
+    until([&] { return !ui.approvalText().isEmpty() || !ui.running(); });
+    check(ui.approvalText().contains(QString::fromStdString(next)), "missing next approval");
+    check(server.chat.back().at("messages").back().dump().find(expected) != std::string::npos, expected);
+  };
+  advance("mcp_list_tools", {{"server", "web"}}, "ORCHID_SOURCE");
+  advance("mcp_call_tool", args, "lookup");
+  check(server.calls == 1, "discovery silently authorized execution");
+  allow("MCP_REPLY");
+  check(server.calls == 2 && ui.messages().last().toMap().value("content") == "finished", "combined result");
+  check(settings.clearKnowledge().isEmpty() && !settings.hasKnowledge(), "clear index");
+  check(server.valid, "invalid service traffic");
+  return 0;
+} catch (const std::exception& error) {
+  qCritical("Service flow failed: %s", error.what());
+  return 1;
+}
