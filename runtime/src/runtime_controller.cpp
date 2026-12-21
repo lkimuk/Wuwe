@@ -268,6 +268,20 @@ void controller::submit() {
   const auto prompt = draft_prompt_.trimmed();
   if (prompt.isEmpty() || !canSubmit())
     return;
+  submitPrompt(prompt, true);
+}
+
+bool controller::editUserMessage(int row, const QString& text) {
+  const auto prompt = text.trimmed();
+  if (!canSubmit() || prompt.isEmpty() || row < 0 || static_cast<size_t>(row) >= messages_.size() ||
+      messages_[row].role != "user") return false;
+  // Commit the shortened transcript and replacement together in submitPrompt.
+  messages_.resize(row);
+  submitPrompt(prompt, false);
+  return true;
+}
+
+void controller::submitPrompt(const QString& prompt, bool clearDraft) {
   active_run_id_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
   run_request request { prompt.toStdString(),
     sessions_->active()->conversation_id.toStdString(),
@@ -290,7 +304,7 @@ void controller::submit() {
   running_ = true;
   status_ = "submitting";
   save();
-  setDraftPrompt({});
+  if (clearDraft) setDraftPrompt({});
   dispatch([request = std::move(request)](backend& host, run_callback cb) mutable {
     host.submit(std::move(request), std::move(cb));
   });

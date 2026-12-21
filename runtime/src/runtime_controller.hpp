@@ -60,6 +60,7 @@ public:
   bool approved() const;
   Q_INVOKABLE void decide(bool allow);
   Q_INVOKABLE void submit();
+  Q_INVOKABLE bool editUserMessage(int row, const QString& text);
   Q_INVOKABLE void cancel();
   Q_INVOKABLE QString createSession(const QString& title = {});
   Q_INVOKABLE bool selectSession(const QString& id);
@@ -77,6 +78,7 @@ private:
   void restore(bool keepDraft = false);
   void present();
   void save();
+  void submitPrompt(const QString& prompt, bool clearDraft);
   void dispatch(std::function<void(backend&, run_callback)> operation);
   void applySnapshot(run_snapshot snapshot);
   void schedulePoll();
