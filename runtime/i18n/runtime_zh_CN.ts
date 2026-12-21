@@ -2,6 +2,29 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="zh_CN">
 <context>
+    <name>AgentRunTimeline</name>
+    <message>
+        <source>Working for %1</source>
+        <translation>已运行 %1</translation>
+    </message>
+    <message>
+        <source>Failed after %1</source>
+        <translation>运行 %1 后失败</translation>
+    </message>
+    <message>
+        <source>Interrupted after %1</source>
+        <translation>运行 %1 后中断</translation>
+    </message>
+    <message>
+        <source>Worked for %1</source>
+        <translation>用时 %1</translation>
+    </message>
+    <message>
+        <source>Thinking…</source>
+        <translation>思考中…</translation>
+    </message>
+</context>
+<context>
     <name>AppDialogWindow</name>
     <message>
         <source>Close</source>
@@ -76,6 +99,25 @@
     </message>
 </context>
 <context>
+    <name>ChatModelSelector</name>
+    <message>
+        <source>Select model</source>
+        <translation>选择模型</translation>
+    </message>
+    <message>
+        <source>Select model profile</source>
+        <translation>选择模型配置</translation>
+    </message>
+    <message>
+        <source>Select profile</source>
+        <translation>选择配置</translation>
+    </message>
+    <message>
+        <source>Loading models…</source>
+        <translation>正在加载模型…</translation>
+    </message>
+</context>
+<context>
     <name>Composer</name>
     <message>
         <source>Ask anything</source>
@@ -96,10 +138,6 @@
     <message>
         <source>Reconnect</source>
         <translation>重新连接</translation>
-    </message>
-    <message>
-        <source>Choose model</source>
-        <translation>选择模型</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -275,10 +313,6 @@
 <context>
     <name>Main</name>
     <message>
-        <source>Restart required</source>
-        <translation>请重启应用</translation>
-    </message>
-    <message>
         <source>Environment profile</source>
         <translation>环境变量配置</translation>
     </message>
@@ -335,12 +369,12 @@
         <translation>Wuwe Runtime</translation>
     </message>
     <message>
-        <source>Settings saved. Restart to apply changes.</source>
-        <translation>设置已保存，重启后生效。</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>取消</translation>
+    </message>
+    <message>
+        <source>Choose a provider and model in File → Preferences → Settings. Save to start chatting.</source>
+        <translation>在「文件 → 偏好设置 → 设置」中选择模型服务和模型，保存后即可开始对话。</translation>
     </message>
     <message>
         <source>Close</source>
@@ -391,10 +425,6 @@
         <translation>快速入门</translation>
     </message>
     <message>
-        <source>Choose a provider and model in File → Preferences → Settings, then restart. Set any required API key outside the app.</source>
-        <translation>在“文件 → 偏好设置 → 设置”中选择服务和模型，保存后重启。如需 API 密钥，请在系统环境变量中设置。</translation>
-    </message>
-    <message>
         <source>Press Enter to send or Shift+Enter for a new line. Ctrl+N starts a chat and Ctrl+K searches history.</source>
         <translation>按 Enter 发送，Shift+Enter 换行。Ctrl+N 新建会话，Ctrl+K 搜索会话。</translation>
     </message>
@@ -441,6 +471,17 @@
     <message>
         <source>Approve once</source>
         <translation>仅允许本次</translation>
+    </message>
+</context>
+<context>
+    <name>MarkdownCodeBlock</name>
+    <message>
+        <source>Copy code</source>
+        <translation>复制代码</translation>
+    </message>
+    <message>
+        <source>Copied</source>
+        <translation>已复制</translation>
     </message>
 </context>
 <context>
@@ -583,6 +624,129 @@
     </message>
 </context>
 <context>
+    <name>ModelConnectionForm</name>
+    <message>
+        <source>Enter an API key to load models automatically.</source>
+        <translation>输入 API 密钥后可自动加载模型。</translation>
+    </message>
+    <message>
+        <source>Refresh to query this endpoint.</source>
+        <translation>点击刷新以查询此服务。</translation>
+    </message>
+    <message>
+        <source>Loading models…</source>
+        <translation>正在加载模型…</translation>
+    </message>
+    <message>
+        <source>Provider</source>
+        <translation>模型服务</translation>
+    </message>
+    <message>
+        <source>Wuwe LLM provider preset or OpenAI-compatible endpoint.</source>
+        <translation>选择 Wuwe 模型服务预设或 OpenAI 兼容服务。</translation>
+    </message>
+    <message>
+        <source>Base URL</source>
+        <translation>服务地址</translation>
+    </message>
+    <message>
+        <source>HTTP sends keys and chat content without encryption. Use only on trusted networks.</source>
+        <translation>HTTP 会明文传输密钥和对话内容，请仅在可信网络中使用。</translation>
+    </message>
+    <message>
+        <source>Provider endpoint. Keep provider defaults here, or override for compatible gateways.</source>
+        <translation>可保留默认地址，或为兼容网关指定服务地址。</translation>
+    </message>
+    <message>
+        <source>API Key</source>
+        <translation>API 密钥</translation>
+    </message>
+    <message>
+        <source>Leave empty for local OpenAI-compatible services that do not require authentication.</source>
+        <translation>不需要认证的本地 OpenAI 兼容服务可以留空。</translation>
+    </message>
+    <message>
+        <source>Saved securely · enter a new key to replace</source>
+        <translation>已安全保存，输入新密钥可替换</translation>
+    </message>
+    <message>
+        <source>Hide password</source>
+        <translation>隐藏密码</translation>
+    </message>
+    <message>
+        <source>Show password</source>
+        <translation>显示密码</translation>
+    </message>
+    <message>
+        <source>Remove key</source>
+        <translation>移除密钥</translation>
+    </message>
+    <message>
+        <source>Use chat model</source>
+        <translation>使用对话模型</translation>
+    </message>
+    <message>
+        <source>Select a model</source>
+        <translation>选择模型</translation>
+    </message>
+    <message>
+        <source>Enter model ID manually</source>
+        <translation>手动输入模型 ID</translation>
+    </message>
+    <message>
+        <source>Chat Model</source>
+        <translation>对话模型</translation>
+    </message>
+    <message>
+        <source>Default model used for conversation and as the fallback for analysis.</source>
+        <translation>用于日常对话。未指定分析模型时，也使用此模型处理工具结果。</translation>
+    </message>
+    <message>
+        <source>Analysis Model</source>
+        <translation>分析模型</translation>
+    </message>
+    <message>
+        <source>Optional model used after tool results arrive. The chat model handles the first response. Leave empty to use it throughout.</source>
+        <translation>可选。对话模型负责首次响应，工具返回结果后切换到分析模型。留空则始终使用对话模型。</translation>
+    </message>
+    <message>
+        <source>Require API Key</source>
+        <translation>需要 API 密钥</translation>
+    </message>
+    <message>
+        <source>Require an API key for remote model endpoints.</source>
+        <translation>要求远程模型服务使用 API 密钥进行认证。</translation>
+    </message>
+    <message>
+        <source>Require API key</source>
+        <translation>需要 API 密钥</translation>
+    </message>
+    <message>
+        <source>Use %1</source>
+        <translation>使用 %1</translation>
+    </message>
+    <message>
+        <source>Model catalog</source>
+        <translation>模型目录</translation>
+    </message>
+    <message>
+        <source>Models are loaded automatically for the selected provider.</source>
+        <translation>自动加载所选服务的可用模型。</translation>
+    </message>
+    <message>
+        <source>Select from list</source>
+        <translation>从列表选择</translation>
+    </message>
+    <message>
+        <source>Enter manually</source>
+        <translation>手动输入</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>刷新</translation>
+    </message>
+</context>
+<context>
     <name>ModelProfileWindow</name>
     <message>
         <source>Edit model</source>
@@ -603,42 +767,6 @@
     <message>
         <source>Model profile name</source>
         <translation>模型配置名称</translation>
-    </message>
-    <message>
-        <source>Provider</source>
-        <translation>模型服务</translation>
-    </message>
-    <message>
-        <source>Base URL</source>
-        <translation>服务地址</translation>
-    </message>
-    <message>
-        <source>Use HTTPS or local loopback HTTP. Omit credentials, query and fragment.</source>
-        <translation>请使用 HTTPS 或本机回环 HTTP 地址，不要包含凭据、查询参数或片段。</translation>
-    </message>
-    <message>
-        <source>This provider uses a fixed endpoint.</source>
-        <translation>该服务使用固定地址。</translation>
-    </message>
-    <message>
-        <source>Model</source>
-        <translation>模型</translation>
-    </message>
-    <message>
-        <source>Exact model name</source>
-        <translation>输入完整模型名称</translation>
-    </message>
-    <message>
-        <source>API key</source>
-        <translation>API 密钥</translation>
-    </message>
-    <message>
-        <source>Set %1 outside the app. Never enter credentials in these fields.</source>
-        <translation>请在系统环境变量中设置 %1，不要在此填写密钥。</translation>
-    </message>
-    <message>
-        <source>No API key required. Use only a trusted endpoint.</source>
-        <translation>无需 API 密钥。请仅连接可信的服务地址。</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -674,10 +802,6 @@
     <message>
         <source>Save named model connections for reuse.</source>
         <translation>保存命名的模型连接，方便重复使用。</translation>
-    </message>
-    <message>
-        <source>Settings saved. Restart to apply changes.</source>
-        <translation>设置已保存，重启后生效。</translation>
     </message>
     <message>
         <source>Testing connection…</source>
@@ -805,6 +929,113 @@
     </message>
 </context>
 <context>
+    <name>Transcript</name>
+    <message>
+        <source>Yesterday</source>
+        <translation>昨天</translation>
+    </message>
+    <message>
+        <source>Sunday</source>
+        <translation>星期日</translation>
+    </message>
+    <message>
+        <source>Monday</source>
+        <translation>星期一</translation>
+    </message>
+    <message>
+        <source>Tuesday</source>
+        <translation>星期二</translation>
+    </message>
+    <message>
+        <source>Wednesday</source>
+        <translation>星期三</translation>
+    </message>
+    <message>
+        <source>Thursday</source>
+        <translation>星期四</translation>
+    </message>
+    <message>
+        <source>Friday</source>
+        <translation>星期五</translation>
+    </message>
+    <message>
+        <source>Saturday</source>
+        <translation>星期六</translation>
+    </message>
+    <message>
+        <source>MMM d</source>
+        <translation>M月d日</translation>
+    </message>
+    <message>
+        <source>MMM d, yyyy</source>
+        <translation>yyyy年M月d日</translation>
+    </message>
+    <message>
+        <source>%1m %2s</source>
+        <translation>%1 分 %2 秒</translation>
+    </message>
+    <message>
+        <source>%1s</source>
+        <translation>%1 秒</translation>
+    </message>
+    <message>
+        <source>Waiting for approval</source>
+        <translation>等待批准</translation>
+    </message>
+    <message>
+        <source>Responding…</source>
+        <translation>正在回复…</translation>
+    </message>
+    <message>
+        <source>Thinking…</source>
+        <translation>思考中…</translation>
+    </message>
+    <message>
+        <source>Collapse message</source>
+        <translation>收起消息</translation>
+    </message>
+    <message>
+        <source>Expand message</source>
+        <translation>展开消息</translation>
+    </message>
+    <message>
+        <source>Cancel editing</source>
+        <translation>取消编辑</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Save edited message</source>
+        <translation>保存编辑后的消息</translation>
+    </message>
+    <message>
+        <source>Send</source>
+        <translation>发送</translation>
+    </message>
+    <message>
+        <source>Sending…</source>
+        <translation>发送中…</translation>
+    </message>
+    <message>
+        <source>Edit message</source>
+        <translation>编辑消息</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>编辑</translation>
+    </message>
+    <message>
+        <source>Copy message</source>
+        <translation>复制消息</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+</context>
+<context>
     <name>WindowTitleBar</name>
     <message>
         <source>Switch theme</source>
@@ -836,6 +1067,10 @@
     <message>
         <source>Cannot reconnect. Check folder and configuration.</source>
         <translation>无法重新连接，请检查文件夹和配置。</translation>
+    </message>
+    <message>
+        <source>Cannot load the model connection. Check settings and try again.</source>
+        <translation>无法加载模型连接，请检查设置后重试。</translation>
     </message>
     <message>
         <source>Workspace disconnected</source>
@@ -897,12 +1132,32 @@
         <translation>请输入单行模型名称（最多 256 个字符）。</translation>
     </message>
     <message>
+        <source>Select a model provider.</source>
+        <translation>请选择模型服务。</translation>
+    </message>
+    <message>
+        <source>Enter the provider base URL first.</source>
+        <translation>请先填写模型服务地址。</translation>
+    </message>
+    <message>
         <source>This provider uses a fixed endpoint.</source>
         <translation>该服务使用固定地址。</translation>
     </message>
     <message>
-        <source>Use HTTPS or local loopback HTTP. Omit credentials, query and fragment.</source>
-        <translation>请使用 HTTPS 或本机回环 HTTP 地址，不要包含凭据、查询参数或片段。</translation>
+        <source>Remove credentials, query parameters and fragments from the base URL.</source>
+        <translation>请移除服务地址中的凭据、查询参数和片段。</translation>
+    </message>
+    <message>
+        <source>Enter a valid HTTP or HTTPS base URL.</source>
+        <translation>请输入有效的 HTTP 或 HTTPS 服务地址。</translation>
+    </message>
+    <message>
+        <source>For remote HTTP, enter the model key directly instead of using an environment variable.</source>
+        <translation>使用远程 HTTP 时，请直接输入模型密钥，不要使用环境变量。</translation>
+    </message>
+    <message>
+        <source>Select a chat model or enter its ID manually.</source>
+        <translation>请选择对话模型，或手动输入模型 ID。</translation>
     </message>
     <message>
         <source>Invalid provider settings. Replace them in Settings.</source>
@@ -915,6 +1170,26 @@
     <message>
         <source>Set %1 in the environment and restart.</source>
         <translation>请设置环境变量 %1 并重启应用。</translation>
+    </message>
+    <message>
+        <source>Edit the model connection and enter a replacement API key.</source>
+        <translation>请编辑模型连接并重新输入 API 密钥。</translation>
+    </message>
+    <message>
+        <source>Choose text-generation models for chat and analysis, not embeddings, speech or reranking models.</source>
+        <translation>对话和分析请选择文本生成模型，不要使用嵌入、语音或重排序模型。</translation>
+    </message>
+    <message>
+        <source>Enter a valid single-line API key.</source>
+        <translation>请输入有效的单行 API 密钥。</translation>
+    </message>
+    <message>
+        <source>Secure storage is unavailable. Use an environment variable instead.</source>
+        <translation>安全存储不可用，请改用环境变量。</translation>
+    </message>
+    <message>
+        <source>Enter an API key or select an environment variable.</source>
+        <translation>请输入 API 密钥或选择使用环境变量。</translation>
     </message>
     <message>
         <source>Enter a profile name (up to 80 characters).</source>
@@ -935,6 +1210,34 @@
     <message>
         <source>The launch environment controls this profile.</source>
         <translation>当前配置由启动环境管理。</translation>
+    </message>
+    <message>
+        <source>Select a model from the current catalog.</source>
+        <translation>请从当前模型目录中选择模型。</translation>
+    </message>
+    <message>
+        <source>Check the connection settings.</source>
+        <translation>请检查连接配置。</translation>
+    </message>
+    <message>
+        <source>Enter an API key to load models automatically.</source>
+        <translation>输入 API 密钥后可自动加载模型。</translation>
+    </message>
+    <message>
+        <source>Authentication failed. Check the API key and endpoint.</source>
+        <translation>认证失败，请检查 API 密钥和服务地址。</translation>
+    </message>
+    <message>
+        <source>Unable to load the catalog. Enter model IDs manually or retry.</source>
+        <translation>无法加载模型目录。请手动输入模型 ID 或重试。</translation>
+    </message>
+    <message>
+        <source>No models found. Enter model IDs manually.</source>
+        <translation>未找到可用模型。请手动输入模型 ID。</translation>
+    </message>
+    <message>
+        <source>Loaded %1 models.</source>
+        <translation>已加载 %1 个模型。</translation>
     </message>
     <message>
         <source>Connection successful. Models: %1</source>
