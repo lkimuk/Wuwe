@@ -13,6 +13,7 @@ namespace wuwe::runtime {
 struct session_message {
   QString role;
   QString content;
+  qint64 timestamp {};
 };
 
 struct session_record {

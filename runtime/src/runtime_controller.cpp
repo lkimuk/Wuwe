@@ -1,6 +1,7 @@
 #include "runtime_controller.hpp"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QPointer>
 #include <QFileInfo>
 #include <QDir>
@@ -42,9 +43,9 @@ void controller::setDraftPrompt(const QString& value) {
 QVariantList controller::messages() const {
   QVariantList result;
   for (const auto& m : messages_)
-    result.append(QVariantMap { { "role", m.role }, { "content", m.content } });
+    result.append(QVariantMap { { "role", m.role }, { "content", m.content }, { "timestamp", m.timestamp } });
   if (!partial_.isEmpty())
-    result.append(QVariantMap { { "role", "assistant" }, { "content", partial_ } });
+    result.append(QVariantMap { { "role", "assistant" }, { "content", partial_ }, { "streaming", true } });
   return result;
 }
 
@@ -284,7 +285,7 @@ void controller::submit() {
       user.clear();
     }
   }
-  messages_.push_back({ "user", prompt });
+  messages_.push_back({ "user", prompt, QDateTime::currentMSecsSinceEpoch() });
   revision_ = event_sequence_ = 0;
   running_ = true;
   status_ = "submitting";
@@ -353,7 +354,7 @@ void controller::applySnapshot(run_snapshot snapshot) {
       partial_ += QString::fromStdString(event.data.value("delta", ""));
     if (event.type == "assistant_message") {
       partial_.clear();
-      messages_.push_back({ "assistant", QString::fromStdString(event.data.value("content", "")) });
+      messages_.push_back({ "assistant", QString::fromStdString(event.data.value("content", "")), QDateTime::currentMSecsSinceEpoch() });
     }
     if (!workspace_.isEmpty() && (event.type == "approval_required" || event.type == "approval_granted" || event.type == "approval_denied")) {
       const auto label = event.type == "approval_required" ? tr("Review: ") + QString::fromStdString(event.data.value("tool_name", "tool")) :

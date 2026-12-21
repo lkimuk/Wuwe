@@ -23,6 +23,7 @@ QJsonObject toJson(const session_record& session) {
     messages.append(QJsonObject {
       { QStringLiteral("role"), message.role },
       { QStringLiteral("content"), message.content },
+      { QStringLiteral("timestamp"), message.timestamp },
     });
   }
   return {
@@ -61,6 +62,7 @@ session_record fromJson(const QJsonObject& object) {
     session.messages.push_back({
       .role = message.value(QStringLiteral("role")).toString(),
       .content = message.value(QStringLiteral("content")).toString(),
+      .timestamp = message.value(QStringLiteral("timestamp")).toInteger(),
     });
   }
   if (session.id.isEmpty() || session.conversation_id.isEmpty())
