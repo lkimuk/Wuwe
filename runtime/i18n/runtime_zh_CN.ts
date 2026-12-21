@@ -2,6 +2,13 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="zh_CN">
 <context>
+    <name>AppDialogWindow</name>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+</context>
+<context>
     <name>AppMenuBar</name>
     <message>
         <source>File</source>
@@ -16,64 +23,44 @@
         <translation>打开文件夹…</translation>
     </message>
     <message>
+        <source>Preferences</source>
+        <translation>偏好设置</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>设置</translation>
+    </message>
+    <message>
+        <source>Theme</source>
+        <translation>主题</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>深色</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>浅色</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>跟随系统</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>语言</translation>
+    </message>
+    <message>
+        <source>English</source>
+        <translation>英文</translation>
+    </message>
+    <message>
+        <source>Simplified Chinese</source>
+        <translation>简体中文</translation>
+    </message>
+    <message>
         <source>Quit</source>
         <translation>退出</translation>
-    </message>
-    <message>
-        <source>View</source>
-        <translation>视图</translation>
-    </message>
-    <message>
-        <source>Show sidebar</source>
-        <translation>展开侧栏</translation>
-    </message>
-    <message>
-        <source>Hide sidebar</source>
-        <translation>收起侧栏</translation>
-    </message>
-    <message>
-        <source>Light theme</source>
-        <translation>浅色主题</translation>
-    </message>
-    <message>
-        <source>Dark theme</source>
-        <translation>深色主题</translation>
-    </message>
-    <message>
-        <source>Navigation</source>
-        <translation>导航</translation>
-    </message>
-    <message>
-        <source>Search chats</source>
-        <translation>搜索会话</translation>
-    </message>
-    <message>
-        <source>Focus prompt</source>
-        <translation>定位到输入框</translation>
-    </message>
-    <message>
-        <source>Workspace</source>
-        <translation>工作区</translation>
-    </message>
-    <message>
-        <source>Open in a new chat…</source>
-        <translation>在新会话中打开…</translation>
-    </message>
-    <message>
-        <source>Disconnect workspace</source>
-        <translation>断开工作区</translation>
-    </message>
-    <message>
-        <source>Reconnect workspace…</source>
-        <translation>重新连接工作区…</translation>
-    </message>
-    <message>
-        <source>Options</source>
-        <translation>选项</translation>
-    </message>
-    <message>
-        <source>Model settings…</source>
-        <translation>模型设置…</translation>
     </message>
     <message>
         <source>Help</source>
@@ -175,6 +162,117 @@
     </message>
 </context>
 <context>
+    <name>KnowledgePage</name>
+    <message>
+        <source>Invalid knowledge.json. Save or reset to replace it.</source>
+        <translation>knowledge.json 无效。保存或重置可替换该文件。</translation>
+    </message>
+    <message>
+        <source>Send a short test string to %1 using %2? This may incur charges. No documents will be sent.</source>
+        <translation>使用 %2 向 %1 发送一段测试文本？可能产生费用，不会发送文档。</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Import document</source>
+        <translation>导入文档</translation>
+    </message>
+    <message>
+        <source>Documents (*.txt *.md *.markdown *.pdf *.docx *.pptx *.xlsx)</source>
+        <translation>文档 (*.txt *.md *.markdown *.pdf *.docx *.pptx *.xlsx)</translation>
+    </message>
+    <message>
+        <source>Clear all indexed documents for this endpoint and model? Original files and chat history are not removed.</source>
+        <translation>清空当前服务地址和模型下所有文档的索引？不会删除原文件或聊天记录。</translation>
+    </message>
+    <message>
+        <source>Import %1? Text goes to %2 for embedding and is stored locally. PDF and Office files go to Tika (%3) first. This may cost money. Limit: 256 KiB of UTF-8 text, 8 MiB for PDF or Office files.</source>
+        <translation>导入 %1？文本将发送到 %2 生成向量并保存在本地。PDF 和 Office 文件会先发送到 Tika（%3）。服务可能收费。UTF-8 文本上限为 256 KiB，PDF 或 Office 原文件上限为 8 MiB。</translation>
+    </message>
+    <message>
+        <source>not configured</source>
+        <translation>未配置</translation>
+    </message>
+    <message>
+        <source>Clear index</source>
+        <translation>清空索引</translation>
+    </message>
+    <message>
+        <source>Test connection</source>
+        <translation>测试连接</translation>
+    </message>
+    <message>
+        <source>Knowledge</source>
+        <translation>知识库</translation>
+    </message>
+    <message>
+        <source>Working…</source>
+        <translation>正在处理…</translation>
+    </message>
+    <message>
+        <source>Import documents, then start a new chat. Each search requires approval before sharing excerpts with the model.</source>
+        <translation>导入文档后，请新建对话。每次检索均需批准，检索到的片段将发送给模型。</translation>
+    </message>
+    <message>
+        <source>Embedding base URL</source>
+        <translation>嵌入服务地址</translation>
+    </message>
+    <message>
+        <source>OpenAI-compatible service. Use HTTPS or a local loopback address.</source>
+        <translation>兼容 OpenAI 的嵌入服务。请使用 HTTPS 或本机回环地址。</translation>
+    </message>
+    <message>
+        <source>Embedding model</source>
+        <translation>嵌入模型</translation>
+    </message>
+    <message>
+        <source>Model ID used to turn text into vectors.</source>
+        <translation>用于将文本转换为向量的模型标识。</translation>
+    </message>
+    <message>
+        <source>Embedding API key</source>
+        <translation>嵌入服务 API 密钥</translation>
+    </message>
+    <message>
+        <source>Set WUWE_RUNTIME_EMBEDDING_API_KEY outside the app. Leave unchecked for local services without authentication.</source>
+        <translation>请在应用外设置 WUWE_RUNTIME_EMBEDDING_API_KEY。无需认证的本地服务可取消勾选。</translation>
+    </message>
+    <message>
+        <source>Require embedding API key</source>
+        <translation>需要嵌入服务 API 密钥</translation>
+    </message>
+    <message>
+        <source>Tika URL</source>
+        <translation>Tika 服务地址</translation>
+    </message>
+    <message>
+        <source>Optional Apache Tika server for PDF and Office documents.</source>
+        <translation>可选的 Apache Tika 服务，用于解析 PDF 和 Office 文档。</translation>
+    </message>
+    <message>
+        <source>No settings found</source>
+        <translation>未找到相关设置</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+    <message>
+        <source>Knowledge settings saved.</source>
+        <translation>知识库设置已保存。</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>重置</translation>
+    </message>
+    <message>
+        <source>Knowledge settings reset.</source>
+        <translation>知识库设置已重置。</translation>
+    </message>
+</context>
+<context>
     <name>Main</name>
     <message>
         <source>Restart required</source>
@@ -237,44 +335,8 @@
         <translation>Wuwe Runtime</translation>
     </message>
     <message>
-        <source>Model settings</source>
-        <translation>模型设置</translation>
-    </message>
-    <message>
         <source>Settings saved. Restart to apply changes.</source>
         <translation>设置已保存，重启后生效。</translation>
-    </message>
-    <message>
-        <source>Your launch environment controls this profile. Unset WUWE_RUNTIME_PROVIDER, WUWE_RUNTIME_MODEL and WUWE_RUNTIME_BASE_URL to edit it here.</source>
-        <translation>当前配置由环境变量管理。如需在此编辑，请清除 WUWE_RUNTIME_PROVIDER、WUWE_RUNTIME_MODEL 和 WUWE_RUNTIME_BASE_URL 并重启。</translation>
-    </message>
-    <message>
-        <source>Provider</source>
-        <translation>模型服务</translation>
-    </message>
-    <message>
-        <source>Model</source>
-        <translation>模型</translation>
-    </message>
-    <message>
-        <source>Exact model name</source>
-        <translation>输入完整模型名称</translation>
-    </message>
-    <message>
-        <source>Base URL</source>
-        <translation>服务地址</translation>
-    </message>
-    <message>
-        <source>Set %1 outside the app. Never enter credentials in these fields.</source>
-        <translation>请在系统环境变量中设置 %1，不要在此填写密钥。</translation>
-    </message>
-    <message>
-        <source>No API key required. Use only a trusted endpoint.</source>
-        <translation>无需 API 密钥。请仅连接可信的服务地址。</translation>
-    </message>
-    <message>
-        <source>Changes take effect after restart. Chats from a different profile stay read-only. Use + to start a new chat.</source>
-        <translation>重启后生效。其他配置下的会话将保留为只读，请新建会话。</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -283,10 +345,6 @@
     <message>
         <source>Close</source>
         <translation>关闭</translation>
-    </message>
-    <message>
-        <source>Save</source>
-        <translation>保存</translation>
     </message>
     <message>
         <source>Choose a workspace folder</source>
@@ -333,8 +391,8 @@
         <translation>快速入门</translation>
     </message>
     <message>
-        <source>Choose a provider and model in Options → Model settings, then restart. Set any required API key outside the app.</source>
-        <translation>在“选项 → 模型设置”中选择服务和模型，保存后重启。如需 API 密钥，请在系统环境变量中设置。</translation>
+        <source>Choose a provider and model in File → Preferences → Settings, then restart. Set any required API key outside the app.</source>
+        <translation>在“文件 → 偏好设置 → 设置”中选择服务和模型，保存后重启。如需 API 密钥，请在系统环境变量中设置。</translation>
     </message>
     <message>
         <source>Press Enter to send or Shift+Enter for a new line. Ctrl+N starts a chat and Ctrl+K searches history.</source>
@@ -386,15 +444,368 @@
     </message>
 </context>
 <context>
+    <name>McpPage</name>
+    <message>
+        <source>Invalid mcp.json. Repair the file and restart before editing.</source>
+        <translation>mcp.json 无效，请修复后重启再编辑。</translation>
+    </message>
+    <message>
+        <source>Server saved. Enable it to allow connection tests.</source>
+        <translation>服务器已保存，启用后可测试连接。</translation>
+    </message>
+    <message>
+        <source>Remove &quot;%1&quot;?</source>
+        <translation>移除“%1”？</translation>
+    </message>
+    <message>
+        <source>Test &quot;%1&quot;?</source>
+        <translation>测试“%1”？</translation>
+    </message>
+    <message>
+        <source>Send an MCP initialize request to this address?</source>
+        <translation>向此地址发送 MCP 初始化请求？</translation>
+    </message>
+    <message>
+        <source>This launches an unsandboxed program with your account permissions. Only run trusted servers. No tools will be called.</source>
+        <translation>这会以你的账户权限启动程序，不在沙箱中运行。请仅运行可信服务器。测试不会调用工具。</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>Test connection</source>
+        <translation>测试连接</translation>
+    </message>
+    <message>
+        <source>Remove row</source>
+        <translation>移除此行</translation>
+    </message>
+    <message>
+        <source>Connect to a custom MCP</source>
+        <translation>连接自定义 MCP</translation>
+    </message>
+    <message>
+        <source>Servers</source>
+        <translation>服务器</translation>
+    </message>
+    <message>
+        <source>Do not put credentials in commands or arguments. Saved servers start disabled.</source>
+        <translation>不要在命令或参数中填写凭据。保存后服务器默认禁用。</translation>
+    </message>
+    <message>
+        <source>New chats share enabled server names with the model. Discovery and calls each require approval. STDIO runs without a sandbox.</source>
+        <translation>新对话会将已启用的服务器名称提供给模型。发现和调用工具均需逐次批准。STDIO 程序不在沙箱中运行。</translation>
+    </message>
+    <message>
+        <source>Search MCP servers</source>
+        <translation>搜索 MCP 服务器</translation>
+    </message>
+    <message>
+        <source>Add MCP server</source>
+        <translation>添加 MCP 服务器</translation>
+    </message>
+    <message>
+        <source>No matching MCP servers.</source>
+        <translation>没有匹配的 MCP 服务器。</translation>
+    </message>
+    <message>
+        <source>No MCP servers configured yet.</source>
+        <translation>尚未配置 MCP 服务器。</translation>
+    </message>
+    <message>
+        <source>Edit server</source>
+        <translation>编辑服务器</translation>
+    </message>
+    <message>
+        <source>Enable server</source>
+        <translation>启用服务器</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <source>MCP server name</source>
+        <translation>MCP 服务器名称</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>类型</translation>
+    </message>
+    <message>
+        <source>Command to launch</source>
+        <translation>启动命令</translation>
+    </message>
+    <message>
+        <source>Server URL</source>
+        <translation>服务器地址</translation>
+    </message>
+    <message>
+        <source>Executable path or program name</source>
+        <translation>可执行文件路径或程序名</translation>
+    </message>
+    <message>
+        <source>Arguments</source>
+        <translation>参数</translation>
+    </message>
+    <message>
+        <source>One argument per row</source>
+        <translation>每行一个参数</translation>
+    </message>
+    <message>
+        <source>Environment variable passthrough</source>
+        <translation>环境变量透传</translation>
+    </message>
+    <message>
+        <source>Variable name only</source>
+        <translation>仅填写变量名</translation>
+    </message>
+    <message>
+        <source>Working directory</source>
+        <translation>工作目录</translation>
+    </message>
+    <message>
+        <source>Optional absolute path</source>
+        <translation>可选的绝对路径</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>返回</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+</context>
+<context>
+    <name>ModelProfileWindow</name>
+    <message>
+        <source>Edit model</source>
+        <translation>编辑模型</translation>
+    </message>
+    <message>
+        <source>New model</source>
+        <translation>新建模型</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <source>A unique name to identify this connection.</source>
+        <translation>为此连接设置一个唯一名称。</translation>
+    </message>
+    <message>
+        <source>Model profile name</source>
+        <translation>模型配置名称</translation>
+    </message>
+    <message>
+        <source>Provider</source>
+        <translation>模型服务</translation>
+    </message>
+    <message>
+        <source>Base URL</source>
+        <translation>服务地址</translation>
+    </message>
+    <message>
+        <source>Use HTTPS or local loopback HTTP. Omit credentials, query and fragment.</source>
+        <translation>请使用 HTTPS 或本机回环 HTTP 地址，不要包含凭据、查询参数或片段。</translation>
+    </message>
+    <message>
+        <source>This provider uses a fixed endpoint.</source>
+        <translation>该服务使用固定地址。</translation>
+    </message>
+    <message>
+        <source>Model</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Exact model name</source>
+        <translation>输入完整模型名称</translation>
+    </message>
+    <message>
+        <source>API key</source>
+        <translation>API 密钥</translation>
+    </message>
+    <message>
+        <source>Set %1 outside the app. Never enter credentials in these fields.</source>
+        <translation>请在系统环境变量中设置 %1，不要在此填写密钥。</translation>
+    </message>
+    <message>
+        <source>No API key required. Use only a trusted endpoint.</source>
+        <translation>无需 API 密钥。请仅连接可信的服务地址。</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+</context>
+<context>
+    <name>ModelProfilesPage</name>
+    <message>
+        <source>Delete model</source>
+        <translation>删除模型</translation>
+    </message>
+    <message>
+        <source>No other connection will be selected automatically.</source>
+        <translation>不会自动选择其他连接。</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>New</source>
+        <translation>新建</translation>
+    </message>
+    <message>
+        <source>Your launch environment controls this profile. Unset WUWE_RUNTIME_PROVIDER, WUWE_RUNTIME_MODEL and WUWE_RUNTIME_BASE_URL to edit it here.</source>
+        <translation>当前配置由环境变量管理。如需在此编辑，请清除 WUWE_RUNTIME_PROVIDER、WUWE_RUNTIME_MODEL 和 WUWE_RUNTIME_BASE_URL 并重启。</translation>
+    </message>
+    <message>
+        <source>Save named model connections for reuse.</source>
+        <translation>保存命名的模型连接，方便重复使用。</translation>
+    </message>
+    <message>
+        <source>Settings saved. Restart to apply changes.</source>
+        <translation>设置已保存，重启后生效。</translation>
+    </message>
+    <message>
+        <source>Testing connection…</source>
+        <translation>正在测试连接…</translation>
+    </message>
+    <message>
+        <source>Provider</source>
+        <translation>模型服务</translation>
+    </message>
+    <message>
+        <source>Model</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>No matching models</source>
+        <translation>未找到匹配的模型</translation>
+    </message>
+    <message>
+        <source>No models yet. Click New to add one.</source>
+        <translation>暂无模型，点击“新建”添加。</translation>
+    </message>
+</context>
+<context>
+    <name>ProfileRemovalDialog</name>
+    <message>
+        <source>Delete &quot;%1&quot;?</source>
+        <translation>确定删除“%1”吗？</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>删除</translation>
+    </message>
+</context>
+<context>
+    <name>ProfileTable</name>
+    <message>
+        <source>Name</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <source>Current</source>
+        <translation>当前</translation>
+    </message>
+    <message>
+        <source>Test connection</source>
+        <translation>测试连接</translation>
+    </message>
+    <message>
+        <source>Use this profile</source>
+        <translation>使用此配置</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>编辑</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>删除</translation>
+    </message>
+</context>
+<context>
+    <name>SettingsPage</name>
+    <message>
+        <source>Search settings</source>
+        <translation>搜索设置</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Appearance</source>
+        <translation>外观</translation>
+    </message>
+    <message>
+        <source>Knowledge</source>
+        <translation>知识库</translation>
+    </message>
+    <message>
+        <source>MCP</source>
+        <translation>MCP</translation>
+    </message>
+    <message>
+        <source>Theme</source>
+        <translation>主题</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>深色</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>浅色</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>跟随系统</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>语言</translation>
+    </message>
+    <message>
+        <source>English</source>
+        <translation>英文</translation>
+    </message>
+    <message>
+        <source>Simplified Chinese</source>
+        <translation>简体中文</translation>
+    </message>
+    <message>
+        <source>No settings found</source>
+        <translation>未找到相关设置</translation>
+    </message>
+</context>
+<context>
+    <name>SettingsWindow</name>
+    <message>
+        <source>Settings</source>
+        <translation>设置</translation>
+    </message>
+</context>
+<context>
     <name>WindowTitleBar</name>
-    <message>
-        <source>Home</source>
-        <translation>主页</translation>
-    </message>
-    <message>
-        <source>Focus prompt</source>
-        <translation>定位到输入框</translation>
-    </message>
     <message>
         <source>Switch theme</source>
         <translation>切换主题</translation>
@@ -437,6 +848,10 @@
     <message>
         <source>Restore the original provider and model to recover this run.</source>
         <translation>请恢复原模型服务和模型以继续此任务。</translation>
+    </message>
+    <message>
+        <source>Cannot load service configuration.</source>
+        <translation>无法加载服务配置。</translation>
     </message>
     <message>
         <source>Review: </source>
@@ -502,12 +917,135 @@
         <translation>请设置环境变量 %1 并重启应用。</translation>
     </message>
     <message>
-        <source>Restart before changing the profile.</source>
-        <translation>请重启后再修改配置。</translation>
+        <source>Enter a profile name (up to 80 characters).</source>
+        <translation>请输入配置名称（最多 80 个字符）。</translation>
+    </message>
+    <message>
+        <source>This name is already in use.</source>
+        <translation>此名称已被使用。</translation>
+    </message>
+    <message>
+        <source>Too many profiles.</source>
+        <translation>配置数量已达上限。</translation>
+    </message>
+    <message>
+        <source>Profile not found.</source>
+        <translation>未找到配置。</translation>
+    </message>
+    <message>
+        <source>The launch environment controls this profile.</source>
+        <translation>当前配置由启动环境管理。</translation>
+    </message>
+    <message>
+        <source>Connection successful. Models: %1</source>
+        <translation>连接成功，可用模型：%1</translation>
+    </message>
+    <message>
+        <source>Could not list models. Check the service address and credentials.</source>
+        <translation>无法获取模型列表，请检查服务地址和凭据。</translation>
     </message>
     <message>
         <source>Cannot save settings. Check the application data folder.</source>
         <translation>无法保存设置，请检查应用数据目录。</translation>
+    </message>
+</context>
+<context>
+    <name>wuwe::runtime::service_settings</name>
+    <message>
+        <source>Wait for the current operation to finish.</source>
+        <translation>请等待当前操作完成。</translation>
+    </message>
+    <message>
+        <source>Check the model name and URLs. Use HTTPS or loopback HTTP without credentials.</source>
+        <translation>请检查模型名称和服务地址。请使用不含凭据的 HTTPS 或本机回环 HTTP 地址。</translation>
+    </message>
+    <message>
+        <source>Cannot save knowledge settings.</source>
+        <translation>无法保存知识库设置。</translation>
+    </message>
+    <message>
+        <source>Save a service address and model first.</source>
+        <translation>请先保存服务地址和模型。</translation>
+    </message>
+    <message>
+        <source>Set WUWE_RUNTIME_EMBEDDING_API_KEY before testing.</source>
+        <translation>请先设置 WUWE_RUNTIME_EMBEDDING_API_KEY 再测试。</translation>
+    </message>
+    <message>
+        <source>Connected · %1 dimensions</source>
+        <translation>连接成功 · %1 维</translation>
+    </message>
+    <message>
+        <source>Embedding test failed. Check the service, model and credentials.</source>
+        <translation>嵌入测试失败，请检查服务地址、模型和凭据。</translation>
+    </message>
+    <message>
+        <source>Choose a local document and save valid settings first.</source>
+        <translation>请先保存有效的配置并选择本地文档。</translation>
+    </message>
+    <message>
+        <source>Indexed %1 passages.</source>
+        <translation>已索引 %1 个片段。</translation>
+    </message>
+    <message>
+        <source>Import failed. Check file size, format, embedding service and Tika settings.</source>
+        <translation>导入失败。请检查文件大小、格式、嵌入服务和 Tika 配置。</translation>
+    </message>
+    <message>
+        <source>Cannot clear the index. Close active searches and try again.</source>
+        <translation>无法清空索引。请在检索完成后重试。</translation>
+    </message>
+    <message>
+        <source>MCP handshake successful.</source>
+        <translation>MCP 握手成功。</translation>
+    </message>
+    <message>
+        <source>MCP handshake failed. Check the server configuration.</source>
+        <translation>MCP 握手失败，请检查服务器配置。</translation>
+    </message>
+    <message>
+        <source>Server not found.</source>
+        <translation>未找到服务器。</translation>
+    </message>
+    <message>
+        <source>This server name is already in use.</source>
+        <translation>服务器名称已被使用。</translation>
+    </message>
+    <message>
+        <source>Check mcp.json and the 64-server limit.</source>
+        <translation>请检查 mcp.json，服务器数量不能超过 64 个。</translation>
+    </message>
+    <message>
+        <source>Cannot save MCP settings.</source>
+        <translation>无法保存 MCP 设置。</translation>
+    </message>
+    <message>
+        <source>Enter a server name (up to 80 characters).</source>
+        <translation>请输入服务器名称（最多 80 个字符）。</translation>
+    </message>
+    <message>
+        <source>Use HTTPS or local loopback HTTP without credentials, query or fragment.</source>
+        <translation>请使用 HTTPS 或本机回环 HTTP 地址，不要包含凭据、查询参数或片段。</translation>
+    </message>
+    <message>
+        <source>Enter an executable, with arguments on separate rows.</source>
+        <translation>请输入可执行程序，参数请分行填写。</translation>
+    </message>
+    <message>
+        <source>Use an absolute working directory or leave it empty.</source>
+        <translation>请使用绝对路径作为工作目录，或留空。</translation>
+    </message>
+    <message>
+        <source>Too many arguments or environment variables.</source>
+        <translation>参数或环境变量数量过多。</translation>
+    </message>
+    <message>
+        <source>Invalid argument.</source>
+        <translation>参数无效。</translation>
+    </message>
+    <message>
+        <source>Use unique environment variable names, not values.</source>
+        <translation>请填写不重复的环境变量名，不要填写变量值。</translation>
     </message>
 </context>
 </TS>
