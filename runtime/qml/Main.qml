@@ -6,8 +6,11 @@ import QtCore
 
 ApplicationWindow {
     id: window
-    menuBar: AppMenuBar {
-        objectName: "appMenuBar"
+    readonly property bool customFrame: Qt.platform.os === "windows"
+    flags: customFrame ? Qt.Window | Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
+                         | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint | Qt.WindowCloseButtonHint : Qt.Window
+    header: WindowTitleBar {
+        objectName: "windowTitleBar"
         shell: window
         agent: runtime
     }

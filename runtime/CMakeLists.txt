@@ -34,13 +34,27 @@ qt_add_qml_module(wuwe_runtime
     VERSION 1.0
     QML_FILES
         qml/Main.qml
+        qml/WindowTitleBar.qml
+        qml/WindowTitleButton.qml
+        qml/WindowResizeHandle.qml
         qml/AppMenuBar.qml
         qml/SidebarToggleIcon.qml
         qml/AgentButton.qml
         qml/HistoryPane.qml
         qml/Composer.qml
         qml/Transcript.qml
+    RESOURCES
+        qml/icons/window-minimize.svg
+        qml/icons/window-maximize.svg
+        qml/icons/window-restore.svg
+        qml/icons/window-close.svg
+        qml/icons/runtime-home.svg
+        qml/icons/agent.svg
 )
+qt_add_resources(wuwe_runtime runtime_brand PREFIX "/brand"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/../docs/assets/brand"
+    FILES "${CMAKE_CURRENT_SOURCE_DIR}/../docs/assets/brand/favicon-dark.png"
+          "${CMAKE_CURRENT_SOURCE_DIR}/../docs/assets/brand/favicon-light.png")
 
 target_compile_definitions(wuwe_runtime PRIVATE WUWE_RUNTIME_VERSION="${PROJECT_VERSION}")
 target_compile_features(wuwe_runtime PRIVATE cxx_std_20)
