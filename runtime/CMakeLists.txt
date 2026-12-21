@@ -10,6 +10,7 @@ if(NOT WUWE_BUILT_WITH_SQLITE)
 endif()
 
 add_library(wuwe_runtime_core STATIC
+    src/runtime_settings.cpp src/runtime_settings.hpp
     src/runtime_backend.cpp src/runtime_session.cpp src/runtime_session_manager.cpp
     src/runtime_controller.cpp src/runtime_agent_host_service.cpp src/runtime_desktop.cpp src/runtime_workspace.cpp src/runtime_extension.cpp src/runtime_session_migration.cpp
 )
@@ -97,6 +98,7 @@ if(WUWE_ENABLE_INSTALL)
     install(FILES
         src/runtime_backend.hpp
         src/runtime_desktop.hpp
+        src/runtime_settings.hpp
         src/runtime_extension.hpp
         src/runtime_session.hpp
         src/runtime_session_manager.hpp

@@ -1,4 +1,5 @@
 #include "runtime_desktop.hpp"
+#include "runtime_settings.hpp"
 #include "runtime_workspace.hpp"
 #include "runtime_agent_host_service.hpp"
 #include <QDateTime>
@@ -51,23 +52,23 @@ public:
 
 std::shared_ptr<backend> desktop_backend(const QString& directory, const QString& workspace, bool execution,
   const extension_registry* extensions, agent::skills::skill_registry* skills) {
-  const auto provider = llm_client_config::load_env_value("WUWE_RUNTIME_PROVIDER");
-  const auto model = llm_client_config::load_env_value("WUWE_RUNTIME_MODEL");
+  return configured_backend(provider_settings::environment(), directory, workspace, execution, extensions, skills);
+}
+
+std::shared_ptr<backend> configured_backend(const provider_settings& settings, const QString& directory,
+  const QString& workspace, bool execution, const extension_registry* extensions,
+  agent::skills::skill_registry* skills) {
+  if (!settings.validationError().isEmpty()) return std::make_shared<unavailable_backend>();
+  const auto provider = settings.provider.toStdString();
+  const auto model = settings.model.toStdString();
   const auto* info = find_llm_provider(provider);
-  if (!info || model.empty())
-    return std::make_shared<unavailable_backend>();
   llm_client_config config;
   config.model = model;
+  config.base_url = settings.endpoint.toStdString();
   config.load_api_key_from_environment = false;
-  if (info->api_key_required && !info->api_key_env_names.empty())
-    config.api_key = llm_client_config::load_env_value(info->api_key_env_names.front().c_str());
-  if (provider == "Ollama" || provider == "OpenAICompatible") {
-    config.base_url = llm_client_config::load_env_value("WUWE_RUNTIME_BASE_URL");
-    if (provider == "OpenAICompatible")
-      config.api_key = llm_client_config::load_env_value("WUWE_RUNTIME_API_KEY");
-  }
-  if ((info->base_url_required && config.base_url.empty()) ||
-      (info->api_key_required && config.api_key.empty()))
+  const auto key = settings.keyVariable();
+  if (!key.isEmpty()) config.api_key = llm_client_config::load_env_value(key.toStdString().c_str());
+  if (info->api_key_required && config.api_key.empty())
     return std::make_shared<unavailable_backend>();
   config = normalize_llm_client_config(*info, std::move(config));
   auto identity =

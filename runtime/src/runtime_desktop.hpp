@@ -6,6 +6,11 @@
 #include <QString>
 
 namespace wuwe::runtime {
+struct provider_settings;
+std::shared_ptr<backend> configured_backend(const provider_settings& settings, const QString& directory,
+  const QString& workspace, bool execution, const extension_registry* extensions,
+  agent::skills::skill_registry* skills);
+
 // The caller holds an exclusive lock on the application data directory.
 // Extensions are activated once while the Host tool scope is built.
 std::shared_ptr<backend> desktop_backend(const QString& directory, const QString& workspace = {},
