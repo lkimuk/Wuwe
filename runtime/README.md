@@ -37,7 +37,7 @@ an install prefix or an application data directory as a desktop distribution.
 
 ## Build and test
 
-Use Qt 6.5+ (Quick Controls, Concurrent, Network) and an SQLite3 development package.
+Use Qt 6.5+ (Quick Controls, Concurrent, Network, LinguistTools) and an SQLite3 development package.
 On Windows, make Qt and SQLite DLLs available on PATH when launching the executable.
 Set CMAKE_PREFIX_PATH for Qt and, if necessary, SQLite3_INCLUDE_DIR and SQLite3_LIBRARY.
 The framework alone does not require Qt or SQLite.
@@ -50,7 +50,12 @@ ctest --test-dir build-runtime -C Debug -R '^wuwe_runtime_' --output-on-failure
 
 ## Configure the desktop Host
 
-Use **Settings** to select a provider, model and optional endpoint. Settings are saved
+Open **File → Preferences → Settings → Models**. Choose **New** to save a named
+provider, model and optional endpoint. The first connection is selected by default;
+use the checkmark to change it. Deleting the selected connection does not select a
+replacement. A legacy single profile is imported on read and upgraded on the next
+save. **Test connection** explicitly requests the provider’s model list, not a chat;
+some services allow chat but do not expose this endpoint. Settings are saved
 atomically to `AppDataLocation/provider.json` and take effect on restart. Keys are read
 only from the environment; do not enter secrets in these fields. Endpoints must use HTTPS
 or loopback HTTP and cannot include credentials, a query or a fragment. Chats bound to
@@ -80,6 +85,37 @@ local time and zone requires approval once per invocation. Denial ends the run.
 File access, shell commands and other workspace operations are not registered.
 Streaming text is a transient preview; only completed user/assistant pairs are sent
 as history within a conversation. Tool status labels are not model inputs.
+
+## Optional services
+
+Open **File → Preferences → Settings**. Service settings are local plaintext
+metadata (`knowledge.json` and `mcp.json`), separate from chat history.
+Use HTTPS or loopback HTTP. Never put secrets in URLs, commands or arguments.
+
+- **Knowledge**: save an OpenAI-compatible embedding base URL and model. If a
+  key is required, set `WUWE_RUNTIME_EMBEDDING_API_KEY` before launching.
+  Confirming a test sends a short sample, not your documents, and may cost money.
+  Choose **Import document** and confirm to send text to that endpoint. UTF-8
+  TXT/Markdown is read locally. PDF, DOCX, PPTX and XLSX require an external
+  Tika server and upload the original there first. Limit: 8 MiB binary input,
+  256 KiB extracted text. Each import snapshots the document; changed versions
+  coexist. **Clear index** removes the local index for the saved embedding URL
+  and model, not original files, other indexes, conversations or run records.
+- **MCP**: choose Streamable HTTP or STDIO. For STDIO, enter arguments separately,
+  an optional absolute working directory and environment variable names to
+  forward (not values). New and edited entries are disabled. Only enable trusted
+  servers. STDIO runs **without a sandbox** with your account permissions.
+  Enabling shares the server name with the model but does not start a process.
+
+Start a **new chat** after importing or changing enabled servers. Use a model
+with tool support. Ask it to search imported documents (`knowledge_search`),
+or to discover (`mcp_list_tools`) and call (`mcp_call_tool`) an enabled tool.
+Review each request before approval: searches send the query to the embedding
+service and matching passages to the model; MCP sends arguments to the server
+and returns its results to the model. Treat server output as untrusted. Each
+MCP operation uses a fresh session. Do not retry an interrupted external action
+without checking its effects first. Changing the tool scope can make previous
+conversations read-only. The index and run database contain private data.
 
 ## Workspaces and general tools
 
