@@ -149,6 +149,7 @@ int main(int argc, char** argv) {
       "Unsafe session data");
     session.close();
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("desktopLayoutUrl", QUrl::fromLocalFile(temp.filePath("desktop.ini")));
     engine.rootContext()->setContextProperty("runtime", ui.get());
     engine.rootContext()->setContextProperty("extensionPanels", QVariantList{});
     engine.load(QUrl::fromLocalFile(QString::fromLocal8Bit(argv[1])));

@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QUrl>
 #include <QQuickStyle>
 #include <QTranslator>
 #include <QLocale>
@@ -41,8 +42,7 @@ int main(int argc, char* argv[]) try {
   QQuickStyle::setStyle("Basic");
   QGuiApplication application(argc, argv);
   QTranslator translation;
-  if (QLocale::system().language() == QLocale::Chinese && translation.load(":/i18n/runtime_zh_CN.qm"))
-    application.installTranslator(&translation);
+  const bool hasChinese = translation.load(":/i18n/runtime_zh_CN.qm");
   QCoreApplication::setApplicationVersion(QStringLiteral(WUWE_RUNTIME_VERSION));
   QCommandLineParser parser;
   parser.addHelpOption();
@@ -81,6 +81,17 @@ int main(int argc, char* argv[]) try {
   runtime.setWorkspaceFactory(connectHost);
   WindowChrome chrome;
   QQmlApplicationEngine engine;
+  auto applyLanguage = [&] {
+    application.removeTranslator(&translation);
+    if (hasChinese && QLocale(engine.uiLanguage()).language() == QLocale::Chinese)
+      application.installTranslator(&translation);
+    settings.refreshIssue();
+    engine.retranslate();
+  };
+  QObject::connect(&engine, &QQmlEngine::uiLanguageChanged, &engine, applyLanguage);
+  applyLanguage();
+  engine.rootContext()->setContextProperty(QStringLiteral("desktopLayoutUrl"),
+    QUrl::fromLocalFile(QDir(root).filePath("desktop.ini")));
   engine.rootContext()->setContextProperty(QStringLiteral("windowChrome"), &chrome);
   engine.rootContext()->setContextProperty(QStringLiteral("desktopSettings"), &settings);
   engine.rootContext()->setContextProperty(QStringLiteral("runtime"), &runtime);

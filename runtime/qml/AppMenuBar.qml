@@ -35,6 +35,7 @@ MenuBar {
         margins: 5
         width: 250
         dim: false
+        cascade: true
         background: Rectangle {
             radius: 12
             color: bar.shell.dark ? "#222224" : "#ffffff"
@@ -43,6 +44,8 @@ MenuBar {
         delegate: MenuItem {
             id: item
             implicitHeight: 30
+            indicator: null
+            arrow: null
             horizontalPadding: 10
             verticalPadding: 2
             contentItem: RowLayout {
@@ -51,7 +54,9 @@ MenuBar {
                 Label { text: item.text; Layout.fillWidth: true; elide: Text.ElideRight }
                 Label {
                     color: palette.placeholderText
-                    text: item.action && item.action.shortcut ? item.action.shortcut.toString() : ""
+                    text: item.subMenu ? "›" : item.checked ? "✓"
+                        : item.action && item.action.shortcut ? item.action.shortcut.toString() : ""
+                    font.pixelSize: item.subMenu ? 19 : 13
                 }
             }
             background: Rectangle {
@@ -74,53 +79,62 @@ MenuBar {
             onTriggered: bar.shell.chooseFolder()
         }
         MenuSeparator { }
+        CompactMenu {
+            objectName: "preferencesMenu"
+            title: qsTr("Preferences")
+            width: 196
+            Action {
+                objectName: "preferencesAction"
+                text: qsTr("Settings"); shortcut: "Ctrl+,"
+                enabled: bar.shell.commandsEnabled && !bar.agent.running && !!bar.shell.settings
+                onTriggered: bar.shell.configure()
+            }
+            MenuSeparator { }
+            CompactMenu {
+                objectName: "themeMenu"
+                title: qsTr("Theme")
+                width: 162
+                ActionGroup { id: themes }
+                Action {
+                    objectName: "darkTheme"; text: qsTr("Dark")
+                    ActionGroup.group: themes; checkable: true; checked: bar.shell.themeMode === "dark"
+                    onTriggered: bar.shell.themeMode = "dark"
+                }
+                Action {
+                    objectName: "lightTheme"; text: qsTr("Light")
+                    ActionGroup.group: themes; checkable: true; checked: bar.shell.themeMode === "light"
+                    onTriggered: bar.shell.themeMode = "light"
+                }
+                Action {
+                    objectName: "systemTheme"; text: qsTr("System")
+                    ActionGroup.group: themes; checkable: true; checked: bar.shell.themeMode === "system"
+                    onTriggered: bar.shell.themeMode = "system"
+                }
+            }
+            CompactMenu {
+                objectName: "languageMenu"
+                title: qsTr("Language")
+                width: 162
+                ActionGroup { id: languages }
+                Action {
+                    objectName: "englishLanguage"; text: qsTr("English")
+                    ActionGroup.group: languages; checkable: true; checked: bar.shell.languageMode === "en_US"
+                    onTriggered: bar.shell.languageMode = "en_US"
+                }
+                Action {
+                    objectName: "chineseLanguage"; text: qsTr("Simplified Chinese")
+                    ActionGroup.group: languages; checkable: true; checked: bar.shell.languageMode === "zh_CN"
+                    onTriggered: bar.shell.languageMode = "zh_CN"
+                }
+                Action {
+                    objectName: "systemLanguage"; text: qsTr("System")
+                    ActionGroup.group: languages; checkable: true; checked: bar.shell.languageMode === "system"
+                    onTriggered: bar.shell.languageMode = "system"
+                }
+            }
+        }
+        MenuSeparator { }
         Action { text: qsTr("Quit"); onTriggered: bar.shell.close() }
-    }
-    CompactMenu {
-        objectName: "viewMenu"
-        title: qsTr("View")
-        Action {
-            text: bar.shell.sidebarHidden ? qsTr("Show sidebar") : qsTr("Hide sidebar")
-            shortcut: "Ctrl+B"; enabled: bar.shell.commandsEnabled
-            onTriggered: bar.shell.toggleSidebar()
-        }
-        Action {
-            text: bar.shell.dark ? qsTr("Light theme") : qsTr("Dark theme")
-            onTriggered: bar.shell.toggleTheme()
-        }
-    }
-    CompactMenu {
-        title: qsTr("Navigation")
-        Action {
-            text: qsTr("Search chats"); shortcut: "Ctrl+K"; enabled: bar.shell.commandsEnabled
-            onTriggered: bar.shell.searchChats()
-        }
-        Action {
-            text: qsTr("Focus prompt"); shortcut: "Ctrl+I"
-            enabled: bar.shell.commandsEnabled && !bar.agent.running
-            onTriggered: bar.shell.focusPrompt()
-        }
-    }
-    CompactMenu {
-        title: qsTr("Workspace")
-        Action {
-            text: qsTr("Open in a new chat…")
-            enabled: !bar.agent.running
-            onTriggered: bar.shell.chooseFolder()
-        }
-        Action {
-            text: bar.agent.workspaceConnected ? qsTr("Disconnect workspace") : qsTr("Reconnect workspace…")
-            enabled: !!bar.agent.workspace && !bar.agent.running
-            onTriggered: bar.shell.changeConnection()
-        }
-    }
-    CompactMenu {
-        title: qsTr("Options")
-        Action {
-            text: qsTr("Model settings…"); shortcut: "Ctrl+,"
-            enabled: bar.shell.commandsEnabled && !bar.agent.running && !!bar.shell.settings
-            onTriggered: bar.shell.configure()
-        }
     }
     CompactMenu {
         title: qsTr("Help")

@@ -33,9 +33,11 @@ qt_add_qml_module(wuwe_runtime
     URI Wuwe.Runtime
     VERSION 1.0
     QML_FILES
+        qml/Main.qml
         qml/WindowTitleBar.qml
         qml/WindowTitleButton.qml
         qml/WindowResizeHandle.qml
+        qml/AppMenuBar.qml
         qml/SidebarToggleIcon.qml
         qml/HistoryPane.qml
         qml/Composer.qml

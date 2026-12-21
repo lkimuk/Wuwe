@@ -18,11 +18,20 @@ ApplicationWindow {
     height: 770
     Settings {
         id: layout
+        location: typeof desktopLayoutUrl !== "undefined" ? desktopLayoutUrl : ""
         category: "Desktop"
-        property bool dark: true
+        property string theme: "dark"
+        property string language: "system"
         property bool collapsed: false
     }
-    readonly property bool dark: layout.dark
+    property alias themeMode: layout.theme
+    property alias languageMode: layout.language
+    readonly property bool dark: themeMode === "system" ? Qt.styleHints.colorScheme === Qt.ColorScheme.Dark : themeMode === "dark"
+    Component.onCompleted: applyLanguage()
+    function applyLanguage() {
+        Qt.uiLanguage = languageMode === "system" ? Qt.locale().name : languageMode
+    }
+    onLanguageModeChanged: applyLanguage()
     readonly property bool hasMessages: runtime.messages.length > 0
     readonly property string modelLabel: !settings ? "" : settings.restartRequired ? qsTr("Restart required")
         : settings.managed ? qsTr("Environment profile") : settings.model
@@ -35,9 +44,10 @@ ApplicationWindow {
     font.pixelSize: 13
     color: dark ? "#141414" : "#ffffff"
     palette.window: dark ? "#1b1b1b" : "#f8f9fa"
-    palette.windowText: dark ? "#ededed" : "#202124"
-    palette.text: palette.windowText
-    palette.buttonText: palette.windowText
+    readonly property color foreground: dark ? "#ededed" : "#202124"
+    palette.windowText: foreground
+    palette.text: foreground
+    palette.buttonText: foreground
     palette.placeholderText: dark ? "#a6a6aa" : "#646a74"
     palette.base: dark ? "#272729" : "#ffffff"
     palette.button: dark ? "#303133" : "#e9ebef"
@@ -239,11 +249,10 @@ ApplicationWindow {
     }
     readonly property bool commandsEnabled: !preferences.visible && !permission.visible && !confirmDelete.visible
         && !guide.visible && !about.visible && !folderDialog.visible
-    readonly property bool sidebarHidden: history.collapsed
-    function toggleSidebar() { history.collapsed = !history.collapsed }
-    function toggleTheme() { layout.dark = !layout.dark }
-    function focusPrompt() { composer.focusPrompt() }
-    function searchChats() { history.searchChats() }
+    Shortcut { sequence: "Ctrl+B"; enabled: window.commandsEnabled; onActivated: history.collapsed = !history.collapsed }
+    Shortcut { sequence: "Ctrl+K"; enabled: window.commandsEnabled; onActivated: history.searchChats() }
+    Shortcut { sequence: "Ctrl+I"; enabled: window.commandsEnabled && !runtime.running; onActivated: composer.focusPrompt() }
+    function toggleTheme() { themeMode = dark ? "light" : "dark" }
     function showGuide() { guide.open() }
     function showAbout() { about.open() }
     function chooseFolder() {
@@ -267,7 +276,7 @@ ApplicationWindow {
             width: parent.width; spacing: 14
             Label {
                 Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: qsTr("Choose a provider and model in Options → Model settings, then restart. Set any required API key outside the app.")
+                text: qsTr("Choose a provider and model in File → Preferences → Settings, then restart. Set any required API key outside the app.")
             }
             Label {
                 Layout.fillWidth: true; wrapMode: Text.Wrap

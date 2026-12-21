@@ -46,6 +46,7 @@ int main(int argc, char** argv) try {
   QQmlApplicationEngine engine;
   engine.rootContext()->setContextProperty("runtime", &ui);
   engine.rootContext()->setContextProperty("extensionPanels", QVariantList{});
+  engine.rootContext()->setContextProperty("desktopLayoutUrl", QUrl::fromLocalFile(dir.filePath("desktop.ini")));
   engine.rootContext()->setContextProperty("desktopSettings", &repair);
   engine.load(QUrl::fromLocalFile(QString::fromLocal8Bit(argv[1])));
   check(!engine.rootObjects().isEmpty(), "settings shell");
@@ -55,7 +56,7 @@ int main(int argc, char** argv) try {
     return item;
   };
   check(control("windowTitleBar")->property("height").toInt() == 32 &&
-    control("appMenuBar")->property("count").toInt() == 6 &&
+    control("appMenuBar")->property("count").toInt() == 2 &&
     control("titleDragArea")->property("width").toInt() > 0, "missing window chrome");
   auto* menu = control("fileMenu");
   check(QMetaObject::invokeMethod(menu, "open") && menu->property("visible").toBool(), "file menu unavailable");
