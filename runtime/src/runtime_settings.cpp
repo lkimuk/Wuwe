@@ -87,6 +87,11 @@ provider_settings connection(const QVariantMap& item) {
     item.value("analysisModel").toString(), item.value("id").toString(), item.value("protectedKey").toString(),
     item.value("requireKey", item.value("provider") != "Ollama").toBool(), item.value("useEnvironment", true).toBool()};
 }
+provider_settings activeConnection(const QVariantMap& item) {
+  auto result = connection(item);
+  if (item.contains("chatModel")) result.model = item.value("chatModel").toString();
+  return result;
+}
 int indexOf(const QVariantList& profiles, const QString& id) {
   for (int i = 0; i < profiles.size(); ++i)
     if (profiles[i].toMap().value("id").toString() == id) return i;
@@ -132,7 +137,9 @@ desktop_settings::desktop_settings(const QString& directory)
       }
       const auto id = item.value("id").toString();
       const auto name = item.value("name").toString();
-      if (item.size() != 9 || !item.value("analysisModel").isString() || !item.value("protectedKey").isString() ||
+      if (item.contains("chatModel") && (!item.value("chatModel").isString() ||
+          !activeConnection(item.toVariantMap()).validationError().isEmpty())) return;
+      if (item.size() != (item.contains("chatModel") ? 10 : 9) || !item.value("analysisModel").isString() || !item.value("protectedKey").isString() ||
           !item.value("requireKey").isBool() || !item.value("useEnvironment").isBool() || !item.value("provider").isString() || !item.value("model").isString() ||
           !item.value("endpoint").isString() || id.isEmpty() || indexOf(loaded, id) >= 0 ||
           name.trimmed().isEmpty() || name.size() > 80 || names.contains(name, Qt::CaseInsensitive) ||
@@ -144,7 +151,7 @@ desktop_settings::desktop_settings(const QString& directory)
     if (active < 0 && !selected.isEmpty()) return;
     profiles_ = loaded;
     selected_ = selected;
-    if (active >= 0) current_ = connection(loaded[active].toMap());
+    if (active >= 0) current_ = activeConnection(loaded[active].toMap());
   }
   validateCurrent();
 }
@@ -322,10 +329,19 @@ QString desktop_settings::persist(const QVariantList& profiles, const QString& s
       file.write(data) != data.size() || !file.commit()) return tr("Cannot save settings. Check the application data folder.");
   profiles_ = profiles;
   selected_ = selected;
-  const auto next = connection(profiles_.value(indexOf(profiles_, selected_)).toMap());
+  const auto next = activeConnection(profiles_.value(indexOf(profiles_, selected_)).toMap());
   if (next != current_ || problem_ == problem::invalidFile) {
+    auto prior = current_;
+    prior.model = next.model;
+    const bool catalogChanged = prior != next;
+    if (catalogChanged) {
+      chatStop_.request_stop();
+      chatModels_.clear();
+      loadingChatModels_ = false;
+    }
     current_ = next;
     validateCurrent();
+    if (catalogChanged) emit chatCatalogChanged();
     emit connectionChanged();
     emit issueChanged();
   }
@@ -357,6 +373,39 @@ QStringList chatModelIds(const llm_model_list_result& result) {
   models.sort(Qt::CaseInsensitive);
   return models;
 }
+}
+
+void desktop_settings::loadChatModels() {
+  if (managed_ || selected_.isEmpty() || problem_ != problem::none || loadingChatModels_) return;
+  chatStop_ = std::stop_source{};
+  const auto token = chatStop_.get_token();
+  auto* watcher = new QFutureWatcher<QStringList>(this);
+  connect(watcher, &QFutureWatcher<QStringList>::finished, this, [this, watcher, token] {
+    watcher->deleteLater();
+    if (token.stop_requested()) return;
+    chatModels_ = watcher->result();
+    loadingChatModels_ = false;
+    emit chatCatalogChanged();
+  });
+  loadingChatModels_ = true;
+  emit chatCatalogChanged();
+  watcher->setFuture(QtConcurrent::run([profile = current_, token] {
+    try { return chatModelIds(catalog(profile, {}, token)); }
+    catch (...) { return QStringList{}; }
+  }));
+}
+
+QString desktop_settings::selectChatModel(const QString& profileId, const QString& model) {
+  const auto index = indexOf(profiles_, profileId);
+  if (index < 0 || profileId != selected_) return tr("Profile not found.");
+  if (model == current_.model) return {};
+  if (!chatModels_.contains(model)) return tr("Select a model from the current catalog.");
+  auto profiles = profiles_;
+  auto item = profiles[index].toMap();
+  if (item.value("model") == model) item.remove("chatModel");
+  else item.insert("chatModel", model);
+  profiles[index] = item;
+  return persist(profiles, selected_);
 }
 
 void desktop_settings::cancelDiscovery() {

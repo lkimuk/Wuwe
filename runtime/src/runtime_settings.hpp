@@ -26,6 +26,8 @@ class desktop_settings final : public QObject {
   Q_OBJECT
   Q_PROPERTY(QVariantList modelProfiles READ modelProfiles NOTIFY saved)
   Q_PROPERTY(QString selectedModelProfileId READ selectedModelProfileId NOTIFY saved)
+  Q_PROPERTY(QStringList chatModels READ chatModels NOTIFY chatCatalogChanged)
+  Q_PROPERTY(bool loadingChatModels READ loadingChatModels NOTIFY chatCatalogChanged)
   Q_PROPERTY(bool testing READ testing NOTIFY testingChanged)
   Q_PROPERTY(QVariantList modelProviders READ modelProviders CONSTANT)
   Q_PROPERTY(QStringList providers READ providers CONSTANT)
@@ -44,7 +46,11 @@ public:
   Q_INVOKABLE void discoverModels(const QString& id, const QVariantMap& fields, const QString& key);
   Q_INVOKABLE void cancelDiscovery();
   Q_INVOKABLE QString addressError(const QVariantMap& fields) const;
-  ~desktop_settings() override { discoveryStop_.request_stop(); }
+  ~desktop_settings() override { discoveryStop_.request_stop(); chatStop_.request_stop(); }
+  QStringList chatModels() const { return chatModels_; }
+  bool loadingChatModels() const { return loadingChatModels_; }
+  Q_INVOKABLE void loadChatModels();
+  Q_INVOKABLE QString selectChatModel(const QString& profileId, const QString& model);
   QString selectedModelProfileId() const { return selected_; }
   bool testing() const { return testing_; }
   Q_INVOKABLE QString saveModelProfile(const QString& id, const QString& name, const QString& provider,
@@ -64,6 +70,7 @@ public:
   Q_INVOKABLE QString keyVariable(const QString& provider) const;
   Q_INVOKABLE QString save(const QString& provider, const QString& model, const QString& endpoint);
 signals:
+  void chatCatalogChanged();
   void modelsDiscovered(const QStringList& models, const QString& message);
   void saved();
   void connectionChanged();
@@ -73,6 +80,9 @@ signals:
 private:
   enum class problem { none, invalidFile, invalidProfile, missingKey };
   problem problem_ {problem::none};
+  std::stop_source chatStop_;
+  QStringList chatModels_;
+  bool loadingChatModels_ {};
   std::stop_source discoveryStop_;
   quint64 discoveryGeneration_ {};
   provider_settings draft(const QString& id, const QVariantMap& fields) const;
