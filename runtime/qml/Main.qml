@@ -328,6 +328,7 @@ ApplicationWindow {
             y: window.hasMessages || reviewBox.visible ? main.height - height - 34 : main.height / 2 + 17
             agent: runtime
             configured: window.configured
+            settings: window.settings
             modelName: window.modelLabel
             dark: window.dark
             onConfigure: window.configure()

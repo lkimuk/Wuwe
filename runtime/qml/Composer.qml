@@ -6,6 +6,7 @@ Rectangle {
     id: box
     required property var agent
     required property bool configured
+    required property var settings
     required property string modelName
     required property bool dark
     signal configure()
@@ -68,23 +69,15 @@ Rectangle {
             onClicked: box.reconnect()
         }
         Item { Layout.fillWidth: true }
-        AbstractButton {
-            id: modelButton
-            objectName: "modelSelector"
-            enabled: !box.agent.running
-            hoverEnabled: true
-            padding: 8
+        ChatModelSelector {
+            objectName: "chatModelSelector"
             Layout.maximumWidth: tools.width * 0.5
-            text: box.modelName || qsTr("Choose model")
-            onClicked: box.configure()
-            background: Rectangle { color: modelButton.hovered || modelButton.visualFocus ? modelButton.palette.button : "transparent"; radius: 6 }
-            contentItem: RowLayout {
-                Label {
-                    text: modelButton.text; textFormat: Text.PlainText
-                    Layout.fillWidth: true; elide: Text.ElideRight
-                }
-                Label { text: "⌄"; color: palette.placeholderText; bottomPadding: 4 }
-            }
+            settings: box.settings
+            modelName: box.modelName
+            darkTheme: box.dark
+            active: !!box.settings && !box.agent.running
+            onConfigure: box.configure()
+            onSelected: box.focusPrompt()
         }
         AgentButton {
             id: send

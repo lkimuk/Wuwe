@@ -98,7 +98,7 @@ int main(int argc, char** argv) try {
   QCoreApplication::processEvents();
   check(composer->property("width").toInt() != width, "sidebar did not resize conversation");
   QMetaObject::invokeMethod(control("toggleHistory"), "clicked");
-  check(QMetaObject::invokeMethod(control("modelSelector"), "clicked"), "open model settings");
+  check(QMetaObject::invokeMethod(control("chatModelSelectorTrigger"), "clicked"), "open model settings");
   QCoreApplication::processEvents();
   check(preferences->property("width").toInt() >= 780 && control("settingsNavigation") &&
     control("modelProfilesList")->property("count").toInt() == 0, "missing model settings page");
@@ -296,6 +296,35 @@ int main(int argc, char** argv) try {
   check(control("modelName")->property("text") == "chat-alpha" && control("analysisModel")->property("text") == "chat-beta", "catalog selection");
   QMetaObject::invokeMethod(control("modelProfileWindow"), "close");
   QMetaObject::invokeMethod(preferences, "close");
+  check(repair.saveModelProfile(first, "Loopback", "Ollama", "saved-default", endpoint).isEmpty(), "picker fixture");
+  auto click = [&](const char* name) {
+    check(QMetaObject::invokeMethod(control(name), "clicked"), "picker click");
+    QCoreApplication::processEvents();
+  };
+  click("chatModelSelectorTrigger");
+  check(control("chatSelectionPopup")->property("visible").toBool() && !preferences->property("visible").toBool(),
+    "trigger opened settings instead of selection card");
+  click("chatModelSelectorButton");
+  QEventLoop pickerWait;
+  QObject::connect(&repair, &desktop_settings::chatCatalogChanged, &pickerWait, &QEventLoop::quit);
+  QTimer::singleShot(5000, &pickerWait, &QEventLoop::quit);
+  if (repair.loadingChatModels()) pickerWait.exec();
+  QCoreApplication::processEvents();
+  check(control("chatModelPopup")->property("visible").toBool() && repair.chatModels() == QStringList{"local"} &&
+    control("chatModelList")->property("count").toInt() == 1, "catalog included stale model");
+  check(QMetaObject::invokeMethod(control("chatModelSelector"), "modelActivated", Q_ARG(QVariant, QVariant(0))), "choose model");
+  check(repair.model() == "local" && repair.modelProfiles().first().toMap()["model"] == "saved-default" &&
+    desktop_settings(dir.path()).model() == "local", "model override did not persist separately");
+  QMetaObject::invokeMethod(control("chatModelPopup"), "close");
+  check(repair.saveModelProfile({}, "Second", "Ollama", "beta", endpoint).isEmpty(), "second picker fixture");
+  click("chatModelSelectorTrigger");
+  click("chatProfileSelector");
+  check(control("chatProfilePopup")->property("visible").toBool() && control("chatProfileList")->property("count").toInt() == 2,
+    "profile list");
+  check(QMetaObject::invokeMethod(control("chatModelSelector"), "profileActivated", Q_ARG(QVariant, QVariant(1))) &&
+    repair.model() == "beta" && repair.chatModels().isEmpty(), "profile switch retained stale catalog");
+  check(!repair.selectChatModel(first, "local").isEmpty() && repair.selectModelProfile(first).isEmpty() &&
+    repair.model() == "local", "wrong profile override");
 #ifdef Q_OS_WIN
   QTemporaryDir remoteDir;
   check(remoteDir.isValid(), "isolated HTTP profile");
