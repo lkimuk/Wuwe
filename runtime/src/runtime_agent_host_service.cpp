@@ -60,9 +60,9 @@ std::string event_type(llm_agent_event_type type) {
 agent_host_service::agent_host_service(std::shared_ptr<llm_client> client,
   std::shared_ptr<composite_tool_provider> tools,
   std::shared_ptr<agent::approval::approval_service> approvals, std::size_t max_tool_rounds,
-  std::shared_ptr<ar::agent_run_store> store)
+  std::shared_ptr<ar::agent_run_store> store, std::string analysis_model)
     : client_(std::move(client)), tools_(std::move(tools)), approvals_(std::move(approvals)),
-      max_tool_rounds_(max_tool_rounds),
+      max_tool_rounds_(max_tool_rounds), analysis_model_(std::move(analysis_model)),
       runtime_(std::make_shared<ar::agent_run_runtime>(
         store ? std::move(store) : std::make_shared<ar::in_memory_agent_run_store>())) {
   if (tools_ && !tools_->validate_contract().empty())
@@ -203,6 +203,14 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   options.stop_token = worker.stop.get_token();
   options.runtime = runtime_;
   options.approval_service = approvals_;
+  if (!analysis_model_.empty()) {
+    options.callbacks.prepare_model_request = [model = analysis_model_](llm_request next) {
+      // Only this turn's real tool results trigger analysis, including after approval.
+      if (std::any_of(next.messages.begin(), next.messages.end(), [](const auto& m) { return m.role == "tool"; }))
+        next.model = model;
+      return next;
+    };
+  }
   if (tools_ && !approvals_) {
     options.callbacks.authorize_tool_call = [](const agent::tools::tool_invocation& call) {
       if (call.descriptor.approval == agent::tools::tool_approval_mode::never)

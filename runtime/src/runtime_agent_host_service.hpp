@@ -24,7 +24,8 @@ public:
   explicit agent_host_service(std::shared_ptr<llm_client> client,
     std::shared_ptr<composite_tool_provider> tools = {},
     std::shared_ptr<agent::approval::approval_service> approvals = {},
-    std::size_t max_tool_rounds = 4, std::shared_ptr<agent::runtime::agent_run_store> store = {});
+    std::size_t max_tool_rounds = 4, std::shared_ptr<agent::runtime::agent_run_store> store = {},
+    std::string analysis_model = {});
   // Domain executors own their policy and tools, not scheduling or durable state.
   // The sink is valid during this call only. Never publish private model state.
   using event_sink = std::function<void(std::string, nlohmann::json)>;
@@ -71,6 +72,7 @@ private:
   std::shared_ptr<composite_tool_provider> tools_;
   std::shared_ptr<agent::approval::approval_service> approvals_;
   std::size_t max_tool_rounds_ {};
+  std::string analysis_model_;
   executor execute_;
   std::shared_ptr<agent::runtime::agent_run_runtime> runtime_;
   mutable std::mutex mutex_;
