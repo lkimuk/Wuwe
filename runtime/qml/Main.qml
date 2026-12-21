@@ -82,93 +82,10 @@ ApplicationWindow {
     readonly property var settings: typeof desktopSettings === "undefined" ? null : desktopSettings
     readonly property bool configured: !settings || (!settings.issue && !settings.restartRequired)
 
-    Sheet {
+    SettingsWindow {
         id: preferences
-        readonly property bool editable: window.settings && !window.settings.managed && !window.settings.restartRequired
-        title: qsTr("Model settings")
-        onOpened: {
-            problem.text = ""
-            provider.currentIndex = provider.indexOfValue(window.settings.provider || "Ollama")
-            modelName.text = window.settings.model
-            endpoint.text = window.settings.endpoint
-        }
-        ColumnLayout {
-            width: parent.width
-            spacing: 10
-            Label {
-                Layout.fillWidth: true; wrapMode: Text.Wrap
-                visible: !preferences.editable
-                text: window.settings && window.settings.restartRequired ? qsTr("Settings saved. Restart to apply changes.")
-                    : qsTr("Your launch environment controls this profile. Unset WUWE_RUNTIME_PROVIDER, WUWE_RUNTIME_MODEL and WUWE_RUNTIME_BASE_URL to edit it here.")
-            }
-            ColumnLayout {
-                visible: preferences.editable
-                Layout.fillWidth: true
-                spacing: 10
-                Label { text: qsTr("Provider") }
-                ComboBox {
-                    id: provider
-                    indicator: Label {
-                        x: provider.width - width - 15; anchors.verticalCenter: parent.verticalCenter
-                        text: "⌄"; color: palette.placeholderText; bottomPadding: 5
-                    }
-                    objectName: "providerPicker"
-                    Layout.fillWidth: true
-                    model: window.settings ? window.settings.providers : []
-                    onActivated: endpoint.clear()
-                }
-                Label { text: qsTr("Model") }
-                TextField {
-                    id: modelName
-                    objectName: "modelName"
-                    Layout.fillWidth: true
-                    maximumLength: 256
-                    placeholderText: qsTr("Exact model name")
-                }
-                Label { visible: endpoint.visible; text: qsTr("Base URL") }
-                TextField {
-                    id: endpoint
-                    Layout.fillWidth: true
-                    visible: provider.currentText === "Ollama" || provider.currentText === "OpenAICompatible"
-                    placeholderText: provider.currentText === "Ollama" ? "http://localhost:11434" : "https://…"
-                    maximumLength: 2048
-                }
-                Label {
-                    readonly property string key: window.settings ? window.settings.keyVariable(provider.currentText) : ""
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    text: key ? qsTr("Set %1 outside the app. Never enter credentials in these fields.").arg(key)
-                              : qsTr("No API key required. Use only a trusted endpoint.")
-                }
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    text: qsTr("Changes take effect after restart. Chats from a different profile stay read-only. Use + to start a new chat.")
-                }
-                Label {
-                    id: problem
-                    color: window.dark ? "#fb9999" : "#b22a33"
-                    visible: text.length > 0
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                }
-            }
-            RowLayout {
-                Label { text: "Wuwe Runtime " + (window.settings ? window.settings.version : ""); Layout.fillWidth: true }
-                AgentButton { text: preferences.editable ? qsTr("Cancel") : qsTr("Close"); onClicked: preferences.close() }
-                AgentButton {
-                    visible: preferences.editable
-                    primary: true
-                    objectName: "saveSettings"
-                    text: qsTr("Save")
-                    enabled: !runtime.running
-                    onClicked: {
-                        problem.text = window.settings.save(provider.currentText, modelName.text, endpoint.visible ? endpoint.text : "")
-                        if (!problem.text) preferences.close()
-                    }
-                }
-            }
-        }
+        objectName: "preferencesDialog"
+        owner: window
     }
     property string selectedExtensionPanel: ""
     property string selectedExtensionSource: ""

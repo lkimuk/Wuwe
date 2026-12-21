@@ -5,6 +5,10 @@
 #include <QQmlContext>
 #include <QTemporaryDir>
 #include <QFile>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimer>
+#include <QEventLoop>
 #include <stdexcept>
 
 using namespace wuwe::runtime;
@@ -62,6 +66,26 @@ int main(int argc, char** argv) try {
   check(QMetaObject::invokeMethod(menu, "open") && menu->property("visible").toBool(), "file menu unavailable");
   QMetaObject::invokeMethod(menu, "close");
   QCoreApplication::processEvents();
+  check(control("preferencesMenu")->property("count").toInt() == 4 &&
+    control("themeMenu")->property("count").toInt() == 3 &&
+    control("languageMenu")->property("count").toInt() == 3, "incomplete preferences hierarchy");
+  auto* window = engine.rootObjects().first();
+  const auto oldTheme = window->property("themeMode");
+  const auto oldLanguage = window->property("languageMode");
+  for (auto* name : {"lightTheme", "darkTheme", "systemTheme", "englishLanguage", "chineseLanguage", "systemLanguage"}) {
+    auto* action = control(name);
+    check(QMetaObject::invokeMethod(action, "trigger") && action->property("checked").toBool(),
+      "preference selection not checked");
+  }
+  check(window->property("themeMode") == "system" && window->property("languageMode") == "system",
+    "system preference not applied");
+  window->setProperty("themeMode", oldTheme);
+  window->setProperty("languageMode", oldLanguage);
+  auto* preferences = control("preferencesDialog");
+  check(QMetaObject::invokeMethod(control("preferencesAction"), "trigger") &&
+    preferences->property("visible").toBool(), "File preferences action");
+  QMetaObject::invokeMethod(preferences, "close");
+  QCoreApplication::processEvents();
   auto* composer = control("agentComposer");
   check(composer->property("height").toInt() == 130 && !control("sendMessage")->property("enabled").toBool(),
     "first-run composer");
@@ -72,12 +96,68 @@ int main(int argc, char** argv) try {
   QMetaObject::invokeMethod(control("toggleHistory"), "clicked");
   check(QMetaObject::invokeMethod(control("modelSelector"), "clicked"), "open model settings");
   QCoreApplication::processEvents();
+  check(preferences->property("width").toInt() >= 780 && control("settingsNavigation") &&
+    control("modelProfilesList")->property("count").toInt() == 0, "missing model settings page");
+  check(QMetaObject::invokeMethod(control("newModelButton"), "clicked"), "new model");
+  QCoreApplication::processEvents();
+  control("modelProfileName")->setProperty("text", "Loopback");
   check(control("providerPicker")->property("currentText") == "Ollama", "initial provider");
   control("modelName")->setProperty("text", "test-model");
   check(QMetaObject::invokeMethod(control("saveSettings"), "clicked") && repair.restartRequired(), "save settings");
   desktop_settings reopened(dir.path());
   check(reopened.issue().isEmpty() && reopened.model() == "test-model" && reopened.provider() == "Ollama",
     "profile did not survive restart");
+  check(reopened.modelProfiles().size() == 1 && !reopened.selectedModelProfileId().isEmpty(), "missing selected profile");
+  const auto first = reopened.selectedModelProfileId();
+  check(!reopened.saveModelProfile({}, "loopback", "Ollama", "x", {}).isEmpty(), "duplicate name");
+  check(reopened.saveModelProfile({}, "Local", "Ollama", "second", {}).isEmpty() && !reopened.restartRequired(),
+    "unselected profile changed active Host");
+  const auto second = reopened.modelProfiles().last().toMap()["id"].toString();
+  check(reopened.selectModelProfile(second).isEmpty() && reopened.restartRequired(), "selection");
+  check(reopened.saveModelProfile(second, "Renamed", "Ollama", "updated", {}).isEmpty(), "edit");
+  desktop_settings selected(dir.path());
+  check(selected.model() == "updated" && selected.modelProfiles().size() == 2, "selected profile persisted");
+  check(selected.deleteModelProfile(second).isEmpty(), "delete");
+  desktop_settings deleted(dir.path());
+  check(deleted.selectedModelProfileId().isEmpty() && deleted.model().isEmpty() &&
+    deleted.selectModelProfile(first).isEmpty(), "implicit fallback after delete");
+  check(file.open(QIODevice::WriteOnly), "legacy file");
+  file.write(R"({"version":1,"provider":"Ollama","model":"legacy","endpoint":""})");
+  file.close();
+  desktop_settings legacy(dir.path());
+  check(legacy.model() == "legacy" && legacy.modelProfiles().size() == 1 &&
+    legacy.saveModelProfile({}, "Extra", "Ollama", "extra", {}).isEmpty(), "legacy import");
+  desktop_settings upgraded(dir.path());
+  check(upgraded.model() == "legacy" && upgraded.modelProfiles().size() == 2, "legacy migration");
+  QTcpServer server;
+  check(server.listen(QHostAddress::LocalHost), "loopback server");
+  qputenv("NO_PROXY", "127.0.0.1");
+  const auto endpoint = QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort());
+  check(upgraded.saveModelProfile({}, "Discovery", "Ollama", "local", endpoint).isEmpty(), "test profile");
+  bool safeRequest = false;
+  QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+    auto* socket = server.nextPendingConnection();
+    QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+      const auto request = socket->peek(8192);
+      if (!request.contains("\r\n\r\n")) return;
+      socket->readAll();
+      safeRequest = request.startsWith("GET /api/tags ") && !request.toLower().contains("authorization:");
+      const QByteArray data = R"({"models":[{"name":"local"}]})";
+      socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+        + QByteArray::number(data.size()) + "\r\n\r\n" + data);
+      socket->disconnectFromHost();
+    });
+  });
+  bool success = false;
+  QEventLoop wait;
+  QObject::connect(&upgraded, &desktop_settings::connectionTested, &wait, [&](bool ok, const QString&) {
+    success = ok;
+    wait.quit();
+  });
+  QTimer::singleShot(12000, &wait, &QEventLoop::quit);
+  upgraded.testConnection(upgraded.modelProfiles().last().toMap()["id"].toString());
+  wait.exec();
+  check(safeRequest && success && !upgraded.testing(), "explicit connection test failed");
   return 0;
 } catch (const std::exception& error) {
   qCritical("Settings test failed: %s", error.what());

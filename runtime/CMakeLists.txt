@@ -43,7 +43,9 @@ qt_add_qml_module(wuwe_runtime
         qml/SettingRow.qml
         qml/SettingsButton.qml
         qml/SettingsComboBox.qml
+        qml/SettingsPage.qml
         qml/SettingsTextField.qml
+        qml/SettingsWindow.qml
         qml/WindowTitleBar.qml
         qml/WindowTitleButton.qml
         qml/WindowResizeHandle.qml
@@ -115,7 +117,7 @@ if(WUWE_RUNTIME_BUILD_TESTS)
             ENVIRONMENT_MODIFICATION "${runtime_test_env}")
     endfunction()
     runtime_test(desktop runtime_desktop_tests Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network)
-    runtime_test(settings runtime_settings_tests Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+    runtime_test(settings runtime_settings_tests Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network)
     set_tests_properties(wuwe_runtime_desktop_tests wuwe_runtime_settings_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
     runtime_test(workspace runtime_workspace_tests)
     set_tests_properties(wuwe_runtime_workspace_tests PROPERTIES SKIP_RETURN_CODE 77)
