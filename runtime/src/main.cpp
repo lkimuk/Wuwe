@@ -81,6 +81,10 @@ int main(int argc, char* argv[]) try {
   wuwe::runtime::controller runtime(backend, sessions);
   runtime.setWorkspaceFactory(connectHost);
   wuwe::runtime::service_settings services(root);
+  QObject::connect(&services, &wuwe::runtime::service_settings::serversChanged,
+    &runtime, &wuwe::runtime::controller::invalidateServices);
+  QObject::connect(&services, &wuwe::runtime::service_settings::knowledgeChanged,
+    &runtime, &wuwe::runtime::controller::invalidateServices);
   WindowChrome chrome;
   QQmlApplicationEngine engine;
   auto applyLanguage = [&] {

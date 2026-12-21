@@ -181,6 +181,16 @@ void controller::save() {
 QString controller::createSession(const QString& title) {
   if (running_)
     return {};
+  if (factory_ && refresh_services_) {
+    try {
+      default_backend_ = factory_({}, false);
+      refresh_services_ = false;
+    } catch (...) {
+      status_ = tr("Cannot load service configuration.");
+      emit statusChanged();
+      return {};
+    }
+  }
   const auto id = sessions_->create(title);
   restore();
   return id;

@@ -44,6 +44,7 @@ public:
   [[nodiscard]] QString activeSessionId() const;
 
   using workspace_factory = std::function<std::shared_ptr<backend>(const QString&, bool)>;
+  void invalidateServices() { refresh_services_ = true; }
   void setWorkspaceFactory(workspace_factory factory) { factory_ = std::move(factory); }
   QString workspace() const { return workspace_; }
   bool executionEnabled() const { return execution_enabled_; }
@@ -84,6 +85,7 @@ private:
   QHash<QString, std::shared_ptr<backend>> connections_;
   QString workspace_;
   bool execution_enabled_ {};
+  bool refresh_services_ {};
   bool profile_mismatch_ {};
   std::shared_ptr<backend> backend_;
   std::shared_ptr<session_manager> sessions_;
