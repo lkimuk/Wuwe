@@ -36,6 +36,10 @@ qt_add_qml_module(wuwe_runtime
         qml/Main.qml
         qml/AppDialogWindow.qml
         qml/AppPalette.qml
+        qml/ModelProfilesPage.qml
+        qml/ModelProfileWindow.qml
+        qml/ProfileRemovalDialog.qml
+        qml/ProfileTable.qml
         qml/SettingRow.qml
         qml/SettingsButton.qml
         qml/SettingsComboBox.qml
