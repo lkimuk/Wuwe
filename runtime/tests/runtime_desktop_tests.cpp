@@ -1,4 +1,5 @@
 #include "runtime_controller.hpp"
+#include "markdown_renderer.hpp"
 #include "runtime_desktop.hpp"
 #include <QDir>
 #include <QElapsedTimer>
@@ -148,7 +149,19 @@ int main(int argc, char** argv) {
     check(session.open(QIODevice::ReadOnly) && !session.readAll().contains("continuation"),
       "Unsafe session data");
     session.close();
+    MarkdownRenderer markdown;
+    const auto blocks = markdown.renderBlocks(
+      "## Title\n\n```python\nx = 1  # keep comment\n```\n\n| A | B |\n| --- | --- |\n| one | two |", true);
+    check(blocks.size() == 3 && blocks[0].toMap()["type"] == "html" &&
+            blocks[1].toMap()["type"] == "code" &&
+            blocks[1].toMap()["code"] == "x = 1  # keep comment" && blocks[2].toMap()["type"] == "table",
+      "Missing structured Markdown blocks");
+    const auto images = markdown.renderBlocks(
+      "![a](file:///test.png) ![b](https://example.invalid/test.png) <img src='test.png'>", false);
+    check(!images.isEmpty() && !images.first().toMap()["html"].toString().contains("<img", Qt::CaseInsensitive),
+      "Markdown exposed an external resource");
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("markdownRenderer", &markdown);
     engine.rootContext()->setContextProperty("desktopLayoutUrl", QUrl::fromLocalFile(temp.filePath("desktop.ini")));
     engine.rootContext()->setContextProperty("runtime", ui.get());
     engine.rootContext()->setContextProperty("extensionPanels", QVariantList{});

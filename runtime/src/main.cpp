@@ -1,5 +1,6 @@
 #include "runtime_controller.hpp"
 #include "window_chrome.hpp"
+#include "markdown_renderer.hpp"
 #include "runtime_settings.hpp"
 #include "service_settings.hpp"
 #include "runtime_desktop.hpp"
@@ -87,6 +88,7 @@ int main(int argc, char* argv[]) try {
   QObject::connect(&services, &wuwe::runtime::service_settings::knowledgeChanged,
     &runtime, &wuwe::runtime::controller::invalidateServices);
   WindowChrome chrome;
+  MarkdownRenderer markdown;
   QQmlApplicationEngine engine;
   auto applyLanguage = [&] {
     application.removeTranslator(&translation);
@@ -100,6 +102,7 @@ int main(int argc, char* argv[]) try {
   engine.rootContext()->setContextProperty(QStringLiteral("desktopLayoutUrl"),
     QUrl::fromLocalFile(QDir(root).filePath("desktop.ini")));
   engine.rootContext()->setContextProperty(QStringLiteral("windowChrome"), &chrome);
+  engine.rootContext()->setContextProperty(QStringLiteral("markdownRenderer"), &markdown);
   engine.rootContext()->setContextProperty(QStringLiteral("serviceSettings"), &services);
   engine.rootContext()->setContextProperty(QStringLiteral("desktopSettings"), &settings);
   engine.rootContext()->setContextProperty(QStringLiteral("runtime"), &runtime);
