@@ -2,6 +2,8 @@
 
 #include <QObject>
 #include <QWindow>
+#include <QClipboard>
+#include <QGuiApplication>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #endif
@@ -10,6 +12,7 @@
 class WindowChrome final : public QObject {
   Q_OBJECT
 public:
+  Q_INVOKABLE void copyTextToClipboard(const QString& text) { QGuiApplication::clipboard()->setText(text); }
   Q_INVOKABLE void showSystemMenu(QWindow* window, QPointF localPosition) {
 #ifdef Q_OS_WIN
     if (!window) return;
