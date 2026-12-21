@@ -10,6 +10,82 @@ ApplicationWindow {
     minimumWidth: 760
     minimumHeight: 520
     visible: true
+    title: qsTr("Wuwe Runtime")
+    readonly property var settings: typeof desktopSettings === "undefined" ? null : desktopSettings
+    readonly property bool configured: !settings || (!settings.issue && !settings.restartRequired)
+
+    Dialog {
+        id: preferences
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(window.width - 48, 520)
+        title: qsTr("Model settings")
+        onOpened: {
+            problem.text = ""
+            provider.currentIndex = provider.indexOfValue(window.settings.provider || "Ollama")
+            modelName.text = window.settings.model
+            endpoint.text = window.settings.endpoint
+        }
+        ColumnLayout {
+            width: parent.width
+            spacing: 10
+            Label { text: qsTr("Provider") }
+            ComboBox {
+                id: provider
+                objectName: "providerPicker"
+                Layout.fillWidth: true
+                model: window.settings ? window.settings.providers : []
+                onActivated: endpoint.clear()
+            }
+            Label { text: qsTr("Model") }
+            TextField {
+                id: modelName
+                objectName: "modelName"
+                Layout.fillWidth: true
+                maximumLength: 256
+                placeholderText: qsTr("Exact model name")
+            }
+            Label { visible: endpoint.visible; text: qsTr("Base URL") }
+            TextField {
+                id: endpoint
+                Layout.fillWidth: true
+                visible: provider.currentText === "Ollama" || provider.currentText === "OpenAICompatible"
+                placeholderText: provider.currentText === "Ollama" ? "http://localhost:11434" : "https://…"
+                maximumLength: 2048
+            }
+            Label {
+                readonly property string key: window.settings ? window.settings.keyVariable(provider.currentText) : ""
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: key ? qsTr("Set %1 outside the app. Never enter credentials in these fields.").arg(key)
+                          : qsTr("No API key required. Use only a trusted endpoint.")
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Changes take effect after restart. Chats from a different profile stay read-only. Use + to start a new chat.")
+            }
+            Label {
+                id: problem
+                visible: text.length > 0
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                Label { text: "Wuwe Runtime " + (window.settings ? window.settings.version : ""); Layout.fillWidth: true }
+                Button { text: qsTr("Cancel"); onClicked: preferences.close() }
+                Button {
+                    objectName: "saveSettings"
+                    text: qsTr("Save")
+                    enabled: !runtime.running
+                    onClicked: {
+                        problem.text = window.settings.save(provider.currentText, modelName.text, endpoint.visible ? endpoint.text : "")
+                        if (!problem.text) preferences.close()
+                    }
+                }
+            }
+        }
+    }
     property string selectedExtensionPanel: ""
     property string selectedExtensionSource: ""
 
@@ -94,9 +170,16 @@ ApplicationWindow {
             Label {
                 text: runtime.status
                 textFormat: Text.PlainText
-                Layout.maximumWidth: window.width * 0.4
+                Layout.maximumWidth: window.width * 0.25
                 elide: Text.ElideRight
                 opacity: 0.7
+            }
+            ToolButton {
+                objectName: "providerSettings"
+                visible: !!window.settings
+                enabled: !runtime.running && window.settings && !window.settings.managed && !window.settings.restartRequired
+                text: window.settings && window.settings.managed ? qsTr("Environment profile") : qsTr("Settings")
+                onClicked: preferences.open()
             }
         }
     }
@@ -105,6 +188,13 @@ ApplicationWindow {
         anchors.fill: parent
         anchors.margins: 24
         spacing: 16
+        Label {
+            Layout.fillWidth: true
+            visible: !window.configured
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: !window.settings ? "" : window.settings.restartRequired ? qsTr("Settings saved. Restart Wuwe Runtime to use the new profile.") : window.settings.issue
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -138,7 +228,7 @@ ApplicationWindow {
             Button {
                 objectName: "openWorkspace"
                 text: qsTr("Open folder…")
-                enabled: !runtime.running
+                enabled: !runtime.running && window.configured
                 onClicked: folderDialog.open()
             }
             Label {
@@ -153,7 +243,7 @@ ApplicationWindow {
             }
             Button {
                 visible: runtime.workspace.length > 0
-                enabled: !runtime.running
+                enabled: !runtime.running && window.configured
                 text: runtime.workspaceConnected ? qsTr("Disconnect") : qsTr("Reconnect…")
                 onClicked: {
                     if (runtime.workspaceConnected) runtime.disconnectWorkspace()
@@ -263,7 +353,7 @@ ApplicationWindow {
             ColumnLayout {
                 Button {
                     text: qsTr("Send")
-                    enabled: prompt.text.trim().length > 0 && runtime.canSubmit
+                    enabled: prompt.text.trim().length > 0 && runtime.canSubmit && window.configured
                     onClicked: runtime.submit()
                 }
                 Button {

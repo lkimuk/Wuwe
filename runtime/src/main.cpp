@@ -1,8 +1,16 @@
 #include "runtime_controller.hpp"
+#include "runtime_settings.hpp"
 #include "runtime_desktop.hpp"
 #include "runtime_extension.hpp"
 #include <wuwe/agent/skills/skill_registry.hpp>
+#include <QCommandLineParser>
 #include <QDir>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <cstdio>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 #include <QGuiApplication>
 #include <QLockFile>
 #include <QQmlApplicationEngine>
@@ -10,27 +18,61 @@
 #include <QStandardPaths>
 #include <QThreadPool>
 
+namespace {
+int startupError(const char* message) {
+  qCritical("%s", message);
+#ifdef Q_OS_WIN
+  if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+    MessageBoxA(nullptr, message, "Wuwe Runtime", MB_OK | MB_ICONERROR);
+#endif
+  return EXIT_FAILURE;
+}
+} // namespace
+
 int main(int argc, char* argv[]) try {
+  if (argc == 2 && QByteArray(argv[1]) == "--version") {
+    std::puts("wuwe-runtime " WUWE_RUNTIME_VERSION);
+    return EXIT_SUCCESS;
+  }
   QGuiApplication application(argc, argv);
-  const auto root = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+  QCoreApplication::setApplicationVersion(QStringLiteral(WUWE_RUNTIME_VERSION));
+  QCommandLineParser parser;
+  parser.addHelpOption();
+  parser.addOption({"version", "Print the application version and exit."});
+  parser.addOption({"smoke-test", "Check embedded QML and temporary storage without contacting a provider."});
+  parser.process(application);
+  if (parser.isSet("version")) parser.showVersion();
+  const bool smoke = parser.isSet("smoke-test");
+  std::unique_ptr<QTemporaryDir> temp;
+  if (smoke) {
+    temp = std::make_unique<QTemporaryDir>();
+    if (!temp->isValid()) return EXIT_FAILURE;
+    qputenv("WUWE_RUNTIME_PROVIDER", "Ollama");
+    qputenv("WUWE_RUNTIME_MODEL", "offline-check");
+    qunsetenv("WUWE_RUNTIME_BASE_URL");
+  }
+  const auto root = smoke ? temp->path() : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
   if (root.isEmpty() || !QDir().mkpath(root))
-    return EXIT_FAILURE;
+    return startupError("Cannot create the Runtime data directory. Check folder permissions.");
   QLockFile lock(root + "/runtime.lock");
   lock.setStaleLockTime(0);
   if (!lock.tryLock()) {
-    qCritical("Cannot lock Runtime data directory. Check for another running instance.");
-    return EXIT_FAILURE;
+    return startupError("Cannot lock Runtime data directory. Check for another running instance.");
   }
   wuwe::runtime::extension_registry extensions;
   wuwe::agent::skills::skill_registry skills;
-  auto backend = wuwe::runtime::desktop_backend(root, {}, false, &extensions, &skills);
+  wuwe::runtime::desktop_settings settings(root);
+  auto connectHost = [&](const QString& workspace, bool execution) -> std::shared_ptr<wuwe::runtime::backend> {
+    if (!settings.issue().isEmpty()) return {};
+    return wuwe::runtime::configured_backend(settings.current(), root, workspace, execution, &extensions, &skills);
+  };
+  auto backend = connectHost({}, false);
   auto store = std::make_shared<wuwe::runtime::file_session_store>(root + "/sessions");
   auto sessions = std::make_shared<wuwe::runtime::session_manager>(std::move(store));
   wuwe::runtime::controller runtime(backend, sessions);
-  runtime.setWorkspaceFactory([root, &extensions, &skills](const QString& workspace, bool execution) {
-    return wuwe::runtime::desktop_backend(root, workspace, execution, &extensions, &skills);
-  });
+  runtime.setWorkspaceFactory(connectHost);
   QQmlApplicationEngine engine;
+  engine.rootContext()->setContextProperty(QStringLiteral("desktopSettings"), &settings);
   engine.rootContext()->setContextProperty(QStringLiteral("runtime"), &runtime);
   engine.rootContext()->setContextProperty(QStringLiteral("extensionPanels"), extensions.panelModels());
 
@@ -42,11 +84,16 @@ int main(int argc, char* argv[]) try {
     Qt::QueuedConnection);
   engine.loadFromModule("Wuwe.Runtime", "Main");
 
+  if (engine.rootObjects().isEmpty()) return startupError("Cannot load the desktop. Extract the complete package again.");
+  if (smoke) {
+    if (!runtime.canSubmit() || !engine.rootObjects().first()->findChild<QObject*>("providerSettings") ||
+        QDir(root).entryList({"runs-*.sqlite"}, QDir::Files).isEmpty()) return EXIT_FAILURE;
+    QTimer::singleShot(200, &application, &QCoreApplication::quit);
+  }
   const auto result = application.exec();
   QThreadPool::globalInstance()->waitForDone();
   return result;
 }
 catch (...) {
-  qCritical("Runtime could not initialize provider or local storage.");
-  return EXIT_FAILURE;
+  return startupError("Runtime could not initialize provider or local storage. Check settings and data access.");
 }

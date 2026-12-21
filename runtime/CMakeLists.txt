@@ -32,6 +32,7 @@ qt_add_qml_module(wuwe_runtime
         qml/Main.qml
 )
 
+target_compile_definitions(wuwe_runtime PRIVATE WUWE_RUNTIME_VERSION="${PROJECT_VERSION}")
 target_compile_features(wuwe_runtime PRIVATE cxx_std_20)
 target_link_libraries(wuwe_runtime PRIVATE
     Qt6::Core
