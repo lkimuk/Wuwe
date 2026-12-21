@@ -56,6 +56,9 @@ qt_add_resources(wuwe_runtime runtime_brand PREFIX "/brand"
     FILES "${CMAKE_CURRENT_SOURCE_DIR}/../docs/assets/brand/favicon-dark.png"
           "${CMAKE_CURRENT_SOURCE_DIR}/../docs/assets/brand/favicon-light.png")
 
+find_package(Qt6 6.5 REQUIRED COMPONENTS LinguistTools)
+qt_add_translations(wuwe_runtime TS_FILES i18n/runtime_zh_CN.ts RESOURCE_PREFIX "/i18n")
+
 target_compile_definitions(wuwe_runtime PRIVATE WUWE_RUNTIME_VERSION="${PROJECT_VERSION}")
 target_compile_features(wuwe_runtime PRIVATE cxx_std_20)
 target_link_libraries(wuwe_runtime PRIVATE

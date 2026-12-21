@@ -9,6 +9,8 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QQuickStyle>
+#include <QTranslator>
+#include <QLocale>
 #include <cstdio>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -38,6 +40,9 @@ int main(int argc, char* argv[]) try {
   }
   QQuickStyle::setStyle("Basic");
   QGuiApplication application(argc, argv);
+  QTranslator translation;
+  if (QLocale::system().language() == QLocale::Chinese && translation.load(":/i18n/runtime_zh_CN.qm"))
+    application.installTranslator(&translation);
   QCoreApplication::setApplicationVersion(QStringLiteral(WUWE_RUNTIME_VERSION));
   QCommandLineParser parser;
   parser.addHelpOption();
