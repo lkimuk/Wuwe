@@ -234,6 +234,45 @@ int main(int argc, char** argv) try {
   allow("MCP_REPLY");
   check(server.calls == 2 && ui.messages().last().toMap().value("content") == "finished", "combined result");
   check(settings.clearKnowledge().isEmpty() && !settings.hasKnowledge(), "clear index");
+  // Rebind the production Host without recreating the controller or its sessions.
+  qunsetenv("WUWE_RUNTIME_PROVIDER");
+  qunsetenv("WUWE_RUNTIME_MODEL");
+  qunsetenv("WUWE_RUNTIME_BASE_URL");
+  QTemporaryDir liveDir;
+  check(liveDir.isValid(), "live profile directory");
+  desktop_settings models(liveDir.path());
+  controller live({}, std::make_shared<session_manager>(
+    std::make_shared<file_session_store>(liveDir.filePath("sessions"))));
+  int reloads = 0;
+  live.setWorkspaceFactory([&](const QString& folder, bool execution) -> std::shared_ptr<backend> {
+    ++reloads;
+    if (!models.issue().isEmpty()) return {};
+    return configured_backend(models.current(), liveDir.path(), folder, execution, nullptr, nullptr);
+  });
+  QObject::connect(&models, &desktop_settings::connectionChanged, &live, &controller::reloadModel);
+  live.setDraftPrompt("first draft");
+  check(!live.canSubmit() && models.saveModelProfile({}, "A", "Ollama", "alpha", base).isEmpty() &&
+    live.canSubmit() && live.draftPrompt() == "first draft", "first save lost draft or requires restart");
+  const auto firstProfile = models.selectedModelProfileId();
+  check(models.saveModelProfile({}, "B", "Ollama", "beta", base).isEmpty() && reloads == 1, "inactive edit rebound Host");
+  const auto secondProfile = models.modelProfiles().last().toMap()["id"].toString();
+  server.tool = "local_time";
+  server.arguments = json::object();
+  live.submit();
+  until([&] { return !live.approvalText().isEmpty() || !live.running(); });
+  check(!live.approvalText().isEmpty() && server.chat.back().at("model") == "alpha", "initial live model");
+  check(models.selectModelProfile(secondProfile).isEmpty() && reloads == 1 && live.running(), "switched a suspended run");
+  live.decide(true);
+  until([&] { return !live.running(); });
+  check(server.chat.back().at("model") == "alpha" && reloads == 2 && !live.canSubmit(), "run crossed model boundary");
+  check(models.selectModelProfile(firstProfile).isEmpty() && live.canSubmit(), "original chat not restored");
+  check(models.selectModelProfile(secondProfile).isEmpty() && !live.canSubmit(), "old history exposed");
+  check(!live.createSession().isEmpty() && live.canSubmit(), "new model unavailable");
+  live.setDraftPrompt("second draft");
+  live.submit();
+  until([&] { return !live.running(); });
+  check(server.chat.back().at("model") == "beta" && server.chat.back().at("messages").size() == 1, "new chat leaked old history");
+  check(models.deleteModelProfile(secondProfile).isEmpty() && !live.canSubmit(), "deleted profile remains active");
   check(server.valid, "invalid service traffic");
   return 0;
 } catch (const std::exception& error) {
