@@ -77,6 +77,7 @@ agent_host_service::agent_host_service(std::shared_ptr<llm_client> client,
 // would invalidate the runner's optimistic revision during model/tool calls.
 struct agent_host_service::journal {
   std::mutex mutex;
+  bool persistence_failed {}; // Protected by the host mutex.
   std::uint64_t revision {};
   std::vector<host::host_event> events;
 
@@ -119,6 +120,12 @@ struct agent_host_service::journal {
   }
 };
 
+agent_host_service::agent_host_service(executor execute, std::shared_ptr<ar::agent_run_store> store)
+    : execute_(std::move(execute)), runtime_(std::make_shared<ar::agent_run_runtime>(std::move(store))) {
+  if (!execute_)
+    throw std::invalid_argument("Missing domain executor");
+}
+
 agent_host_service::~agent_host_service() {
   for (auto& [_, pending] : pending_)
     pending.stop.request_stop();
@@ -155,9 +162,19 @@ host::host_result<host::run_view> agent_host_service::view(
 }
 
 void agent_host_service::reap() {
-  std::erase_if(pending_, [](const auto& entry) {
-    return entry.second.future.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-  });
+  for (auto it = pending_.begin(); it != pending_.end();) {
+    auto& future = it->second.future;
+    if (future.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+      ++it;
+      continue;
+    }
+    try {
+      future.get();
+    } catch (...) {
+      journals_.at(it->first)->persistence_failed = true;
+    }
+    it = pending_.erase(it);
+  }
 }
 
 using submission_result = host::host_result<host::run_submission>;
@@ -279,6 +296,54 @@ submission_result agent_host_service::create_run(
   std::scoped_lock lock(mutex_);
   if (runtime_->get(context.run_id))
     return submission_result::failure(make_error(code::conflict, "Duplicate run"));
+  if (execute_) {
+    reap();
+    const auto id = context.run_id;
+    const auto record = runtime_->start(context);
+    const auto started = runtime_->transition(id, record.revision, status::running, "run_started");
+    if (!started)
+      return submission_result::failure(make_error(code::internal, "Cannot start domain run"));
+    try {
+      auto log = journals_[id] = std::make_shared<journal>();
+      log->collect(*runtime_, id);
+      auto& worker = pending_[id];
+      worker.future = std::async(std::launch::async,
+        [runtime = runtime_, log, execute = execute_, stop = worker.stop.get_token(),
+          revision = started.revision, id, job = host::create_run_request{
+            .context = std::move(context), .input = request.input, .metadata = request.metadata }] {
+          execution_result result { status::failed, {} };
+          try {
+            result = execute(job, stop, [log, id, stop](std::string type, nlohmann::json data) {
+              std::scoped_lock guard(log->mutex);
+              if (stop.stop_requested() || (!log->events.empty() && ar::terminal(log->events.back().status)))
+                return;
+              log->events.push_back({ .run_id = id, .sequence = log->events.size() + 1,
+                .type = std::move(type), .status = status::running,
+                .timestamp = std::chrono::system_clock::now(), .data = std::move(data) });
+            });
+          } catch (...) {
+            // Exceptions can contain provider request details.
+          }
+          if (stop.stop_requested()) result.status = status::cancelled;
+          if (!ar::terminal(result.status)) result.status = status::failed;
+          const bool ok = result.status == status::completed;
+          // Cancel and finish compete for the same revision. Never overwrite the winner.
+          const auto written = runtime->finish(id, revision, result.status,
+            ok ? nlohmann::json{{"content", result.content}} : nlohmann::json::object(),
+            result.status == status::failed ? "Domain execution failed" : "");
+          if (!written) {
+            const auto current = runtime->get(id);
+            if (!current || !ar::terminal(current->status))
+              throw std::runtime_error("Run persistence failed");
+          }
+        });
+    } catch (...) {
+      pending_.erase(id);
+      runtime_->cancel(id, started.revision, "Scheduling failed");
+      return submission_result::failure(make_error(code::internal, "Cannot schedule domain run"));
+    }
+    return submission(*runtime_->get(id));
+  }
   llm_request model;
   if (request.input.contains("history")) {
     const auto& history = request.input.at("history");
@@ -303,6 +368,8 @@ host::host_result<host::run_view> agent_host_service::get_run(
   const host::host_call_context&, const host::get_run_request& request) {
   std::scoped_lock lock(mutex_);
   reap();
+  if (auto it = journals_.find(request.run_id); it != journals_.end() && it->second->persistence_failed)
+    return host::host_result<host::run_view>::failure(make_error(code::internal, "Run persistence failed"));
   auto record = runtime_->get(request.run_id);
   if (!record)
     return host::host_result<host::run_view>::failure(make_error(code::not_found, "Run not found"));
@@ -381,6 +448,9 @@ host::host_result<host::event_page> agent_host_service::list_events(
   if (found == journals_.end())
     return host::host_result<host::event_page>::failure(
       make_error(code::not_found, "Run not found"));
+  reap();
+  if (found->second->persistence_failed)
+    return host::host_result<host::event_page>::failure(make_error(code::internal, "Run persistence failed"));
   auto& log = *found->second;
   std::scoped_lock journal_lock(log.mutex);
   log.collect(*runtime_, request.run_id);

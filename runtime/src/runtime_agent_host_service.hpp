@@ -9,6 +9,7 @@
 #include <wuwe/agent/runtime/run_store.hpp>
 #include <wuwe/agent/tools/tool.hpp>
 
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -24,6 +25,16 @@ public:
     std::shared_ptr<composite_tool_provider> tools = {},
     std::shared_ptr<agent::approval::approval_service> approvals = {},
     std::size_t max_tool_rounds = 4, std::shared_ptr<agent::runtime::agent_run_store> store = {});
+  // Domain executors own their policy and tools, not scheduling or durable state.
+  // The sink is valid during this call only. Never publish private model state.
+  using event_sink = std::function<void(std::string, nlohmann::json)>;
+  struct execution_result {
+    agent::runtime::agent_run_status status;
+    std::string content;
+  };
+  using executor = std::function<execution_result(
+    const agent::host::create_run_request&, std::stop_token, const event_sink&)>;
+  agent_host_service(executor execute, std::shared_ptr<agent::runtime::agent_run_store> store);
   ~agent_host_service() override;
 
   [[nodiscard]] agent::host::host_result<agent::host::run_submission> create_run(
@@ -59,7 +70,8 @@ private:
   std::shared_ptr<llm_client> client_;
   std::shared_ptr<composite_tool_provider> tools_;
   std::shared_ptr<agent::approval::approval_service> approvals_;
-  std::size_t max_tool_rounds_;
+  std::size_t max_tool_rounds_ {};
+  executor execute_;
   std::shared_ptr<agent::runtime::agent_run_runtime> runtime_;
   mutable std::mutex mutex_;
   std::unordered_map<std::string, std::shared_ptr<journal>> journals_;
