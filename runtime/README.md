@@ -6,6 +6,35 @@ composes the provider, tools and SQLite store. Domain applications can supply an
 provider and approval policy into the built-in Host. QML never receives the client,
 provider credentials or continuation tokens.
 
+## Windows desktop distribution
+
+See [Start here](packaging/START-HERE.md) for setup, upgrades and recovery. The desktop ZIP
+is separate from both the framework SDK and the installed Consumer targets. It uses
+`VERSION` from the project root and includes no model, default account or user data.
+
+Use CMake 3.21+, Visual Studio 2022 x64 with its redistributable files, a shared MSVC Qt kit
+with windeployqt (tested with 6.11.1), dynamic x64 SQLite and the bundled CPR/curl/zlib
+build. Configure as below with `WUWE_ENABLE_INSTALL=ON`; set `WUWE_RUNTIME_SQLITE_DLL`
+if the DLL is not beside the SQLite library or in the adjacent bin directory.
+
+```powershell
+cmake --build build-runtime --config Release --target wuwe_runtime_package
+```
+
+This builds the app, installs only `RuntimeDesktop` into a private staging directory,
+deploys dependencies and writes a versioned ZIP plus `.sha256` under
+`build-runtime/runtime/packages/`. The target replaces its own staging and verification
+folders. Do not keep files there. Extraction, version, required files, forbidden entries,
+embedded QML, a temporary session and SQLite are checked before promoting the archive.
+The offline smoke test runs without the development kit on PATH. It is not a clean-VM
+or live-provider test. Run the full Release test suite and the installed Consumer fixture
+before shipping. Verify the archive hash independently after transfer.
+
+This target produces an unsigned local build, not a public release. Before redistribution,
+review [third-party notices](packaging/THIRD_PARTY.md), supply the corresponding Qt sources,
+check the intended signing and update policy, and test on a clean target OS. Never publish
+an install prefix or an application data directory as a desktop distribution.
+
 ## Build and test
 
 Use Qt 6.5+ (Quick Controls, Concurrent, Network) and an SQLite3 development package.
@@ -21,7 +50,17 @@ ctest --test-dir build-runtime -C Debug -R '^wuwe_runtime_' --output-on-failure
 
 ## Configure the desktop Host
 
-Set `WUWE_RUNTIME_PROVIDER` (case-sensitive Wuwe registry ID) and `WUWE_RUNTIME_MODEL`
+Use **Settings** to select a provider, model and optional endpoint. Settings are saved
+atomically to `AppDataLocation/provider.json` and take effect on restart. Keys are read
+only from the environment; do not enter secrets in these fields. Endpoints must use HTTPS
+or loopback HTTP and cannot include credentials, a query or a fragment. Chats bound to
+another Host identity and older transcripts without an identity remain readable but
+cannot be submitted to the current Host. Start a fresh session with **+**.
+
+Setting any of `WUWE_RUNTIME_PROVIDER`, `WUWE_RUNTIME_MODEL` or `WUWE_RUNTIME_BASE_URL`
+selects a complete environment override, never a merge with disk. Unset all three to
+edit the saved settings again. For an override, set `WUWE_RUNTIME_PROVIDER`
+(case-sensitive Wuwe registry ID) and `WUWE_RUNTIME_MODEL`
 before startup. For example, with an already running local Ollama instance:
 
 ```powershell
