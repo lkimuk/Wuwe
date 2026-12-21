@@ -76,37 +76,6 @@ Rectangle {
                 root.shell.startSystemMove()
             }
         }
-        ToolButton {
-            objectName: "titleHomeButton"
-            Layout.preferredWidth: 32; Layout.preferredHeight: 26
-            display: AbstractButton.IconOnly
-            icon.source: "icons/runtime-home.svg"
-            icon.width: 16; icon.height: 16; icon.color: palette.placeholderText
-            text: qsTr("Home")
-            ToolTip.text: text; ToolTip.visible: hovered; ToolTip.delay: 450
-            background: Rectangle { color: parent.hovered ? parent.palette.button : "transparent"; radius: 6 }
-            enabled: !root.agent.running
-            onClicked: root.shell.newChat()
-        }
-        ToolButton {
-            id: assistant
-            objectName: "titleAgentButton"
-            Layout.leftMargin: 8; Layout.rightMargin: 12
-            Layout.preferredWidth: 76; Layout.preferredHeight: 26
-            icon.source: "icons/agent.svg"; icon.color: "transparent"
-            icon.width: 20; icon.height: 20
-            spacing: 5; padding: 0
-            text: "Agent"; font.pixelSize: 12; font.weight: Font.DemiBold
-            palette.buttonText: root.shell.dark ? "#d9e5ff" : "#315ea5"
-            background: Rectangle {
-                radius: 8
-                color: root.shell.dark ? "#304466" : "#dce7fc"
-                border.color: root.shell.dark ? "#4d6693" : "#b3c7ee"
-            }
-            ToolTip.text: qsTr("Focus prompt") + " (Ctrl+I)"; ToolTip.visible: hovered; ToolTip.delay: 450
-            enabled: !root.agent.running
-            onClicked: root.shell.focusPrompt()
-        }
         AgentButton {
             objectName: "titleThemeButton"
             text: qsTr("Switch theme")
@@ -135,12 +104,12 @@ Rectangle {
     }
     // Use the window surface, not the content area between header and footer.
     Repeater {
+        parent: root.parent
         model: root.customFrame ? [Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge,
             Qt.LeftEdge | Qt.TopEdge, Qt.RightEdge | Qt.TopEdge,
             Qt.LeftEdge | Qt.BottomEdge, Qt.RightEdge | Qt.BottomEdge] : []
         delegate: WindowResizeHandle {
             required property int modelData
-            parent: root.parent
             z: 100
             targetWindow: root.shell
             edges: modelData
