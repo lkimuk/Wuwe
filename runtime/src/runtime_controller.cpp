@@ -135,14 +135,18 @@ void controller::restore() {
   approval_.reset();
   cancel_requested_ = poll_in_flight_ = false;
   recovering_ = running_ = !active_run_id_.isEmpty();
+  // Older completed chats did not record their provider. Keep them readable,
+  // but never submit their history to a newly selected endpoint.
+  const auto identity = backend_ ? QString::fromStdString(backend_->identity()) : QString{};
+  profile_mismatch_ = backend_ && record->host_identity != identity &&
+    (!record->host_identity.isEmpty() || !messages_.empty());
   if (!workspaceConnected()) {
     running_ = recovering_ = false;
     status_ = tr("Workspace disconnected");
-  } else if (recovering_ &&
-      (!backend_ || (!record->host_identity.isEmpty() &&
-                      record->host_identity != QString::fromStdString(backend_->identity())))) {
+  } else if (profile_mismatch_ || (recovering_ && !backend_)) {
     running_ = recovering_ = false;
-    status_ = tr("Restore the original provider and model to recover this run.");
+    status_ = active_run_id_.isEmpty() ? tr("Different profile. Start a new chat.")
+                                       : tr("Restore the original provider and model to recover this run.");
   }
   else if (recovering_) {
     status_ = "recovering";
@@ -164,9 +168,8 @@ void controller::present() {
 
 void controller::save() {
   sessions_->updateActive([&](session_record& session) {
-    session.host_identity = active_run_id_.isEmpty() || !backend_
-                              ? QString {}
-                              : QString::fromStdString(backend_->identity());
+    if (backend_ && !profile_mismatch_)
+      session.host_identity = QString::fromStdString(backend_->identity());
     session.messages = messages_;
     session.active_run_id = active_run_id_;
     session.status = status_;
@@ -228,7 +231,7 @@ void controller::dispatch(std::function<void(backend&, run_callback)> operation)
 
 void controller::submit() {
   const auto prompt = draft_prompt_.trimmed();
-  if (prompt.isEmpty() || running_ || !backend_ || !active_run_id_.isEmpty())
+  if (prompt.isEmpty() || !canSubmit())
     return;
   active_run_id_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
   run_request request { prompt.toStdString(),

@@ -150,6 +150,7 @@ int main(int argc, char** argv) {
     session.close();
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("runtime", ui.get());
+    engine.rootContext()->setContextProperty("extensionPanels", QVariantList{});
     engine.load(QUrl::fromLocalFile(QString::fromLocal8Bit(argv[1])));
     check(!engine.rootObjects().isEmpty(), "QML failed to load");
     auto click = [&](const char* name) {
@@ -187,6 +188,21 @@ int main(int argc, char** argv) {
     check(ui->status() == "failed" && server.requests.size() == 4, "Denied call resumed");
     check(ui->selectSession(original) && ui->messages().last().toMap()["content"] == "second",
       "Session switch lost answer");
+    qputenv("WUWE_RUNTIME_MODEL", "another-model");
+    auto other = open();
+    check(!other->canSubmit(), "Completed conversation crossed provider profiles");
+    other->setDraftPrompt("private");
+    other->submit();
+    check(!other->running() && !other->createSession().isEmpty() && other->canSubmit(),
+      "New chat not available after profile change");
+    auto legacy = std::make_shared<session_manager>(
+      std::make_shared<file_session_store>(temp.filePath("legacy")));
+    legacy->updateActive([](session_record& record) {
+      record.messages = {{"user", "private"}, {"assistant", "answer"}};
+    });
+    controller readOnly(desktop_backend(temp.path()), legacy);
+    check(!readOnly.canSubmit() && readOnly.messages().size() == 2,
+      "Unattributed legacy history should be read-only");
     return 0;
   }
   catch (const std::exception& error) {

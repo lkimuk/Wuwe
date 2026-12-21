@@ -52,7 +52,7 @@ public:
   Q_INVOKABLE bool reconnectWorkspace();
   Q_INVOKABLE void disconnectWorkspace();
   bool canSubmit() const {
-    return backend_ && !running_ && active_run_id_.isEmpty();
+    return backend_ && !profile_mismatch_ && !running_ && active_run_id_.isEmpty();
   }
   QString approvalText() const;
   bool approved() const;
@@ -84,6 +84,7 @@ private:
   QHash<QString, std::shared_ptr<backend>> connections_;
   QString workspace_;
   bool execution_enabled_ {};
+  bool profile_mismatch_ {};
   std::shared_ptr<backend> backend_;
   std::shared_ptr<session_manager> sessions_;
   QString draft_prompt_;
