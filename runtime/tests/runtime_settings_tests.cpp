@@ -54,6 +54,13 @@ int main(int argc, char** argv) try {
     check(item != nullptr, "settings control missing");
     return item;
   };
+  check(control("windowTitleBar")->property("height").toInt() == 32 &&
+    control("appMenuBar")->property("count").toInt() == 6 &&
+    control("titleDragArea")->property("width").toInt() > 0, "missing window chrome");
+  auto* menu = control("fileMenu");
+  check(QMetaObject::invokeMethod(menu, "open") && menu->property("visible").toBool(), "file menu unavailable");
+  QMetaObject::invokeMethod(menu, "close");
+  QCoreApplication::processEvents();
   auto* composer = control("agentComposer");
   check(composer->property("height").toInt() == 130 && !control("sendMessage")->property("enabled").toBool(),
     "first-run composer");
