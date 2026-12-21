@@ -10,7 +10,7 @@ if(NOT WUWE_BUILT_WITH_SQLITE)
 endif()
 
 add_library(wuwe_runtime_core STATIC
-    src/runtime_settings.cpp src/runtime_settings.hpp
+    src/runtime_settings.cpp src/runtime_settings.hpp src/profile_secret.cpp src/profile_secret.hpp
     src/runtime_services.cpp src/runtime_services.hpp src/runtime_mcp.cpp src/runtime_knowledge.cpp
     src/service_settings.cpp src/service_settings.hpp
     src/runtime_backend.cpp src/runtime_session.cpp src/runtime_session_manager.cpp
@@ -22,6 +22,9 @@ target_include_directories(wuwe_runtime_core PUBLIC
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/wuwe/runtime>"
 )
 target_link_libraries(wuwe_runtime_core PUBLIC Qt6::Core Qt6::Concurrent wuwe)
+if(WIN32)
+    target_link_libraries(wuwe_runtime_core PRIVATE crypt32)
+endif()
 if(MSVC)
     target_compile_options(wuwe_runtime_core PRIVATE /W4 /permissive- /utf-8 /bigobj)
 endif()
