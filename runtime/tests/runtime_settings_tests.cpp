@@ -2,6 +2,7 @@
 #include "service_settings.hpp"
 #include "runtime_controller.hpp"
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QTemporaryDir>
@@ -126,6 +127,26 @@ int main(int argc, char** argv) try {
   QCoreApplication::processEvents();
   control("modelProfileName")->setProperty("text", "Loopback");
   check(control("providerPicker")->property("currentText") == "Ollama", "initial provider");
+  auto* picker = control("providerPicker");
+  auto choose = [&](const QString& id) {
+    const int index = repair.providers().indexOf(id);
+    check(index >= 0 && picker->setProperty("currentIndex", index), "provider index");
+    check(QMetaObject::invokeMethod(picker, "activated", Q_ARG(int, index)), "provider activation");
+  };
+  choose("OpenAICompatible");
+  auto* keyInput = control("profileApiKey");
+  check(keyInput->property("visible").toBool() && keyInput->property("echoMode").toInt() == 2, "missing masked key");
+  control("profileEndpoint")->setProperty("text", "http://127.0.0.1:18080");
+  control("modelName")->setProperty("text", "chat-test");
+  control("analysisModel")->setProperty("text", "analysis-test");
+  keyInput->setProperty("text", "synthetic-draft");
+  choose("OpenAI");
+  check(keyInput->property("text").toString().isEmpty() && control("requireApiKey")->property("checked").toBool() &&
+    control("profileEndpoint")->property("text") == "https://api.openai.com", "provider defaults or leaked key");
+  choose("OpenAICompatible");
+  check(control("modelName")->property("text") == "chat-test" && control("analysisModel")->property("text") == "analysis-test" &&
+    control("profileEndpoint")->property("text") == "http://127.0.0.1:18080" && keyInput->property("text").toString().isEmpty(), "draft isolation");
+  choose("Ollama");
   control("modelName")->setProperty("text", "test-model");
   check(QMetaObject::invokeMethod(control("saveSettings"), "clicked") && repair.issue().isEmpty() &&
     window->property("configured").toBool() && window->property("modelLabel") == "test-model", "saved model not shown immediately");
@@ -160,6 +181,8 @@ int main(int argc, char** argv) try {
   const auto endpoint = QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort());
   check(upgraded.saveModelProfile({}, "Discovery", "Ollama", "local", endpoint).isEmpty(), "test profile");
   bool safeRequest = false;
+  int catalogRequests = 0;
+  bool authorized = false;
   QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
     auto* socket = server.nextPendingConnection();
     QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
@@ -167,7 +190,12 @@ int main(int argc, char** argv) try {
       if (!request.contains("\r\n\r\n")) return;
       socket->readAll();
       safeRequest = request.startsWith("GET /api/tags ") && !request.toLower().contains("authorization:");
-      const QByteArray data = R"({"models":[{"name":"local"}]})";
+      QByteArray data = R"({"models":[{"name":"local"}]})";
+      if (request.startsWith("GET /v1/models ")) {
+        ++catalogRequests;
+        authorized = request.contains("Authorization: Bearer synthetic-catalog\r\n");
+        data = R"({"data":[{"id":"chat-beta"},{"id":"chat-alpha"},{"id":"text-embedding-3-small"}]})";
+      }
       socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
         + QByteArray::number(data.size()) + "\r\n\r\n" + data);
       socket->disconnectFromHost();
@@ -183,6 +211,104 @@ int main(int argc, char** argv) try {
   upgraded.testConnection(upgraded.modelProfiles().last().toMap()["id"].toString());
   wait.exec();
   check(safeRequest && success && !upgraded.testing(), "explicit connection test failed");
+  QVariantMap fields{{"provider", "OpenAICompatible"}, {"endpoint", endpoint}, {"model", "main"},
+    {"analysisModel", "analysis"}, {"requireKey", false}};
+  auto gateway = fields;
+  gateway["provider"] = "OpenAI";
+  gateway["requireKey"] = true;
+  gateway["useEnvironment"] = true;
+  check(!upgraded.saveConnection({}, "Unsafe override", gateway, {}).isEmpty(), "preset environment key leaked to override");
+  gateway["requireKey"] = false;
+  gateway["useEnvironment"] = false;
+  check(upgraded.saveConnection({}, "Gateway", gateway, {}).isEmpty(), "explicit gateway");
+  gateway["analysisModel"] = "text-embedding-3-small";
+  check(!upgraded.saveConnection({}, "Invalid analysis", gateway, {}).isEmpty(), "non-chat analysis accepted");
+  qputenv("WUWE_RUNTIME_API_KEY", "unrelated-env-key");
+  check(upgraded.saveConnection({}, "Public", fields, {}).isEmpty(), "no-key gateway");
+  const auto publicId = upgraded.modelProfiles().last().toMap()["id"].toString();
+  check(upgraded.selectModelProfile(publicId).isEmpty(), "select gateway");
+  desktop_settings publicProfile(dir.path());
+  check(publicProfile.issue().isEmpty() && publicProfile.current().resolveKey().isEmpty() &&
+    publicProfile.current().analysisModel == "analysis", "optional key or analysis model lost");
+  fields["requireKey"] = true;
+  check(!publicProfile.saveConnection(publicId, "Public", fields, {}).isEmpty(), "missing required key");
+#ifdef Q_OS_WIN
+  check(publicProfile.saveConnection(publicId, "Private", fields, "synthetic-dpapi").isEmpty(), "DPAPI save");
+  check(file.open(QIODevice::ReadOnly) && !file.readAll().contains("synthetic-dpapi"), "plaintext persisted");
+  file.close();
+  desktop_settings privateProfile(dir.path());
+  const auto exposed = privateProfile.modelProfiles().last().toMap();
+  check(privateProfile.current().resolveKey() == "synthetic-dpapi" && exposed.value("hasKey").toBool() &&
+    !exposed.contains("protectedKey") && !exposed.contains("apiKey"), "credential boundary");
+  check(privateProfile.saveConnection(publicId, "Renamed private", fields, {}).isEmpty() && privateProfile.current().resolveKey() == "synthetic-dpapi", "rename lost secret");
+  fields["endpoint"] = endpoint + "/other";
+  check(!privateProfile.saveConnection(publicId, "Other", fields, {}).isEmpty(), "key reused at different endpoint");
+  fields["endpoint"] = endpoint;
+  fields["clearKey"] = true;
+  fields["requireKey"] = false;
+  check(privateProfile.saveConnection(publicId, "Public", fields, {}).isEmpty() &&
+    desktop_settings(dir.path()).current().resolveKey().isEmpty(), "secret removal");
+#endif
+  QStringList ids;
+  QEventLoop catalogWait;
+  QObject::connect(&upgraded, &desktop_settings::modelsDiscovered, &catalogWait, [&](const QStringList& models, const QString&) {
+    ids = models;
+    catalogWait.quit();
+  });
+  QTimer::singleShot(12000, &catalogWait, &QEventLoop::quit);
+  upgraded.discoverModels({}, {{"provider", "Ollama"}, {"endpoint", endpoint}}, {});
+  catalogWait.exec();
+  check(ids == QStringList{"local"} && safeRequest, "draft discovery");
+  QMetaObject::invokeMethod(control("newModelButton"), "clicked");
+  choose("OpenAICompatible");
+  auto* address = control("profileEndpoint");
+  address->setProperty("text", "http://models.invalid/v1");
+  QMetaObject::invokeMethod(address, "textEdited");
+  QMetaObject::invokeMethod(address, "editingFinished");
+  auto* form = control("modelProfileConnection");
+  check(form->property("addressProblem").toString().isEmpty() && form->property("remoteHttp").toBool() &&
+    !form->property("canUseEnvironment").toBool(), "remote HTTP model address rejected or environment exposed");
+  check(!services.saveKnowledgeSettings("http://models.invalid", "demo", false, {}).isEmpty() &&
+    !services.saveMcpServer({}, {{"type", "http"}, {"id", "remote"}, {"url", "http://models.invalid"}}).isEmpty(),
+    "model compatibility must not relax other services");
+  address->setProperty("text", endpoint + "/v1/chat/completions");
+  QMetaObject::invokeMethod(address, "textEdited");
+  QMetaObject::invokeMethod(address, "editingFinished");
+  control("requireApiKey")->setProperty("checked", true);
+  QEventLoop automatic;
+  QObject::connect(&repair, &desktop_settings::modelsDiscovered, &automatic, &QEventLoop::quit);
+  QTimer::singleShot(5000, &automatic, &QEventLoop::quit);
+  // No refresh, save, Enter or focus change: input alone must fetch the catalog.
+  QMetaObject::invokeMethod(keyInput, "forceActiveFocus");
+  for (const QChar ch : QStringLiteral("synthetic-catalog")) {
+    QKeyEvent press(QEvent::KeyPress, ch.toUpper().unicode(), Qt::NoModifier, QString(ch));
+    QCoreApplication::sendEvent(keyInput, &press);
+  }
+  automatic.exec();
+  check(authorized && catalogRequests == 1, "key input did not automatically discover models exactly once");
+  QCoreApplication::processEvents();
+  auto* models = control("modelPicker");
+  auto* analysis = control("analysisPicker");
+  check(models->property("visible").toBool() && models->property("count").toInt() == 2 &&
+    analysis->property("count").toInt() == 3, "catalog choices");
+  QMetaObject::invokeMethod(models, "activated", Q_ARG(int, 0));
+  QMetaObject::invokeMethod(analysis, "activated", Q_ARG(int, 2));
+  check(control("modelName")->property("text") == "chat-alpha" && control("analysisModel")->property("text") == "chat-beta", "catalog selection");
+  QMetaObject::invokeMethod(control("modelProfileWindow"), "close");
+  QMetaObject::invokeMethod(preferences, "close");
+#ifdef Q_OS_WIN
+  QTemporaryDir remoteDir;
+  check(remoteDir.isValid(), "isolated HTTP profile");
+  desktop_settings remote(remoteDir.path());
+  QVariantMap remoteFields{{"provider", "OpenAICompatible"}, {"endpoint", "http://models.invalid"},
+    {"model", "chat"}, {"requireKey", true}, {"useEnvironment", false}};
+  check(remote.saveConnection({}, "Remote", remoteFields, "synthetic-key").isEmpty(), "HTTP profile save");
+  desktop_settings restored(remoteDir.path());
+  check(restored.issue().isEmpty() && restored.current().resolveKey() == "synthetic-key" &&
+    restored.current().endpoint == "http://models.invalid", "HTTP profile reload");
+  remoteFields["useEnvironment"] = true;
+  check(!remote.saveConnection({}, "Environment", remoteFields, {}).isEmpty(), "implicit HTTP environment key");
+#endif
   return 0;
 } catch (const std::exception& error) {
   qCritical("Settings test failed: %s", error.what());
