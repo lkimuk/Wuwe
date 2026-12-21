@@ -1,6 +1,7 @@
 #include "runtime_session_manager.hpp"
 
 #include <QUuid>
+#include <QFileInfo>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -26,9 +27,17 @@ session_manager::session_manager(std::shared_ptr<session_store> store, QObject* 
 }
 
 QVariantMap session_manager::toVariant(const session_record& session) {
+  QString title = session.title;
+  if (title == "New session" || title.isEmpty()) {
+    const auto first = std::find_if(session.messages.begin(), session.messages.end(),
+      [](const auto& message) { return message.role == "user"; });
+    if (first != session.messages.end()) title = first->content.left(128).simplified();
+  }
   return {
     { QStringLiteral("id"), session.id },
-    { QStringLiteral("title"), session.title },
+    { QStringLiteral("folder"), QFileInfo(session.workspace).fileName() },
+    { QStringLiteral("pending"), !session.active_run_id.isEmpty() },
+    { QStringLiteral("title"), title },
     { QStringLiteral("conversationId"), session.conversation_id },
     { QStringLiteral("status"), session.status },
     { QStringLiteral("messageCount"), static_cast<qulonglong>(session.messages.size()) },
