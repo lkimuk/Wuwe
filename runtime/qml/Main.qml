@@ -2,11 +2,61 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import QtCore
 
 ApplicationWindow {
     id: window
-    width: 1100
-    height: 720
+    width: 1200
+    height: 770
+    Settings {
+        id: layout
+        category: "Desktop"
+        property bool dark: true
+        property bool collapsed: false
+    }
+    readonly property bool dark: layout.dark
+    readonly property bool hasMessages: runtime.messages.length > 0
+    readonly property string modelLabel: !settings ? "" : settings.restartRequired ? qsTr("Restart required")
+        : settings.managed ? qsTr("Environment profile") : settings.model
+    readonly property string stateLabel: ({"ready": qsTr("Ready"), "running": qsTr("Working…"),
+        "completed": qsTr("Completed"), "submitting": qsTr("Sending…"), "failed": qsTr("Failed"),
+        "cancelled": qsTr("Cancelled"), "interrupted": qsTr("Interrupted"), "waiting_for_approval": qsTr("Awaiting approval"),
+        "recovering": qsTr("Recovering…"), "cancelling": qsTr("Stopping…"), "resuming": qsTr("Resuming…"),
+        "denying": qsTr("Denying…")})[runtime.status] || runtime.status
+    font.family: Qt.platform.os === "windows" ? "Microsoft YaHei UI" : Qt.application.font.family
+    font.pixelSize: 13
+    color: dark ? "#141414" : "#ffffff"
+    palette.window: dark ? "#1b1b1b" : "#f8f9fa"
+    palette.windowText: dark ? "#ededed" : "#202124"
+    palette.text: palette.windowText
+    palette.buttonText: palette.windowText
+    palette.placeholderText: dark ? "#a6a6aa" : "#646a74"
+    palette.base: dark ? "#272729" : "#ffffff"
+    palette.button: dark ? "#303133" : "#e9ebef"
+    palette.mid: dark ? "#38393c" : "#dfe3ec"
+    palette.highlight: dark ? "#7399e6" : "#356bc7"
+    palette.highlightedText: "white"
+    function configure() {
+        if (settings && !runtime.running) preferences.open()
+    }
+    component Sheet: Dialog {
+        id: sheet
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(window.width - 48, 490)
+        padding: 22
+        background: Rectangle {
+            color: window.dark ? "#202022" : "#ffffff"
+            border.color: window.dark ? "#424246" : "#dcdfe4"
+            radius: 14
+        }
+        header: Label {
+            text: sheet.title
+            leftPadding: 22; topPadding: 20
+            font.pixelSize: 19; font.weight: Font.DemiBold
+        }
+        Overlay.modal: Rectangle { color: "#70000000" }
+    }
     minimumWidth: 760
     minimumHeight: 520
     visible: true
@@ -14,11 +64,9 @@ ApplicationWindow {
     readonly property var settings: typeof desktopSettings === "undefined" ? null : desktopSettings
     readonly property bool configured: !settings || (!settings.issue && !settings.restartRequired)
 
-    Dialog {
+    Sheet {
         id: preferences
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(window.width - 48, 520)
+        readonly property bool editable: window.settings && !window.settings.managed && !window.settings.restartRequired
         title: qsTr("Model settings")
         onOpened: {
             problem.text = ""
@@ -29,52 +77,70 @@ ApplicationWindow {
         ColumnLayout {
             width: parent.width
             spacing: 10
-            Label { text: qsTr("Provider") }
-            ComboBox {
-                id: provider
-                objectName: "providerPicker"
-                Layout.fillWidth: true
-                model: window.settings ? window.settings.providers : []
-                onActivated: endpoint.clear()
-            }
-            Label { text: qsTr("Model") }
-            TextField {
-                id: modelName
-                objectName: "modelName"
-                Layout.fillWidth: true
-                maximumLength: 256
-                placeholderText: qsTr("Exact model name")
-            }
-            Label { visible: endpoint.visible; text: qsTr("Base URL") }
-            TextField {
-                id: endpoint
-                Layout.fillWidth: true
-                visible: provider.currentText === "Ollama" || provider.currentText === "OpenAICompatible"
-                placeholderText: provider.currentText === "Ollama" ? "http://localhost:11434" : "https://…"
-                maximumLength: 2048
-            }
             Label {
-                readonly property string key: window.settings ? window.settings.keyVariable(provider.currentText) : ""
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: key ? qsTr("Set %1 outside the app. Never enter credentials in these fields.").arg(key)
-                          : qsTr("No API key required. Use only a trusted endpoint.")
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                visible: !preferences.editable
+                text: window.settings && window.settings.restartRequired ? qsTr("Settings saved. Restart to apply changes.")
+                    : qsTr("Your launch environment controls this profile. Unset WUWE_RUNTIME_PROVIDER, WUWE_RUNTIME_MODEL and WUWE_RUNTIME_BASE_URL to edit it here.")
             }
-            Label {
+            ColumnLayout {
+                visible: preferences.editable
                 Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: qsTr("Changes take effect after restart. Chats from a different profile stay read-only. Use + to start a new chat.")
-            }
-            Label {
-                id: problem
-                visible: text.length > 0
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
+                spacing: 10
+                Label { text: qsTr("Provider") }
+                ComboBox {
+                    id: provider
+                    indicator: Label {
+                        x: provider.width - width - 15; anchors.verticalCenter: parent.verticalCenter
+                        text: "⌄"; color: palette.placeholderText; bottomPadding: 5
+                    }
+                    objectName: "providerPicker"
+                    Layout.fillWidth: true
+                    model: window.settings ? window.settings.providers : []
+                    onActivated: endpoint.clear()
+                }
+                Label { text: qsTr("Model") }
+                TextField {
+                    id: modelName
+                    objectName: "modelName"
+                    Layout.fillWidth: true
+                    maximumLength: 256
+                    placeholderText: qsTr("Exact model name")
+                }
+                Label { visible: endpoint.visible; text: qsTr("Base URL") }
+                TextField {
+                    id: endpoint
+                    Layout.fillWidth: true
+                    visible: provider.currentText === "Ollama" || provider.currentText === "OpenAICompatible"
+                    placeholderText: provider.currentText === "Ollama" ? "http://localhost:11434" : "https://…"
+                    maximumLength: 2048
+                }
+                Label {
+                    readonly property string key: window.settings ? window.settings.keyVariable(provider.currentText) : ""
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: key ? qsTr("Set %1 outside the app. Never enter credentials in these fields.").arg(key)
+                              : qsTr("No API key required. Use only a trusted endpoint.")
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("Changes take effect after restart. Chats from a different profile stay read-only. Use + to start a new chat.")
+                }
+                Label {
+                    id: problem
+                    color: window.dark ? "#fb9999" : "#b22a33"
+                    visible: text.length > 0
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                }
             }
             RowLayout {
                 Label { text: "Wuwe Runtime " + (window.settings ? window.settings.version : ""); Layout.fillWidth: true }
-                Button { text: qsTr("Cancel"); onClicked: preferences.close() }
-                Button {
+                AgentButton { text: preferences.editable ? qsTr("Cancel") : qsTr("Close"); onClicked: preferences.close() }
+                AgentButton {
+                    visible: preferences.editable
+                    primary: true
                     objectName: "saveSettings"
                     text: qsTr("Save")
                     enabled: !runtime.running
@@ -98,14 +164,10 @@ ApplicationWindow {
             permission.open()
         }
     }
-    Dialog {
+    Sheet {
         id: permission
         property bool reconnecting: false
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(window.width - 48, 540)
         title: reconnecting ? qsTr("Reconnect workspace") : qsTr("Open in a new session")
-        standardButtons: Dialog.Ok | Dialog.Cancel
         onAccepted: {
             if (reconnecting) runtime.reconnectWorkspace()
             else runtime.openWorkspace(folderDialog.selectedFolder, execution.checked)
@@ -134,6 +196,11 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 text: qsTr("Not sandboxed. Approved programs can access files outside the workspace and the network with your account permissions. Output is sent to the model.")
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                AgentButton { text: qsTr("Cancel"); onClicked: permission.reject() }
+                AgentButton { text: qsTr("Open"); primary: true; onClicked: permission.accept() }
             }
         }
     }

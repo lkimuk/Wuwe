@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QQuickStyle>
 #include <cstdio>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -34,6 +35,7 @@ int main(int argc, char* argv[]) try {
     std::puts("wuwe-runtime " WUWE_RUNTIME_VERSION);
     return EXIT_SUCCESS;
   }
+  QQuickStyle::setStyle("Basic");
   QGuiApplication application(argc, argv);
   QCoreApplication::setApplicationVersion(QStringLiteral(WUWE_RUNTIME_VERSION));
   QCommandLineParser parser;

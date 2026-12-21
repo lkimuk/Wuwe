@@ -34,6 +34,8 @@ qt_add_qml_module(wuwe_runtime
     VERSION 1.0
     QML_FILES
         qml/Main.qml
+        qml/SidebarToggleIcon.qml
+        qml/AgentButton.qml
 )
 
 target_compile_definitions(wuwe_runtime PRIVATE WUWE_RUNTIME_VERSION="${PROJECT_VERSION}")
