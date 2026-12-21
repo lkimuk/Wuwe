@@ -1,4 +1,5 @@
 #include "runtime_controller.hpp"
+#include "window_chrome.hpp"
 #include "runtime_settings.hpp"
 #include "runtime_desktop.hpp"
 #include "runtime_extension.hpp"
@@ -73,7 +74,9 @@ int main(int argc, char* argv[]) try {
   auto sessions = std::make_shared<wuwe::runtime::session_manager>(std::move(store));
   wuwe::runtime::controller runtime(backend, sessions);
   runtime.setWorkspaceFactory(connectHost);
+  WindowChrome chrome;
   QQmlApplicationEngine engine;
+  engine.rootContext()->setContextProperty(QStringLiteral("windowChrome"), &chrome);
   engine.rootContext()->setContextProperty(QStringLiteral("desktopSettings"), &settings);
   engine.rootContext()->setContextProperty(QStringLiteral("runtime"), &runtime);
   engine.rootContext()->setContextProperty(QStringLiteral("extensionPanels"), extensions.panelModels());
