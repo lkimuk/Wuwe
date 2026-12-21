@@ -36,6 +36,7 @@ qt_add_qml_module(wuwe_runtime
         qml/Main.qml
         qml/SidebarToggleIcon.qml
         qml/AgentButton.qml
+        qml/HistoryPane.qml
 )
 
 target_compile_definitions(wuwe_runtime PRIVATE WUWE_RUNTIME_VERSION="${PROJECT_VERSION}")

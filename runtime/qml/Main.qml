@@ -205,54 +205,44 @@ ApplicationWindow {
         }
     }
 
-    header: ToolBar {
-        RowLayout {
-            ToolButton {
-                text: qsTr("+")
-                enabled: !runtime.running
-                onClicked: runtime.createSession()
-            }
-            ComboBox {
-                id: sessionPicker
-                model: runtime.sessions
-                textRole: "title"
-                valueRole: "id"
-                currentIndex: {
-                    for (let i = 0; i < model.length; ++i)
-                        if (model[i].id === runtime.activeSessionId) return i
-                    return -1
-                }
-                onActivated: runtime.selectSession(currentValue)
-                enabled: !runtime.running
-                Layout.preferredWidth: 220
-            }
-            anchors.fill: parent
-            anchors.leftMargin: 16
-            anchors.rightMargin: 16
+    Sheet {
+        id: confirmDelete
+        property string chatId
+        title: qsTr("Delete chat?")
+        ColumnLayout {
+            width: parent.width
+            spacing: 18
             Label {
-                text: qsTr("Wuwe Runtime")
-                font.bold: true
-                Layout.fillWidth: true
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: qsTr("This removes the conversation from history. Run records are stored separately.")
             }
-            Label {
-                text: runtime.status
-                textFormat: Text.PlainText
-                Layout.maximumWidth: window.width * 0.25
-                elide: Text.ElideRight
-                opacity: 0.7
-            }
-            ToolButton {
-                objectName: "providerSettings"
-                visible: !!window.settings
-                enabled: !runtime.running && window.settings && !window.settings.managed && !window.settings.restartRequired
-                text: window.settings && window.settings.managed ? qsTr("Environment profile") : qsTr("Settings")
-                onClicked: preferences.open()
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                AgentButton { text: qsTr("Cancel"); onClicked: confirmDelete.reject() }
+                AgentButton { text: qsTr("Delete"); filled: true; onClicked: confirmDelete.accept() }
             }
         }
+        onAccepted: runtime.removeSession(chatId)
     }
 
+    function newChat() {
+        if (!runtime.running && (hasMessages || runtime.workspace)) runtime.createSession()
+        prompt.forceActiveFocus()
+    }
+    HistoryPane {
+        id: history
+        anchors { top: parent.top; bottom: parent.bottom; left: parent.left }
+        width: collapsed ? 56 : Math.max(200, Math.min(248, window.width * 0.19))
+        collapsed: layout.collapsed
+        onCollapsedChanged: layout.collapsed = collapsed
+        dark: window.dark
+        agent: runtime
+        onNewChat: window.newChat()
+        onConfigure: window.configure()
+        onDeleteChat: id => { confirmDelete.chatId = id; confirmDelete.open() }
+    }
     ColumnLayout {
-        anchors.fill: parent
+        anchors { top: parent.top; bottom: parent.bottom; left: history.right; right: parent.right }
         anchors.margins: 24
         spacing: 16
         Label {
@@ -428,6 +418,23 @@ ApplicationWindow {
                     visible: runtime.running
                     onClicked: runtime.cancel()
                 }
+            }
+        }
+    }
+    footer: Rectangle {
+        height: 29
+        color: window.palette.window
+        Rectangle { width: parent.width; height: 1; color: window.dark ? "#303032" : "#e5e5e8" }
+        RowLayout {
+            anchors { fill: parent; leftMargin: 12; rightMargin: 14 }
+            Label {
+                Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 12
+                textFormat: Text.PlainText; color: palette.placeholderText
+                text: window.configured ? window.stateLabel : window.settings.restartRequired ? qsTr("Settings saved. Restart to apply changes.") : window.settings.issue
+            }
+            Label {
+                font.pixelSize: 12; color: palette.placeholderText
+                text: "Wuwe Runtime" + (window.settings ? "  v" + window.settings.version : "")
             }
         }
     }
