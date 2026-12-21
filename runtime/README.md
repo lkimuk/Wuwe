@@ -106,19 +106,33 @@ objects explicitly.
 
 ## ReArk as a Runtime consumer
 
-ReArk is expected to integrate Runtime as an application-owned consumer rather than
-copying Runtime's controller or run store. Build Wuwe with `WUWE_ENABLE_INSTALL=ON`
-and point the ReArk build at that prefix with `WUWE_INSTALL_PREFIX`. ReArk should
-register a trusted Extension that owns its analysis tools, profiles, panels and
-commands, while Runtime owns the generic session, approval, workspace and Durable Run
-surfaces.
+Build with `WUWE_ENABLE_INSTALL=ON` and `WUWE_BUILD_RUNTIME=ON`. Build the full
+installable configuration (including dependency install artifacts), then install to
+an isolated prefix. Consumers need Qt Core/Concurrent and the same SQLite dependency
+and compiler configuration. When switching prefixes, use a fresh build tree or reset
+cached dependency paths. The standalone `runtime/tests/consumer` project tests the
+installed package without linking against the source tree.
 
-The first migration slice is intentionally additive: ReArk's existing
-`ReArkAgentToolRuntime` can remain as a product composition adapter while its tool
-providers are registered through the Runtime Extension boundary. After that slice is
-verified, the product-specific reasoning wrapper and duplicated session/runtime state
-can be removed incrementally. Do not make Runtime depend on ReArk headers.
+```cmake
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Concurrent)
+find_package(wuwe 1.0 CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE wuwe::wuwe_runtime_core)
+```
 
+Use the client constructor for a standard tool loop, or supply an `agent_host_service::executor`
+and a run store for an application-owned reasoning policy. The Host schedules the executor
+once per accepted run. It owns start, cancellation, revision checks and the terminal write.
+The executor must honor the stop token and join its work before returning. Keep domain
+approvals and retry decisions inside that one executor; do not start a second provider loop.
+Only publish UI-safe data through the event sink. Approval prompts are live interactions,
+not resumable continuations in this mode.
+
+`list_events` returns a per-Host presentation cursor, **not** a durable run revision.
+Drain pages in order. `assistant_message` is a final snapshot, not another delta.
+Transient previews and product events are not written to the run store. After reopening,
+call `get_run` before replaying from cursor zero; restore committed results only, never
+repeat an interrupted execution. ReArk keeps its rich history and plan checkpoints in its
+own database and mirrors public conversation messages to Runtime sessions.
 
 One application instance owns the data directory. Sessions are atomically replaced JSON
 files in `AppDataLocation/sessions`; the framework stores runs in separate SQLite files
