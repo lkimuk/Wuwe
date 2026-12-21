@@ -247,6 +247,90 @@ void host_service_requires_and_resumes_approval(bool approve) {
   throw std::runtime_error("approved run did not complete");
 }
 
+void domain_write_failure_stays_visible() {
+  namespace ar = wuwe::agent::runtime;
+  using host = wuwe::runtime::agent_host_service;
+  struct failing_store final : ar::agent_run_store {
+    ar::in_memory_agent_run_store store;
+    ar::run_store_write_result create(ar::agent_run_record record, ar::agent_run_event event) override {
+      return store.create(std::move(record), std::move(event));
+    }
+    std::optional<ar::agent_run_record> load(const std::string& id) const override {
+      return store.load(id);
+    }
+    ar::run_store_write_result update(std::uint64_t revision, ar::agent_run_record record,
+      ar::agent_run_event event) override {
+      if (ar::terminal(record.status)) return {ar::run_store_write_status::conflict};
+      return store.update(revision, std::move(record), std::move(event));
+    }
+    std::vector<ar::agent_run_event> list_events(const std::string& id, std::uint64_t after) const override {
+      return store.list_events(id, after);
+    }
+  };
+  host service([](const auto&, auto, const auto&) {
+    return host::execution_result{ar::agent_run_status::completed, "not persisted"};
+  }, std::make_shared<failing_store>());
+  wuwe::agent::host::create_run_request request;
+  request.context.run_id = "write_failure";
+  request.input = {{"prompt", "hello"}};
+  require(static_cast<bool>(service.create_run({}, request)), "domain scheduling failed");
+  for (int i = 0; i < 500 && service.get_run({}, {"write_failure"}); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  require(!service.list_events({}, {"write_failure"}) && !service.get_run({}, {"write_failure"}),
+    "terminal write failure lost after worker cleanup");
+}
+
+void domain_execution_has_one_owner() {
+  namespace ar = wuwe::agent::runtime;
+  using host = wuwe::runtime::agent_host_service;
+  using state = ar::agent_run_status;
+  QTemporaryDir temp;
+  require(temp.isValid(), "Missing domain run directory");
+  const auto db = QFileInfo(temp.filePath("domain.sqlite")).filesystemFilePath();
+  std::atomic_int calls {};
+  std::atomic_bool stopped {};
+  host::executor execute = [&](const auto& job, std::stop_token stop, const host::event_sink& send) {
+    ++calls;
+    send("model_content_delta", {{"text", "preview"}});
+    if (job.context.run_id == "cancel") {
+      for (int i = 0; !stop.stop_requested() && i < 500; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      stopped = stop.stop_requested();
+    }
+    if (job.context.run_id == "error") throw std::runtime_error("private details");
+    return host::execution_result{state::completed, "final"};
+  };
+  {
+    host service(execute, std::make_shared<ar::sqlite_agent_run_store>(db));
+    for (const auto& id : {"ok", "error", "cancel"}) {
+      wuwe::agent::host::create_run_request request;
+      request.context.run_id = id;
+      request.input = {{"prompt", "hello"}};
+      const auto run = service.create_run({}, request);
+      require(run && !service.create_run({}, request), "duplicate domain submission");
+      if (request.context.run_id == "cancel") {
+        const auto revision = run.value_if()->revision;
+        require(!service.cancel_run({}, {id, revision - 1}) && service.cancel_run({}, {id, revision}),
+          "domain cancellation revision");
+      }
+      for (int i = 0; i < 500; ++i) {
+        const auto page = service.list_events({}, {id});
+        require(page && !page.value_if()->events.empty(), "missing domain events");
+        if (ar::terminal(page.value_if()->events.back().status)) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+    }
+  }
+  host reopened(execute, std::make_shared<ar::sqlite_agent_run_store>(db));
+  const auto ok = reopened.get_run({}, {"ok"});
+  const auto failure = reopened.get_run({}, {"error"});
+  const auto cancelled = reopened.get_run({}, {"cancel"});
+  require(ok && ok.value_if()->result.at("content") == "final" && failure &&
+    failure.value_if()->status == state::failed && failure.value_if()->error == "Domain execution failed"
+    && cancelled && cancelled.value_if()->status == state::cancelled && stopped && calls == 3,
+    "domain terminal state, cancellation or replay");
+}
+
 void interrupted_worker_is_not_replayed() {
   namespace ar = wuwe::agent::runtime;
   QTemporaryDir temp;
@@ -280,6 +364,8 @@ void interrupted_worker_is_not_replayed() {
 
 int main() {
   try {
+    domain_execution_has_one_owner();
+    domain_write_failure_stays_visible();
     interrupted_worker_is_not_replayed();
     host_service_runs_a_durable_agent();
     host_service_cancels_pending_run();
