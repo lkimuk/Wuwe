@@ -34,11 +34,18 @@ qt_add_qml_module(wuwe_runtime
     VERSION 1.0
     QML_FILES
         qml/Main.qml
+        qml/AppDialogWindow.qml
+        qml/AppPalette.qml
+        qml/SettingRow.qml
+        qml/SettingsButton.qml
+        qml/SettingsComboBox.qml
+        qml/SettingsTextField.qml
         qml/WindowTitleBar.qml
         qml/WindowTitleButton.qml
         qml/WindowResizeHandle.qml
         qml/AppMenuBar.qml
         qml/SidebarToggleIcon.qml
+        qml/AgentButton.qml
         qml/HistoryPane.qml
         qml/Composer.qml
         qml/Transcript.qml
