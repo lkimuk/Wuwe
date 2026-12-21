@@ -227,7 +227,20 @@ ApplicationWindow {
 
     function newChat() {
         if (!runtime.running && (hasMessages || runtime.workspace)) runtime.createSession()
-        prompt.forceActiveFocus()
+        composer.focusPrompt()
+    }
+    function chooseFolder() {
+        if (configured) folderDialog.open()
+        else configure()
+    }
+    function changeConnection() {
+        if (runtime.workspaceConnected) runtime.disconnectWorkspace()
+        else if (!configured) configure()
+        else {
+            permission.reconnecting = true
+            execution.checked = runtime.executionEnabled
+            permission.open()
+        }
     }
     HistoryPane {
         id: history
@@ -241,152 +254,110 @@ ApplicationWindow {
         onConfigure: window.configure()
         onDeleteChat: id => { confirmDelete.chatId = id; confirmDelete.open() }
     }
-    ColumnLayout {
+    Item {
+        id: main
         anchors { top: parent.top; bottom: parent.bottom; left: history.right; right: parent.right }
-        anchors.margins: 24
-        spacing: 16
-        Label {
-            Layout.fillWidth: true
-            visible: !window.configured
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            text: !window.settings ? "" : window.settings.restartRequired ? qsTr("Settings saved. Restart Wuwe Runtime to use the new profile.") : window.settings.issue
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Label {
-                text: qsTr("Extensions")
-                font.bold: true
-                visible: extensionPanels.length > 0
-            }
-            Repeater {
-                model: extensionPanels
-                delegate: Button {
-                    text: modelData.title
-                    visible: modelData.qmlUri.length > 0
-                    onClicked: {
-                        window.selectedExtensionPanel = modelData.title
-                        window.selectedExtensionSource = modelData.qmlUri
-                    }
-                }
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Label {
-                visible: window.selectedExtensionPanel.length > 0
-                text: window.selectedExtensionPanel
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignRight
-                opacity: 0.7
-            }
-            Button {
-                objectName: "openWorkspace"
-                text: qsTr("Open folder…")
-                enabled: !runtime.running && window.configured
-                onClicked: folderDialog.open()
-            }
-            Label {
-                Layout.fillWidth: true
-                text: runtime.workspace || qsTr("Chat only · no folder access")
-                textFormat: Text.PlainText
-                elide: Text.ElideMiddle
-            }
-            Label {
-                visible: runtime.workspace.length > 0 && runtime.workspaceConnected
-                text: runtime.executionEnabled ? qsTr("Files + commands") : qsTr("Files only")
-            }
-            Button {
-                visible: runtime.workspace.length > 0
-                enabled: !runtime.running && window.configured
-                text: runtime.workspaceConnected ? qsTr("Disconnect") : qsTr("Reconnect…")
-                onClicked: {
-                    if (runtime.workspaceConnected) runtime.disconnectWorkspace()
-                    else {
-                        permission.reconnecting = true
-                        execution.checked = runtime.executionEnabled
-                        permission.open()
-                    }
-                }
-            }
-        }
-
-        Frame {
-            visible: window.selectedExtensionSource.length > 0
-            Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(window.height * 0.28, 220)
-            Loader {
-                anchors.fill: parent
-                source: window.selectedExtensionSource
-                onStatusChanged: if (status === Loader.Error) window.selectedExtensionPanel = qsTr("Unable to load extension panel")
-            }
-        }
-
-        Transcript {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            model: runtime.messages
-            dark: window.dark
-        }
-
-        Frame {
-            visible: runtime.approvalText.length > 0
-            Layout.fillWidth: true
+        readonly property int gutter: width < 720 ? (window.hasMessages ? 36 : 18) : (width < 1080 ? 72 : 132)
+        readonly property int columnWidth: Math.min(930, width - gutter * 2)
+        ColumnLayout {
+            id: extras
+            anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: 12 }
+            width: main.columnWidth
+            spacing: 8
             RowLayout {
-                anchors.fill: parent
+                visible: !!runtime.workspace
+                Layout.fillWidth: true
+                Label {
+                    Layout.fillWidth: true; text: runtime.workspace; textFormat: Text.PlainText
+                    elide: Text.ElideMiddle; color: palette.placeholderText
+                }
+                Label { text: !runtime.workspaceConnected ? qsTr("Disconnected") : runtime.executionEnabled ? qsTr("Files + commands") : qsTr("Files only") }
+            }
+            RowLayout {
+                visible: typeof extensionPanels !== "undefined" && extensionPanels.length > 0
+                Repeater {
+                    model: typeof extensionPanels !== "undefined" ? extensionPanels : []
+                    delegate: AgentButton {
+                        required property var modelData
+                        text: modelData.title
+                        visible: !!modelData.qmlUri
+                        onClicked: window.selectedExtensionSource = window.selectedExtensionSource === modelData.qmlUri ? "" : modelData.qmlUri
+                    }
+                }
+            }
+            Loader {
+                visible: !!window.selectedExtensionSource
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(window.height * 0.2, 180)
+                source: window.selectedExtensionSource
+                onStatusChanged: window.selectedExtensionPanel = status === Loader.Error ? qsTr("Unable to load extension panel") : ""
+            }
+            Label { text: window.selectedExtensionPanel; visible: !!text }
+        }
+        Transcript {
+            id: transcript
+            anchors { top: extras.bottom; bottom: reviewBox.top; horizontalCenter: parent.horizontalCenter; topMargin: 16; bottomMargin: 16 }
+            width: main.columnWidth
+            dark: window.dark
+            model: runtime.messages
+            visible: window.hasMessages
+        }
+        Label {
+            visible: !window.hasMessages && !reviewBox.visible
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: composer.top; bottomMargin: 18 }
+            text: qsTr("What would you like to ask?")
+            font.pixelSize: main.width < 560 ? 28 : 34
+            font.weight: Font.Bold
+        }
+        Rectangle {
+            id: reviewBox
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: composer.top; bottomMargin: visible ? 12 : 0 }
+            visible: runtime.approvalText.length > 0
+            height: visible ? Math.min(window.height * 0.26, review.implicitHeight + 85) : 0
+            width: main.columnWidth
+            color: palette.base; radius: 12
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: 12
                 ScrollView {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Math.min(window.height * 0.28, review.implicitHeight + 12)
-                    clip: true
+                    Layout.fillWidth: true; Layout.fillHeight: true; clip: true
+                    contentWidth: availableWidth
                     TextArea {
                         id: review
-                        readOnly: true
-                        text: runtime.approvalText
-                        textFormat: TextEdit.PlainText
-                        wrapMode: TextEdit.Wrap
+                        readOnly: true; text: runtime.approvalText
+                        textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
                         onTextChanged: cursorPosition = 0
+                        background: null
                     }
                 }
-                Button {
-                    objectName: "denyTool"
-                    text: qsTr("Deny")
-                    visible: !runtime.approved
-                    onClicked: runtime.decide(false)
-                }
-                Button {
-                    objectName: "approveTool"
-                    text: runtime.approved ? qsTr("Resume") : qsTr("Approve once")
-                    onClicked: runtime.decide(true)
+                RowLayout {
+                    Layout.alignment: Qt.AlignRight
+                    AgentButton {
+                        objectName: "denyTool"; text: qsTr("Deny"); visible: !runtime.approved
+                        onClicked: runtime.decide(false)
+                    }
+                    AgentButton {
+                        objectName: "approveTool"; primary: true
+                        text: runtime.approved ? qsTr("Resume") : qsTr("Approve once")
+                        onClicked: runtime.decide(true)
+                    }
                 }
             }
         }
-
-        RowLayout {
-            Layout.fillWidth: true
-            TextArea {
-                id: prompt
-                Layout.fillWidth: true
-                Layout.minimumHeight: 72
-                placeholderText: qsTr("Ask the Agent to do something…")
-                text: runtime.draftPrompt
-                onTextChanged: if (text !== runtime.draftPrompt) runtime.draftPrompt = text
-                enabled: !runtime.running
-                wrapMode: TextArea.Wrap
-            }
-            ColumnLayout {
-                Button {
-                    text: qsTr("Send")
-                    enabled: prompt.text.trim().length > 0 && runtime.canSubmit && window.configured
-                    onClicked: runtime.submit()
-                }
-                Button {
-                    text: qsTr("Cancel")
-                    visible: runtime.running
-                    onClicked: runtime.cancel()
-                }
-            }
+        Composer {
+            id: composer
+            objectName: "agentComposer"
+            width: main.columnWidth
+            height: window.hasMessages ? 124 : 130
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: window.hasMessages || reviewBox.visible ? main.height - height - 34 : main.height / 2 + 17
+            agent: runtime
+            configured: window.configured
+            modelName: window.modelLabel
+            dark: window.dark
+            onConfigure: window.configure()
+            onOpenFolder: window.chooseFolder()
+            onReconnect: window.changeConnection()
+            Component.onCompleted: focusPrompt()
         }
     }
     footer: Rectangle {

@@ -37,6 +37,7 @@ qt_add_qml_module(wuwe_runtime
         qml/SidebarToggleIcon.qml
         qml/AgentButton.qml
         qml/HistoryPane.qml
+        qml/Composer.qml
         qml/Transcript.qml
 )
 
