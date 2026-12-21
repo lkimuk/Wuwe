@@ -273,9 +273,10 @@ ApplicationWindow {
         Transcript {
             id: transcript
             anchors { top: extras.bottom; bottom: reviewBox.top; horizontalCenter: parent.horizontalCenter; topMargin: 16; bottomMargin: 16 }
-            width: main.columnWidth
-            dark: window.dark
-            model: runtime.messages
+            width: main.width
+            columnWidth: main.columnWidth
+            darkTheme: window.dark
+            agent: runtime
             visible: window.hasMessages
         }
         Label {
