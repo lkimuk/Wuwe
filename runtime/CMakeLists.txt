@@ -63,16 +63,17 @@ set_target_properties(wuwe_runtime PROPERTIES
 
 option(WUWE_RUNTIME_BUILD_TESTS "Build Wuwe Runtime tests" ${WUWE_BUILD_TESTS})
 
+if(WIN32 AND SQLite3_LIBRARY)
+    get_filename_component(sqlite_lib_dir "${SQLite3_LIBRARY}" DIRECTORY)
+    find_file(WUWE_RUNTIME_SQLITE_DLL sqlite3.dll HINTS "${sqlite_lib_dir}/../bin" "${sqlite_lib_dir}" NO_DEFAULT_PATH)
+endif()
+
 if(WUWE_RUNTIME_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Network)
     set(runtime_test_env "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
-    if(WIN32 AND SQLite3_LIBRARY)
-        get_filename_component(sqlite_lib_dir "${SQLite3_LIBRARY}" DIRECTORY)
-        find_file(WUWE_RUNTIME_SQLITE_DLL sqlite3.dll HINTS "${sqlite_lib_dir}/../bin" "${sqlite_lib_dir}" NO_DEFAULT_PATH)
-        if(WUWE_RUNTIME_SQLITE_DLL)
-            get_filename_component(sqlite_bin "${WUWE_RUNTIME_SQLITE_DLL}" DIRECTORY)
-            list(APPEND runtime_test_env "PATH=path_list_prepend:${sqlite_bin}")
-        endif()
+    if(WIN32 AND WUWE_RUNTIME_SQLITE_DLL)
+        get_filename_component(sqlite_bin "${WUWE_RUNTIME_SQLITE_DLL}" DIRECTORY)
+        list(APPEND runtime_test_env "PATH=path_list_prepend:${sqlite_bin}")
     endif()
     function(runtime_test name source)
         set(target wuwe_runtime_${name}_tests)
@@ -98,7 +99,7 @@ endif()
 include(GNUInstallDirs)
 if(WUWE_ENABLE_INSTALL)
     install(TARGETS wuwe_runtime
-        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT RuntimeDesktop
         BUNDLE DESTINATION .
     )
     install(FILES
@@ -132,3 +133,5 @@ if(WUWE_ENABLE_INSTALL)
         DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/wuwe"
     )
 endif()
+
+include(packaging/windows.cmake)
