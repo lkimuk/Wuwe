@@ -33,7 +33,7 @@ ApplicationWindow {
     }
     onLanguageModeChanged: applyLanguage()
     readonly property bool hasMessages: runtime.messages.length > 0
-    readonly property string modelLabel: !settings ? "" : settings.restartRequired ? qsTr("Restart required")
+    readonly property string modelLabel: !settings ? ""
         : settings.managed ? qsTr("Environment profile") : settings.model
     readonly property string stateLabel: ({"ready": qsTr("Ready"), "running": qsTr("Working…"),
         "completed": qsTr("Completed"), "submitting": qsTr("Sending…"), "failed": qsTr("Failed"),
@@ -80,7 +80,7 @@ ApplicationWindow {
     visible: true
     title: qsTr("Wuwe Runtime")
     readonly property var settings: typeof desktopSettings === "undefined" ? null : desktopSettings
-    readonly property bool configured: !settings || (!settings.issue && !settings.restartRequired)
+    readonly property bool configured: !settings || !settings.issue
 
     SettingsWindow {
         id: preferences
@@ -193,7 +193,7 @@ ApplicationWindow {
             width: parent.width; spacing: 14
             Label {
                 Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: qsTr("Choose a provider and model in File → Preferences → Settings, then restart. Set any required API key outside the app.")
+                text: qsTr("Choose a provider and model in File → Preferences → Settings. Save to start chatting.")
             }
             Label {
                 Layout.fillWidth: true; wrapMode: Text.Wrap
@@ -345,7 +345,7 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 12
                 textFormat: Text.PlainText; color: palette.placeholderText
-                text: window.configured ? window.stateLabel : window.settings.restartRequired ? qsTr("Settings saved. Restart to apply changes.") : window.settings.issue
+                text: window.configured ? window.stateLabel : window.settings.issue
             }
             Label {
                 font.pixelSize: 12; color: palette.placeholderText

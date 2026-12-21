@@ -30,7 +30,13 @@ bool writeObject(const QString& path, const QJsonObject& object) {
 }
 
 bool validUrl(const QString& url) {
-  return url.isEmpty() || provider_settings{"OpenAICompatible", "service", url}.validationError().isEmpty();
+  if (url.isEmpty()) return true;
+  // Knowledge, Tika and MCP retain their own HTTPS/loopback-only policy.
+  const QUrl parsed(url, QUrl::StrictMode);
+  const auto host = parsed.host();
+  const bool local = host == "localhost" || host == "127.0.0.1" || host == "::1";
+  return (parsed.scheme() == "https" || local) &&
+    provider_settings{"OpenAICompatible", "service", url}.endpointError().isEmpty();
 }
 
 bool validKnowledge(const QVariantMap& item) {

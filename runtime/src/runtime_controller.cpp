@@ -119,7 +119,31 @@ void controller::disconnectWorkspace() {
   restore();
 }
 
-void controller::restore() {
+void controller::reloadModel() {
+  if (!factory_) return;
+  // A run and its approvals belong to one Host through the final durable write.
+  model_change_pending_ = running_;
+  if (running_) return;
+  const bool reconnect = !workspace_.isEmpty() && workspaceConnected();
+  connections_.clear();
+  default_backend_.reset();
+  try {
+    default_backend_ = factory_({}, false);
+    refresh_services_ = false;
+    if (reconnect && default_backend_)
+      connections_.insert(activeSessionId(), factory_(workspace_, execution_enabled_));
+  } catch (...) {
+    // Never silently keep submitting to the previous endpoint on failure.
+    refresh_services_ = true;
+    backend_.reset();
+    status_ = tr("Cannot load the model connection. Check settings and try again.");
+    present();
+    return;
+  }
+  restore(true);
+}
+
+void controller::restore(bool keepDraft) {
   ++generation_;
   poll_timer_.stop();
   const auto record = sessions_->active();
@@ -156,7 +180,7 @@ void controller::restore() {
     status_ = "interrupted";
     save();
   }
-  setDraftPrompt({});
+  if (!keepDraft) setDraftPrompt({});
   present();
 }
 
@@ -370,6 +394,10 @@ void controller::applySnapshot(run_snapshot snapshot) {
   if (!snapshot.preserve_run &&
       (!running_ || approval_ || previous != revision_ || before != messages_.size()))
     save();
+  if (!running_ && model_change_pending_) {
+    reloadModel();
+    return;
+  }
   if (running_ && cancel_requested_)
     cancel();
   else if (running_ && !approval_)

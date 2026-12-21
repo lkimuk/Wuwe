@@ -67,13 +67,16 @@ std::shared_ptr<backend> configured_backend(const provider_settings& settings, c
   config.model = model;
   config.base_url = settings.endpoint.toStdString();
   config.load_api_key_from_environment = false;
-  const auto key = settings.keyVariable();
-  if (!key.isEmpty()) config.api_key = llm_client_config::load_env_value(key.toStdString().c_str());
-  if (info->api_key_required && config.api_key.empty())
+  config.require_api_key = settings.needsKey();
+  config.api_key = settings.resolveKey().toStdString();
+  if ((config.require_api_key || !settings.protectedKey.isEmpty()) && config.api_key.empty())
     return std::make_shared<unavailable_backend>();
   config = normalize_llm_client_config(*info, std::move(config));
   auto identity =
     common::sha256_hex(nlohmann::json::array({ provider, model, config.base_url }).dump());
+  if (!settings.analysisModel.isEmpty() || !settings.protectedKey.isEmpty())
+    identity = common::sha256_hex(nlohmann::json::array({identity, settings.analysisModel.toStdString(),
+      settings.profileId.toStdString(), settings.protectedKey.toStdString()}).dump());
   auto client = make_llm_client(provider, std::move(config));
   if (!client)
     return std::make_shared<unavailable_backend>();
@@ -93,7 +96,8 @@ std::shared_ptr<backend> configured_backend(const provider_settings& settings, c
     QDir(directory).filePath("runs-" + QString::fromStdString(identity) + ".sqlite");
   auto store =
     std::make_shared<agent::runtime::sqlite_agent_run_store>(QFileInfo(path).filesystemFilePath());
-  auto service = std::make_shared<agent_host_service>(std::move(client), tools, nullptr, services.empty() ? 4 : 8, store);
+  auto service = std::make_shared<agent_host_service>(std::move(client), tools, nullptr, services.empty() ? 4 : 8, store,
+    settings.analysisModel.toStdString());
   return std::make_shared<host_backend>(service,
     agent::core::agent_execution_context {
       .application_id = "wuwe-runtime", .workspace_id = scope, .agent_id = identity });

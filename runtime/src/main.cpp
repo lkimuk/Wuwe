@@ -75,11 +75,12 @@ int main(int argc, char* argv[]) try {
     if (!settings.issue().isEmpty()) return {};
     return wuwe::runtime::configured_backend(settings.current(), root, workspace, execution, &extensions, &skills);
   };
-  auto backend = connectHost({}, false);
   auto store = std::make_shared<wuwe::runtime::file_session_store>(root + "/sessions");
   auto sessions = std::make_shared<wuwe::runtime::session_manager>(std::move(store));
-  wuwe::runtime::controller runtime(backend, sessions);
+  wuwe::runtime::controller runtime(connectHost({}, false), sessions);
   runtime.setWorkspaceFactory(connectHost);
+  QObject::connect(&settings, &wuwe::runtime::desktop_settings::connectionChanged,
+    &runtime, &wuwe::runtime::controller::reloadModel);
   wuwe::runtime::service_settings services(root);
   QObject::connect(&services, &wuwe::runtime::service_settings::serversChanged,
     &runtime, &wuwe::runtime::controller::invalidateServices);

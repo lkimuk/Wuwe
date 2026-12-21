@@ -29,7 +29,7 @@ int main(int argc, char** argv) try {
     check(!settings.save("OpenAICompatible", "example", bad).isEmpty(), "invalid endpoint accepted");
   check(!settings.save("OpenAI", "m", "https://other.example").isEmpty(), "fixed endpoint overridden");
   check(settings.save("OpenAICompatible", "example", "http://127.0.0.1:18080").isEmpty() &&
-    settings.restartRequired() && settings.current().provider.isEmpty(), "save mutated active profile");
+    settings.current().provider == "OpenAICompatible" && settings.issue().isEmpty(), "first profile not applied");
   QFile file(dir.filePath("provider.json"));
   check(file.open(QIODevice::ReadOnly) && !file.readAll().contains("synthetic-key"), "key in profile");
   file.close();
@@ -127,21 +127,22 @@ int main(int argc, char** argv) try {
   control("modelProfileName")->setProperty("text", "Loopback");
   check(control("providerPicker")->property("currentText") == "Ollama", "initial provider");
   control("modelName")->setProperty("text", "test-model");
-  check(QMetaObject::invokeMethod(control("saveSettings"), "clicked") && repair.restartRequired(), "save settings");
+  check(QMetaObject::invokeMethod(control("saveSettings"), "clicked") && repair.issue().isEmpty() &&
+    window->property("configured").toBool() && window->property("modelLabel") == "test-model", "saved model not shown immediately");
   desktop_settings reopened(dir.path());
   check(reopened.issue().isEmpty() && reopened.model() == "test-model" && reopened.provider() == "Ollama",
     "profile did not survive restart");
   check(reopened.modelProfiles().size() == 1 && !reopened.selectedModelProfileId().isEmpty(), "missing selected profile");
   const auto first = reopened.selectedModelProfileId();
   check(!reopened.saveModelProfile({}, "loopback", "Ollama", "x", {}).isEmpty(), "duplicate name");
-  check(reopened.saveModelProfile({}, "Local", "Ollama", "second", {}).isEmpty() && !reopened.restartRequired(),
+  check(reopened.saveModelProfile({}, "Local", "Ollama", "second", {}).isEmpty() && reopened.model() == "test-model",
     "unselected profile changed active Host");
   const auto second = reopened.modelProfiles().last().toMap()["id"].toString();
-  check(reopened.selectModelProfile(second).isEmpty() && reopened.restartRequired(), "selection");
+  check(reopened.selectModelProfile(second).isEmpty() && reopened.model() == "second", "selection");
   check(reopened.saveModelProfile(second, "Renamed", "Ollama", "updated", {}).isEmpty(), "edit");
   desktop_settings selected(dir.path());
   check(selected.model() == "updated" && selected.modelProfiles().size() == 2, "selected profile persisted");
-  check(selected.deleteModelProfile(second).isEmpty(), "delete");
+  check(selected.deleteModelProfile(second).isEmpty() && selected.model().isEmpty() && !selected.issue().isEmpty(), "delete");
   desktop_settings deleted(dir.path());
   check(deleted.selectedModelProfileId().isEmpty() && deleted.model().isEmpty() &&
     deleted.selectModelProfile(first).isEmpty(), "implicit fallback after delete");

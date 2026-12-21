@@ -44,6 +44,7 @@ public:
   [[nodiscard]] QString activeSessionId() const;
 
   using workspace_factory = std::function<std::shared_ptr<backend>(const QString&, bool)>;
+  void reloadModel();
   void invalidateServices() { refresh_services_ = true; }
   void setWorkspaceFactory(workspace_factory factory) { factory_ = std::move(factory); }
   QString workspace() const { return workspace_; }
@@ -73,7 +74,7 @@ signals:
   void activeSessionChanged();
 
 private:
-  void restore();
+  void restore(bool keepDraft = false);
   void present();
   void save();
   void dispatch(std::function<void(backend&, run_callback)> operation);
@@ -86,6 +87,7 @@ private:
   QString workspace_;
   bool execution_enabled_ {};
   bool refresh_services_ {};
+  bool model_change_pending_ {};
   bool profile_mismatch_ {};
   std::shared_ptr<backend> backend_;
   std::shared_ptr<session_manager> sessions_;

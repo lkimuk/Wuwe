@@ -76,8 +76,8 @@ Item {
         }
         Label {
             Layout.fillWidth: true
-            visible: root.settingsController && root.settingsController.restartRequired
-            text: qsTr("Settings saved. Restart to apply changes.")
+            visible: !!text
+            text: root.settingsController && root.settingsController.selectedModelProfileId ? root.settingsController.issue : ""
             color: root.theme.warningTextColor
             wrapMode: Text.Wrap
         }
