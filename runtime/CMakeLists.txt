@@ -46,6 +46,8 @@ qt_add_qml_module(wuwe_runtime
         qml/SettingsButton.qml
         qml/SettingsComboBox.qml
         qml/SettingsPage.qml
+        qml/SettingsCheckBox.qml
+        qml/KnowledgePage.qml
         qml/SettingsTextField.qml
         qml/SettingsWindow.qml
         qml/WindowTitleBar.qml

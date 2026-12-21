@@ -28,11 +28,13 @@ Item {
     readonly property color warningTextColor: darkTheme ? "#d7ba7d" : "#996f00"
 
     readonly property string searchQuery: searchInput.text.trim().toLowerCase()
-    readonly property bool confirming: models.confirming
+    readonly property var services: typeof serviceSettings !== "undefined" ? serviceSettings : null
+    readonly property bool confirming: models.confirming || knowledge.confirming
     function reset() {
         searchInput.clear()
         settingsNavigation.currentIndex = 0
         models.reset()
+        knowledge.loadDraft()
     }
 
     ColumnLayout {
@@ -85,7 +87,7 @@ Item {
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         interactive: contentHeight > height
-                        model: [qsTr("Models"), qsTr("Appearance")]
+                        model: [qsTr("Models"), qsTr("Knowledge"), qsTr("Appearance")]
 
                         delegate: ItemDelegate {
                             id: navDelegate
@@ -147,6 +149,11 @@ Item {
                     searchQuery: root.searchQuery
                 }
 
+                KnowledgePage {
+                    id: knowledge
+                    theme: root
+                    service: root.services
+                }
                 Item {
                     ColumnLayout {
                         anchors.fill: parent; anchors.margins: 32

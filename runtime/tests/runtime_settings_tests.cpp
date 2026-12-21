@@ -1,4 +1,5 @@
 #include "runtime_settings.hpp"
+#include "service_settings.hpp"
 #include "runtime_controller.hpp"
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -47,7 +48,9 @@ int main(int argc, char** argv) try {
   check(!repair.issue().isEmpty(), "corrupt settings accepted");
   auto sessions = std::make_shared<session_manager>(std::make_shared<file_session_store>(dir.filePath("sessions")));
   controller ui({}, sessions);
+  service_settings services(dir.path());
   QQmlApplicationEngine engine;
+  engine.rootContext()->setContextProperty("serviceSettings", &services);
   engine.rootContext()->setContextProperty("runtime", &ui);
   engine.rootContext()->setContextProperty("extensionPanels", QVariantList{});
   engine.rootContext()->setContextProperty("desktopLayoutUrl", QUrl::fromLocalFile(dir.filePath("desktop.ini")));
@@ -98,6 +101,18 @@ int main(int argc, char** argv) try {
   QCoreApplication::processEvents();
   check(preferences->property("width").toInt() >= 780 && control("settingsNavigation") &&
     control("modelProfilesList")->property("count").toInt() == 0, "missing model settings page");
+  auto* nav = control("settingsNavigation");
+  check(nav->property("count").toInt() == 3, "settings categories");
+  nav->setProperty("currentIndex", 1);
+  QCoreApplication::processEvents();
+  check(control("embeddingModel")->property("visible").toBool(), "knowledge page");
+  check(control("importKnowledge")->property("enabled").toBool() &&
+    !control("clearKnowledge")->property("visible").toBool(), "initial import state");
+  control("embeddingModel")->setProperty("text", "test-embedding");
+  check(!control("importKnowledge")->property("enabled").toBool(), "unsaved import allowed");
+  QMetaObject::invokeMethod(control("saveKnowledge"), "clicked");
+  check(services.knowledge().value("model") == "test-embedding", "knowledge form save");
+  nav->setProperty("currentIndex", 0);
   check(QMetaObject::invokeMethod(control("newModelButton"), "clicked"), "new model");
   QCoreApplication::processEvents();
   control("modelProfileName")->setProperty("text", "Loopback");
