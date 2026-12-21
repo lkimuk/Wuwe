@@ -102,7 +102,7 @@ int main(int argc, char** argv) try {
   check(preferences->property("width").toInt() >= 780 && control("settingsNavigation") &&
     control("modelProfilesList")->property("count").toInt() == 0, "missing model settings page");
   auto* nav = control("settingsNavigation");
-  check(nav->property("count").toInt() == 3, "settings categories");
+  check(nav->property("count").toInt() == 4, "settings categories");
   nav->setProperty("currentIndex", 1);
   QCoreApplication::processEvents();
   check(control("embeddingModel")->property("visible").toBool(), "knowledge page");
@@ -112,6 +112,15 @@ int main(int argc, char** argv) try {
   check(!control("importKnowledge")->property("enabled").toBool(), "unsaved import allowed");
   QMetaObject::invokeMethod(control("saveKnowledge"), "clicked");
   check(services.knowledge().value("model") == "test-embedding", "knowledge form save");
+  nav->setProperty("currentIndex", 2);
+  QCoreApplication::processEvents();
+  check(control("addMcpServer")->property("visible").toBool(), "MCP page");
+  QMetaObject::invokeMethod(control("addMcpServer"), "clicked");
+  control("mcpName")->setProperty("text", "test");
+  control("mcpCommand")->setProperty("text", "not-a-real-program");
+  QMetaObject::invokeMethod(control("saveMcpServer"), "clicked");
+  QCoreApplication::processEvents();
+  check(services.mcpServers().size() == 1 && !services.mcpServers()[0].toMap()["enabled"].toBool(), "MCP form save");
   nav->setProperty("currentIndex", 0);
   check(QMetaObject::invokeMethod(control("newModelButton"), "clicked"), "new model");
   QCoreApplication::processEvents();

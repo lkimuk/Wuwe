@@ -29,12 +29,13 @@ Item {
 
     readonly property string searchQuery: searchInput.text.trim().toLowerCase()
     readonly property var services: typeof serviceSettings !== "undefined" ? serviceSettings : null
-    readonly property bool confirming: models.confirming || knowledge.confirming
+    readonly property bool confirming: models.confirming || mcp.confirming || knowledge.confirming
     function reset() {
         searchInput.clear()
         settingsNavigation.currentIndex = 0
         models.reset()
         knowledge.loadDraft()
+        mcp.reset()
     }
 
     ColumnLayout {
@@ -87,7 +88,7 @@ Item {
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         interactive: contentHeight > height
-                        model: [qsTr("Models"), qsTr("Knowledge"), qsTr("Appearance")]
+                        model: [qsTr("Models"), qsTr("Knowledge"), qsTr("MCP"), qsTr("Appearance")]
 
                         delegate: ItemDelegate {
                             id: navDelegate
@@ -151,6 +152,11 @@ Item {
 
                 KnowledgePage {
                     id: knowledge
+                    theme: root
+                    service: root.services
+                }
+                McpPage {
+                    id: mcp
                     theme: root
                     service: root.services
                 }
