@@ -324,43 +324,11 @@ ApplicationWindow {
             }
         }
 
-        ScrollView {
+        Transcript {
+            Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-
-            ListView {
-                id: transcript
-                model: runtime.messages
-                onModelChanged: Qt.callLater(function() { transcript.positionViewAtEnd() })
-                spacing: 12
-                delegate: Frame {
-                    required property var modelData
-                    width: ListView.view.width
-                    padding: 14
-                    background: Rectangle {
-                        radius: 8
-                        color: modelData.role === "user" ? "#e8f0fe" : "#f3f4f6"
-                    }
-                    Column {
-                        width: parent.width
-                        spacing: 4
-                        Label {
-                            color: "#202932"
-                            textFormat: Text.PlainText
-                            text: modelData.role
-                            font.bold: true
-                            opacity: 0.65
-                        }
-                        Label {
-                            width: parent.width
-                            color: "#202932"
-                            textFormat: Text.PlainText
-                            text: modelData.content
-                            wrapMode: Text.Wrap
-                        }
-                    }
-                }
-            }
+            model: runtime.messages
+            dark: window.dark
         }
 
         Frame {
