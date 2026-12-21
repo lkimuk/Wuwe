@@ -1,5 +1,6 @@
 #include "runtime_controller.hpp"
 #include "runtime_desktop.hpp"
+#include "runtime_settings.hpp"
 #include "service_settings.hpp"
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -148,7 +149,11 @@ int main(int argc, char** argv) try {
   service_settings settings(dir.path());
   auto sessions = std::make_shared<session_manager>(std::make_shared<file_session_store>(dir.filePath("sessions")));
   controller ui(desktop_backend(dir.path()), sessions);
-  ui.setWorkspaceFactory([&](const QString& folder, bool execution) { return desktop_backend(dir.path(), folder, execution); });
+  auto profile = provider_settings::environment();
+  profile.analysisModel = "analysis-fixture";
+  ui.setWorkspaceFactory([&](const QString& folder, bool execution) {
+    return configured_backend(profile, dir.path(), folder, execution, nullptr, nullptr);
+  });
   QObject::connect(&settings, &service_settings::knowledgeChanged, &ui, &controller::invalidateServices);
   QObject::connect(&settings, &service_settings::serversChanged, &ui, &controller::invalidateServices);
   check(settings.saveKnowledgeSettings(base, "embed", false, base).isEmpty(), "embedding settings");
@@ -177,12 +182,14 @@ int main(int argc, char** argv) try {
     ui.submit();
     until([&] { return !ui.approvalText().isEmpty() || !ui.running(); });
     check(ui.approvalText().contains(QString::fromStdString(name)), "missing tool approval");
+    check(server.chat.back().at("model") == "fixture", "initial request used analysis model");
     check(server.chat.back().at("tools").dump().find(name) != std::string::npos, "missing registered tool");
   };
   auto allow = [&](const char* expected) {
     ui.decide(true);
     until([&] { return !ui.running(); });
     check(ui.status() == "completed", "resume failed");
+    check(server.chat.back().at("model") == "analysis-fixture", "tool result did not use analysis model");
     check(server.chat.back().at("messages").back().dump().find(expected) != std::string::npos, expected);
   };
   review("knowledge_search", {{"query", "orchid"}});
