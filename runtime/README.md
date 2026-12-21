@@ -3,8 +3,7 @@
 Wuwe Runtime is the optional Qt desktop application built on Wuwe. `runtime_desktop.cpp`
 composes the provider, tools and SQLite store. Domain applications can supply another
 `agent::host::agent_host_service` through `host_backend`, or inject a composite tool
-provider and approval policy into the built-in Host. QML never receives the client,
-provider credentials or continuation tokens.
+provider and approval policy into the built-in Host. QML never receives the client, saved credential values or continuation tokens.
 
 ## Windows desktop distribution
 
@@ -56,9 +55,16 @@ use the checkmark to change it. Deleting the selected connection does not select
 replacement. A legacy single profile is imported on read and upgraded on the next
 save. **Test connection** explicitly requests the provider’s model list, not a chat;
 some services allow chat but do not expose this endpoint. Settings are saved
-atomically to `AppDataLocation/provider.json` and take effect on restart. Keys are read
-only from the environment; do not enter secrets in these fields. Endpoints must use HTTPS
-or loopback HTTP and cannot include credentials, a query or a fragment. Chats bound to
+atomically to `AppDataLocation/provider.json` and take effect immediately when idle, or after the active run finishes. On Windows, enter a key
+in the masked API Key field (protected with user-scoped DPAPI) or opt into the
+indicated environment variable. Saved keys are never displayed again. Changing
+provider or endpoint requires a new key. Leave Require API Key unchecked for
+an unauthenticated local gateway. After entering or pasting a key, pause for half a second to load the catalog
+without leaving the key field. OpenAI-compatible URLs may include `/v1`,
+`/v1/models` or `/v1/chat/completions`. Use Refresh for environment credentials. Manual model IDs are
+supported even if the catalog is unavailable. The optional analysis model takes
+over only after tool results in the current turn; otherwise chat uses the chat model. The model editor accepts HTTP and HTTPS without embedded credentials, queries or fragments.
+Prefer HTTPS: remote HTTP transmits the key and conversation in plaintext and cannot use environment credentials. Chats bound to
 another Host identity and older transcripts without an identity remain readable but
 cannot be submitted to the current Host. Start a fresh session with **+**.
 

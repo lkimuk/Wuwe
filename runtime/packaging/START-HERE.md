@@ -8,11 +8,13 @@ Python, model server or API key is needed to open the application.
    For an existing local Ollama server, select Ollama,
    enter an installed model name and leave the base URL blank (localhost:11434).
    The application does not download models or start a server.
-2. For hosted services, set the indicated key in your launch environment, not
-   in the model name, URL or a file. OpenAICompatible requires a trusted base URL
-   and WUWE_RUNTIME_API_KEY. Prefer HTTPS. Only loopback permits HTTP.
+2. Enter an API key in the masked field (protected by Windows for your account)
+   or select the indicated environment variable. Disable Require API Key for an
+   unauthenticated local gateway. Prefer HTTPS. Remote HTTP sends keys and chat in plaintext and requires direct key entry for authentication.
+   Select a chat model from the catalog or type its ID. An optional analysis
+   model handles follow-up requests after tool results. Never put keys in URLs.
 3. Save. The first profile is selected automatically. Use the checkmark to switch.
-   Quit and relaunch after changing the active connection. Use **+** to start a fresh chat. Sending a message
+   Changes apply without restarting. Use **+** for a fresh chat when switching models. Sending a message
    shares its conversation context with the selected provider and may cost money.
    If model editing is disabled, check for WUWE_RUNTIME_PROVIDER, WUWE_RUNTIME_MODEL
    or WUWE_RUNTIME_BASE_URL in the launch environment. These override the file
