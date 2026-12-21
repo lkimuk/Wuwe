@@ -101,8 +101,8 @@ endif()
 
 set_and_check(WUWE_LIB_DIR "@PACKAGE_LIB_INSTALL_DIR@")
 include("${WUWE_LIB_DIR}/cmake/wuwe-targets.cmake")
-if(EXISTS "${WUWE_LIB_DIR}/cmake/wuwe-runtime-targets.cmake")
-    include("${WUWE_LIB_DIR}/cmake/wuwe-runtime-targets.cmake")
+if(EXISTS "${WUWE_DEPENDENCY_CMAKE_DIR}/wuwe/wuwe-runtime-targets.cmake")
+    include("${WUWE_DEPENDENCY_CMAKE_DIR}/wuwe/wuwe-runtime-targets.cmake")
 endif()
 
 check_required_components(wuwe)
