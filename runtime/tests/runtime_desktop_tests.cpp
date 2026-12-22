@@ -1,6 +1,7 @@
 #include "runtime_controller.hpp"
 #include "markdown_renderer.hpp"
 #include "runtime_desktop.hpp"
+#include "runtime_settings.hpp"
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -65,7 +66,7 @@ public:
             "{\"message\":{\"role\":\"assistant\",\"content\":\"part\"},\"done\":false}\n");
           return;
         }
-        if (requests.size() == 3 || requests.size() == 5)
+        if (requests.size() == 3 || requests.size() >= 5)
           socket->write(
             "{\"message\":{\"role\":\"assistant\",\"content\":\"second\"},\"done\":true}\n");
         else
@@ -220,19 +221,40 @@ int main(int argc, char** argv) {
             restored[5].toMap()["timestamp"].toLongLong() > 0, "Edited turn or time lost on reopen");
     qputenv("WUWE_RUNTIME_MODEL", "another-model");
     auto other = open();
-    check(!other->canSubmit(), "Completed conversation crossed provider profiles");
-    other->setDraftPrompt("private");
-    other->submit();
-    check(!other->running() && !other->createSession().isEmpty() && other->canSubmit(),
-      "New chat not available after profile change");
+    check(other->canSubmit() && other->activeSessionId() == ui->activeSessionId(),
+      "Reopened conversation locked after model change");
+    auto profile = provider_settings::environment();
+    profile.profileId = "saved";
+    ui->setWorkspaceFactory([&](const QString& folder, bool execution) {
+      return configured_backend(profile, temp.path(), folder, execution, nullptr, nullptr);
+    });
+    ui->reloadModel();
+    auto send = engine.rootObjects().first()->findChild<QObject*>("sendMessage");
+    check(send && send->property("enabled").toBool() && ui->draftPrompt() == "unsent" &&
+      ui->operationError().isEmpty(), "Model change blocked sending or lost draft");
+    click("sendMessage");
+    until([&] { return !ui->running(); }, "Continuation incomplete");
+    check(server.requests.size() == 6 && server.requests.back()["model"] == "another-model" &&
+      server.requests.back()["messages"].size() == 5, "Direct continuation lost context");
+    ui->setDraftPrompt("same profile");
+    profile.model = "third-model";
+    ui->reloadModel();
+    check(send->property("enabled").toBool(), "Switch disabled send");
+    click("sendMessage");
+    until([&] { return !ui->running(); }, "Switched chat did not finish");
+    check(server.requests.size() == 7 && server.requests.back()["model"] == "third-model" &&
+      server.requests.back()["messages"].size() == 7, "Send button did not continue on new model");
     auto legacy = std::make_shared<session_manager>(
       std::make_shared<file_session_store>(temp.filePath("legacy")));
     legacy->updateActive([](session_record& record) {
       record.messages = {{"user", "private"}, {"assistant", "answer"}};
     });
-    controller readOnly(desktop_backend(temp.path()), legacy);
-    check(!readOnly.canSubmit() && readOnly.messages().size() == 2,
-      "Unattributed legacy history should be read-only");
+    controller legacyChat(desktop_backend(temp.path()), legacy);
+    legacyChat.setDraftPrompt("follow up");
+    legacyChat.submit();
+    until([&] { return !legacyChat.running(); }, "Legacy chat did not finish");
+    check(server.requests.size() == 8 && server.requests.back()["messages"].size() == 3 &&
+      server.requests.back()["messages"][0]["content"] == "private", "Legacy conversation lost history");
     return 0;
   }
   catch (const std::exception& error) {

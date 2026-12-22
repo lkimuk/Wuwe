@@ -164,21 +164,16 @@ void controller::restore(bool keepDraft) {
   cancel_requested_ = poll_in_flight_ = false;
   read_pending_ = false;
   recovering_ = running_ = !active_run_id_.isEmpty();
-  // Older completed chats did not record their provider. Keep them readable,
-  // but never submit their history to a newly selected endpoint.
-  const auto identity = backend_ ? QString::fromStdString(backend_->identity()) : QString{};
-  profile_mismatch_ = backend_ && record->host_identity != identity &&
-    (!record->host_identity.isEmpty() || !messages_.empty());
+  // History belongs to the chat. Only unfinished runs need their original Host.
+  const bool wrongHost = recovering_ && (!backend_ || record->host_identity != QString::fromStdString(backend_->identity()));
   QString connectionError;
   if (!workspaceConnected()) {
     running_ = recovering_ = false;
     connectionError = tr("Workspace disconnected");
-  } else if (profile_mismatch_ || (recovering_ && !backend_)) {
+  } else if (wrongHost) {
     running_ = recovering_ = false;
-    connectionError = active_run_id_.isEmpty() ? tr("Different profile. Start a new chat.")
-                                       : tr("Restore the original provider and model to recover this run.");
-  }
-  else if (recovering_) {
+    connectionError = tr("Restore the original provider and model to recover this run.");
+  } else if (recovering_) {
     if (status_ != "cancelled") status_ = "recovering";
     poll_timer_.start(0);
   }
@@ -200,8 +195,6 @@ void controller::present() {
 
 void controller::save() try {
   sessions_->updateActive([&](session_record& session) {
-    if (backend_ && !profile_mismatch_)
-      session.host_identity = QString::fromStdString(backend_->identity());
     session.messages = messages_;
     session.active_run_id = active_run_id_;
     session.status = status_;
@@ -280,7 +273,7 @@ bool controller::removeSession(const QString& id) {
       return false;
     connections_.remove(id);
     if (wasActive) restore();
-    else if (!profile_mismatch_ && workspaceConnected()) setOperationError({});
+    else if (active_run_id_.isEmpty() && workspaceConnected()) setOperationError({});
     return true;
   } catch (...) {
     setOperationError(tr("Cannot delete the chat. Check file access and try again."));

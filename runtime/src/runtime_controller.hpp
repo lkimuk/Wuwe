@@ -62,7 +62,7 @@ public:
   bool readPending() const { return read_pending_; }
   Q_INVOKABLE void retryRead();
   bool canSubmit() const {
-    return !save_pending_ && backend_ && !profile_mismatch_ && !running_ && active_run_id_.isEmpty();
+    return !save_pending_ && backend_ && !running_ && active_run_id_.isEmpty();
   }
   QString approvalText() const;
   bool approved() const;
@@ -103,7 +103,6 @@ private:
   bool execution_enabled_ {};
   bool refresh_services_ {};
   bool model_change_pending_ {};
-  bool profile_mismatch_ {};
   std::shared_ptr<backend> backend_;
   std::shared_ptr<session_manager> sessions_;
   QString draft_prompt_;

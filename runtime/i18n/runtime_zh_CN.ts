@@ -1113,10 +1113,6 @@
         <translation>工作区已断开</translation>
     </message>
     <message>
-        <source>Different profile. Start a new chat.</source>
-        <translation>当前模型配置不同，请新建会话。</translation>
-    </message>
-    <message>
         <source>Restore the original provider and model to recover this run.</source>
         <translation>请恢复原模型服务和模型以继续此任务。</translation>
     </message>

@@ -272,9 +272,9 @@ int main(int argc, char** argv) try {
   check(models.selectModelProfile(secondProfile).isEmpty() && reloads == 1 && live.running(), "switched a suspended run");
   live.decide(true);
   until([&] { return !live.running(); });
-  check(server.chat.back().at("model") == "alpha" && reloads == 2 && !live.canSubmit(), "run crossed model boundary");
+  check(server.chat.back().at("model") == "alpha" && reloads == 2 && live.canSubmit(), "run crossed model boundary");
   check(models.selectModelProfile(firstProfile).isEmpty() && live.canSubmit(), "original chat not restored");
-  check(models.selectModelProfile(secondProfile).isEmpty() && !live.canSubmit(), "old history exposed");
+  check(models.selectModelProfile(secondProfile).isEmpty() && live.canSubmit(), "profile change locked the current chat");
   check(!live.createSession().isEmpty() && live.canSubmit(), "new model unavailable");
   live.setDraftPrompt("second draft");
   live.submit();
