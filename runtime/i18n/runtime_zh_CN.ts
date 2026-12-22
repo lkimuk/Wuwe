@@ -144,8 +144,16 @@
         <translation>在新会话中打开文件夹</translation>
     </message>
     <message>
-        <source>Chat only</source>
-        <translation>仅聊天</translation>
+        <source>Add images</source>
+        <translation>添加图片</translation>
+    </message>
+    <message>
+        <source>Add attachment</source>
+        <translation>添加附件</translation>
+    </message>
+    <message>
+        <source>%1 images</source>
+        <translation>%1 张图片</translation>
     </message>
     <message>
         <source>Disconnect</source>
@@ -162,6 +170,49 @@
     <message>
         <source>Send</source>
         <translation>发送</translation>
+    </message>
+</context>
+<context>
+    <name>ConversationSearchWindow</name>
+    <message>
+        <source>Search conversations</source>
+        <translation>搜索会话</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>Search titles, folders or messages</source>
+        <translation>搜索标题、文件夹或消息内容</translation>
+    </message>
+    <message>
+        <source>Clear search</source>
+        <translation>清空搜索</translation>
+    </message>
+    <message>
+        <source>%1 conversations</source>
+        <translation>%1 个会话</translation>
+    </message>
+    <message>
+        <source>Chat</source>
+        <translation>对话</translation>
+    </message>
+    <message>
+        <source>No matching conversations</source>
+        <translation>没有匹配的会话</translation>
+    </message>
+    <message>
+        <source>No conversations yet</source>
+        <translation>暂无会话</translation>
+    </message>
+    <message>
+        <source>Wait for the current response to finish</source>
+        <translation>请等待当前回复结束</translation>
+    </message>
+    <message>
+        <source>↑ ↓ Select    Enter Open    Esc Close</source>
+        <translation>↑ ↓ 选择    Enter 打开    Esc 关闭</translation>
     </message>
 </context>
 <context>
@@ -183,16 +234,16 @@
         <translation>会话</translation>
     </message>
     <message>
-        <source>Search chats</source>
+        <source>Search conversations</source>
         <translation>搜索会话</translation>
     </message>
     <message>
-        <source>Search titles and folders</source>
-        <translation>搜索标题或文件夹</translation>
+        <source>Rename</source>
+        <translation>重命名</translation>
     </message>
     <message>
-        <source>No matching chats</source>
-        <translation>未找到匹配的会话</translation>
+        <source>Delete</source>
+        <translation>删除</translation>
     </message>
     <message>
         <source>No recent chats</source>
@@ -203,16 +254,62 @@
         <translation>待处理</translation>
     </message>
     <message>
+        <source>Rename conversation</source>
+        <translation>重命名会话</translation>
+    </message>
+    <message>
         <source>Chat actions</source>
         <translation>会话操作</translation>
     </message>
     <message>
-        <source>Delete chat</source>
-        <translation>删除会话</translation>
-    </message>
-    <message>
         <source>Settings</source>
         <translation>设置</translation>
+    </message>
+</context>
+<context>
+    <name>ImageAttachments</name>
+    <message>
+        <source>Images (%1)</source>
+        <translation>图片 (%1)</translation>
+    </message>
+    <message>
+        <source>Choose a local image file.</source>
+        <translation>请选择本地图片文件。</translation>
+    </message>
+    <message>
+        <source>Cannot open image. Choose a file up to 20 MB.</source>
+        <translation>无法打开图片，请选择不超过 20 MB 的文件。</translation>
+    </message>
+    <message>
+        <source>This image format is not supported. Try PNG or JPEG.</source>
+        <translation>不支持该图片格式，请尝试 PNG 或 JPEG。</translation>
+    </message>
+    <message>
+        <source>Invalid image or resolution too high.</source>
+        <translation>图片无效或分辨率过高。</translation>
+    </message>
+    <message>
+        <source>Cannot attach image. Check storage and the limit of 8 images or 20 MB per message.</source>
+        <translation>无法添加图片。请检查存储空间，每条消息最多 8 张图片，合计不超过 20 MB。</translation>
+    </message>
+</context>
+<context>
+    <name>ImageStrip</name>
+    <message>
+        <source>Preview image %1</source>
+        <translation>预览第 %1 张图片</translation>
+    </message>
+    <message>
+        <source>Missing</source>
+        <translation>图片丢失</translation>
+    </message>
+    <message>
+        <source>Remove image</source>
+        <translation>移除图片</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
     </message>
 </context>
 <context>
@@ -487,6 +584,10 @@
     <message>
         <source>Approve once</source>
         <translation>仅允许本次</translation>
+    </message>
+    <message>
+        <source>Release to attach images</source>
+        <translation>松开以添加图片</translation>
     </message>
     <message>
         <source>Chat not saved. Check storage before switching chats.</source>
@@ -967,6 +1068,10 @@
 <context>
     <name>Transcript</name>
     <message>
+        <source>Image</source>
+        <translation>图片</translation>
+    </message>
+    <message>
         <source>Yesterday</source>
         <translation>昨天</translation>
     </message>
@@ -1133,8 +1238,16 @@
         <translation>无法切换会话，请检查存储空间和权限。</translation>
     </message>
     <message>
+        <source>Cannot rename the chat. Check storage and try again.</source>
+        <translation>无法重命名会话，请检查存储权限后重试。</translation>
+    </message>
+    <message>
         <source>Cannot delete the chat. Check file access and try again.</source>
         <translation>无法删除会话，请检查文件访问权限后重试。</translation>
+    </message>
+    <message>
+        <source>Cannot read the attached image. Nothing was sent.</source>
+        <translation>无法读取附件图片，消息未发送。</translation>
     </message>
     <message>
         <source>Cannot save the message. Nothing was sent. Check storage and try again.</source>
@@ -1405,6 +1518,13 @@
     <message>
         <source>Use unique environment variable names, not values.</source>
         <translation>请填写不重复的环境变量名，不要填写变量值。</translation>
+    </message>
+</context>
+<context>
+    <name>wuwe::runtime::session_manager</name>
+    <message>
+        <source>Image</source>
+        <translation>图片</translation>
     </message>
 </context>
 </TS>
