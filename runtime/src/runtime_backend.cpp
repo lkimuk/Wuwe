@@ -70,13 +70,19 @@ void host_backend::poll(
     return;
   const auto run = service_->get_run({ .request_id = next_id("request") }, { .run_id = run_id });
   if (!run) {
-    callback(failure(run.error_if()->message));
+    // A failed read is not evidence that execution failed. Only an absent run
+    // (e.g. a crash before create_run) has no durable state to reconnect to.
+    auto snapshot = failure(run.error_if()->message);
+    snapshot.preserve_run = run.error_if()->code != agent::host::host_error_code::not_found;
+    callback(std::move(snapshot));
     return;
   }
   const auto events = service_->list_events(
     { .request_id = next_id("request") }, { .run_id = run_id, .after_sequence = after_sequence });
   if (!events) {
-    callback(failure(events.error_if()->message));
+    const auto& view = *run.value_if();
+    callback({ .run_id = run_id, .status = agent::runtime::to_string(view.status),
+      .error = events.error_if()->message, .revision = view.revision, .preserve_run = true });
     return;
   }
   const auto& view = *run.value_if();
@@ -153,8 +159,11 @@ void host_backend::cancel(
   }
   if (result.value_if()->status != agent::runtime::agent_run_status::cancelled)
     callback({ .run_id = run_id, .status = "running" });
-  else
-    callback(submission_snapshot(*result.value_if(), {}));
+  else {
+    auto snapshot = submission_snapshot(*result.value_if(), {});
+    snapshot.drain_events = true;
+    callback(std::move(snapshot));
+  }
 }
 
 void unavailable_backend::submit(run_request, run_callback callback) {

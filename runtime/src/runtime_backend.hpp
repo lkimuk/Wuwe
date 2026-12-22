@@ -30,6 +30,7 @@ struct run_snapshot {
   std::vector<agent::host::host_event> events;
   std::optional<agent::host::approval_view> approval;
   bool preserve_run { false };
+  bool drain_events { false };
 };
 
 using run_callback = std::function<void(run_snapshot)>;

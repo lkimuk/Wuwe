@@ -12,6 +12,7 @@ namespace runtime = wuwe::agent::runtime;
 
 class recording_service final : public host::agent_host_service {
 public:
+  bool fail_read {}, fail_events {};
   int create_calls {};
   int get_calls {};
   int cancel_calls {};
@@ -32,11 +33,13 @@ public:
   host::host_result<host::run_view> get_run(
     const host::host_call_context&, const host::get_run_request& request) override {
     ++get_calls;
+    if (fail_read) return host::host_result<host::run_view>::failure({.code = host::host_error_code::unavailable});
     host::run_view view {
       .run_id = request.run_id,
       .revision = revision,
       .status = runtime::agent_run_status::running,
     };
+    if (cancel_calls) view.status = runtime::agent_run_status::cancelled;
     view.context.conversation_id = "conversation-host";
     return host::host_result<host::run_view>::success(std::move(view));
   }
@@ -70,6 +73,7 @@ public:
   host::host_result<host::event_page> list_events(
     const host::host_call_context&, const host::list_events_request& request) override {
     ++event_calls;
+    if (fail_events) return host::host_result<host::event_page>::failure({.code = host::host_error_code::internal});
     return host::host_result<host::event_page>::success({
       .events = {
         { .run_id = request.run_id, .sequence = request.after_sequence + 1,
@@ -114,6 +118,12 @@ void host_backend_uses_typed_host_contract() {
   });
   require(service->cancel_calls == 1 && cancelled.status == "cancelled" && cancelled.revision == 4,
     "host backend should pass optimistic revision cancellation");
+  service->fail_events = true;
+  backend.poll(submitted.run_id, 5, [&](auto value) { polled = std::move(value); });
+  require(polled.preserve_run && polled.status == "cancelled", "event failure discarded Host outcome");
+  service->fail_read = true;
+  backend.poll(submitted.run_id, 5, [&](auto value) { polled = std::move(value); });
+  require(polled.preserve_run, "transient run lookup marked execution failed");
 }
 
 } // namespace
