@@ -2,6 +2,7 @@
 #define WUWE_RUNTIME_SESSION_HPP
 
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 
 #include <cstdint>
@@ -18,6 +19,7 @@ struct session_message {
   QString state;
   QString tool_name;
   qint64 started_at {};
+  QStringList image_ids; // Opaque local attachment IDs, never source paths or bytes.
 };
 
 struct session_record {

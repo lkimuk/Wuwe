@@ -31,7 +31,10 @@ QVariantMap session_manager::toVariant(const session_record& session) {
   if (title == "New session" || title.isEmpty()) {
     const auto first = std::find_if(session.messages.begin(), session.messages.end(),
       [](const auto& message) { return message.role == "user"; });
-    if (first != session.messages.end()) title = first->content.left(128).simplified();
+    if (first != session.messages.end()) {
+      title = first->content.left(128).simplified();
+      if (title.isEmpty() && !first->image_ids.isEmpty()) title = tr("Image");
+    }
   }
   return {
     { QStringLiteral("id"), session.id },
@@ -108,6 +111,15 @@ bool session_manager::select(const QString& id) {
   lock.unlock();
   emit activeSessionChanged();
   return true;
+}
+
+QStringList session_manager::imageIds(const QString& id) const {
+  std::scoped_lock lock(mutex_);
+  QStringList ids;
+  for (const auto& chat : sessions_)
+    if (chat.id == id)
+      for (const auto& row : chat.messages) ids.append(row.image_ids);
+  return ids;
 }
 
 bool session_manager::remove(const QString& id) {

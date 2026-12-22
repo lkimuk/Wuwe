@@ -30,6 +30,7 @@ public:
   Q_INVOKABLE QString create(const QString& title = {});
   QString createWorkspace(const QString& title, const QString& folder, bool execution);
   Q_INVOKABLE bool select(const QString& id);
+  QStringList imageIds(const QString& id) const;
   // Returns false for missing sessions or runs awaiting completion/recovery.
   Q_INVOKABLE bool remove(const QString& id);
 

@@ -28,6 +28,7 @@ QJsonObject toJson(const session_record& session) {
     if (!message.state.isEmpty()) item.insert("state", message.state);
     if (!message.tool_name.isEmpty()) item.insert("toolName", message.tool_name);
     if (message.started_at > 0) item.insert("startedAt", message.started_at);
+    if (!message.image_ids.isEmpty()) item.insert("imageIds", QJsonArray::fromStringList(message.image_ids));
     messages.append(item);
   }
   return {
@@ -71,6 +72,14 @@ session_record fromJson(const QJsonObject& object) {
       .tool_name = message.value("toolName").toString(),
       .started_at = message.value("startedAt").toInteger(),
     });
+    auto& row = session.messages.back();
+    if (row.role == "user") {
+      static const QRegularExpression validId(QStringLiteral("^[a-f0-9]{32}$"));
+      for (const auto& image : message.value("imageIds").toArray()) {
+        if (row.image_ids.size() == 8) break;
+        if (validId.match(image.toString()).hasMatch()) row.image_ids.append(image.toString());
+      }
+    }
   }
   if (session.id.isEmpty() || session.conversation_id.isEmpty())
     throw std::runtime_error("session file is missing required identity");
