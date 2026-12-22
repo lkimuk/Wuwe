@@ -233,6 +233,14 @@ int main(int argc, char** argv) try {
   check(server.calls == 1, "discovery silently authorized execution");
   allow("MCP_REPLY");
   check(server.calls == 2 && ui.messages().last().toMap().value("content") == "finished", "combined result");
+  review("knowledge_search", {{"query", "cancel before invocation"}});
+  const auto beforeCancel = server.embeddings;
+  ui.cancel();
+  until([&] { return !ui.running(); });
+  const auto cancelled = ui.messages().last().toMap();
+  check(cancelled["state"] == "cancelled" && cancelled["startedAt"].toLongLong() > 0 &&
+    cancelled["timestamp"].toLongLong() >= cancelled["startedAt"].toLongLong() &&
+    server.embeddings == beforeCancel, "cancel did not drain the terminal event safely");
   check(settings.clearKnowledge().isEmpty() && !settings.hasKnowledge(), "clear index");
   // Rebind the production Host without recreating the controller or its sessions.
   qunsetenv("WUWE_RUNTIME_PROVIDER");

@@ -9,6 +9,8 @@
 #include <QVariantMap>
 #include <QtConcurrent/QtConcurrentRun>
 
+#include <algorithm>
+#include <chrono>
 #include <stdexcept>
 #include <utility>
 
@@ -43,9 +45,10 @@ void controller::setDraftPrompt(const QString& value) {
 QVariantList controller::messages() const {
   QVariantList result;
   for (const auto& m : messages_)
-    result.append(QVariantMap { { "role", m.role }, { "content", m.content }, { "timestamp", m.timestamp } });
-  if (!partial_.isEmpty())
-    result.append(QVariantMap { { "role", "assistant" }, { "content", partial_ }, { "streaming", true } });
+    result.append(QVariantMap { { "role", m.role }, { "content", m.content }, { "timestamp", m.timestamp },
+      { "state", m.state }, { "toolName", m.tool_name }, { "startedAt", m.started_at } });
+  if (!partial_.isEmpty() && status_ != "cancelled")
+    result.append(QVariantMap { { "role", "assistant" }, { "content", partial_ }, { "streaming", running_ } });
   return result;
 }
 
@@ -155,6 +158,7 @@ void controller::restore(bool keepDraft) {
   partial_.clear();
   approval_.reset();
   cancel_requested_ = poll_in_flight_ = false;
+  read_pending_ = false;
   recovering_ = running_ = !active_run_id_.isEmpty();
   // Older completed chats did not record their provider. Keep them readable,
   // but never submit their history to a newly selected endpoint.
@@ -170,11 +174,12 @@ void controller::restore(bool keepDraft) {
                                        : tr("Restore the original provider and model to recover this run.");
   }
   else if (recovering_) {
-    status_ = "recovering";
+    if (status_ != "cancelled") status_ = "recovering";
     poll_timer_.start(0);
   }
   else if (status_ == "submitting" || status_ == "running" || status_ == "waiting_for_approval") {
     status_ = "interrupted";
+    messages_.push_back({ "system", tr("Run interrupted."), 0, status_ });
     save();
   }
   if (!keepDraft) setDraftPrompt({});
@@ -215,6 +220,15 @@ void controller::retrySave() {
   if (!save_pending_) return;
   save();
   if (!save_pending_ && !running_ && model_change_pending_) reloadModel();
+}
+
+void controller::retryRead() {
+  if (!read_pending_ || save_pending_ || running_ || !backend_ || active_run_id_.isEmpty()) return;
+  read_pending_ = false;
+  running_ = true;
+  if (status_ != "cancelled") status_ = "recovering";
+  schedulePoll();
+  present();
 }
 
 QString controller::createSession(const QString& title) {
@@ -359,7 +373,7 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
 }
 
 void controller::cancel() {
-  if (!running_ || !backend_)
+  if (!running_ || !backend_ || status_ == "cancelled")
     return;
   if (poll_in_flight_) {
     cancel_requested_ = true;
@@ -399,62 +413,94 @@ void controller::applySnapshot(run_snapshot snapshot) {
   const auto before = messages_.size();
   const auto oldPartial = partial_;
   const auto oldStatus = status_;
-  if (recovering_ && !snapshot.preserve_run) {
+  // Cancellation is final even while we drain its presentation events. A read
+  // failure pauses the cursor; retry only polls, never replays the operation.
+  const bool cancelled = status_ == "cancelled" || snapshot.status == "cancelled";
+  if (snapshot.preserve_run || (cancelled && snapshot.status == "failed")) {
+    running_ = cancel_requested_ = false;
+    read_pending_ = !active_run_id_.isEmpty();
+    if (cancelled) {
+      partial_.clear();
+      status_ = "cancelled";
+      save();
+    } else {
+      status_ = QString::fromStdString(snapshot.error);
+    }
+    if (!save_pending_ && model_change_pending_) reloadModel();
+    else present();
+    return;
+  }
+  if (recovering_) {
     // Reconstruct this turn's presentation only, never repeat a tool invocation.
     while (!messages_.empty() && messages_.back().role != "user")
       messages_.pop_back();
     recovering_ = false;
   }
+  qint64 finished = 0;
   for (const auto& event : snapshot.events) {
     if (event.sequence <= event_sequence_)
       continue;
     event_sequence_ = event.sequence;
+    const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(
+      event.timestamp.time_since_epoch()).count();
+    const auto time = millis > 0 ? millis : QDateTime::currentMSecsSinceEpoch();
+    if (agent::runtime::terminal(event.status)) finished = time;
     if (event.type == "model_started")
       partial_.clear();
     if (event.type == "model_content_delta")
       partial_ += QString::fromStdString(event.data.value("delta", ""));
     if (event.type == "assistant_message") {
       partial_.clear();
-      messages_.push_back({ "assistant", QString::fromStdString(event.data.value("content", "")), QDateTime::currentMSecsSinceEpoch() });
+      messages_.push_back({ "assistant", QString::fromStdString(event.data.value("content", "")), time, "completed" });
     }
     if (!workspace_.isEmpty() && (event.type == "approval_required" || event.type == "approval_granted" || event.type == "approval_denied")) {
       const auto label = event.type == "approval_required" ? tr("Review: ") + QString::fromStdString(event.data.value("tool_name", "tool")) :
         (event.type == "approval_granted" ? tr("Approved once") : tr("Denied"));
-      messages_.push_back({"tool", label});
+      messages_.push_back({"tool", label, time, QString::fromStdString(event.type),
+        QString::fromStdString(event.data.value("tool_name", ""))});
     }
     if (event.type == "tool_started" || event.type == "tool_completed" ||
         event.type == "tool_result_admitted") {
       partial_.clear();
-      auto name = QString::fromStdString(event.data.value("tool_name", "tool"));
-      if (event.data.contains("exit_code")) name += tr(" (exit %1)").arg(QString::fromStdString(event.data.at("exit_code").get<std::string>()));
-      const auto label =
-        event.type == "tool_started"
-          ? tr("Started: ")
-          : (event.data.value("succeeded", true) ? tr("Completed: ") : tr("Failed: "));
-      if (event.type != "tool_completed" || messages_.empty() || messages_.back().role != "tool" ||
-          messages_.back().content.startsWith(tr("Started: ")))
-        messages_.push_back({ "tool", label + name });
+      const auto name = QString::fromStdString(event.data.value("tool_name", "tool"));
+      const bool started = event.type == "tool_started";
+      const bool success = event.data.value("succeeded", true);
+      const auto state = started ? "started" : success ? "completed" : "failed";
+      auto label = (started ? tr("Started: ") : success ? tr("Completed: ") : tr("Failed: ")) + name;
+      if (event.data.contains("exit_code"))
+        label += tr(" (exit %1)").arg(QString::fromStdString(event.data.at("exit_code").get<std::string>()));
+      const bool paired = !messages_.empty() && messages_.back().role == "tool" &&
+        messages_.back().state == "started" && messages_.back().tool_name == name;
+      if (event.type != "tool_completed" || paired || messages_.empty() || messages_.back().role != "tool")
+        messages_.push_back({ "tool", label, time, state, name, !started && paired ? messages_.back().timestamp : 0 });
     }
   }
   event_sequence_ = (std::max)(event_sequence_, snapshot.next_sequence);
-  status_ = snapshot.has_more ? QStringLiteral("running") : QString::fromStdString(snapshot.status);
-  running_ = status_ == "created" || status_ == "running" || status_ == "waiting_for_approval";
-  if (status_ == "waiting_for_approval")
-    approval_ = snapshot.approval;
-  if (!snapshot.error.empty() && !snapshot.preserve_run && !snapshot.has_more)
-    messages_.push_back({ "system", QString::fromStdString(snapshot.error) });
+  const bool draining = snapshot.has_more || snapshot.drain_events;
+  status_ = cancelled ? QStringLiteral("cancelled") : draining ? QStringLiteral("running")
+    : QString::fromStdString(snapshot.status);
+  running_ = draining || status_ == "created" || status_ == "running" || status_ == "waiting_for_approval";
+  if (cancelled) cancel_requested_ = false;
+  if (status_ == "waiting_for_approval") approval_ = snapshot.approval;
   if (!running_) {
     partial_.clear();
     cancel_requested_ = false;
-    if (!snapshot.preserve_run)
-      active_run_id_.clear();
-    else
-      status_ = QString::fromStdString(snapshot.error);
-    if (snapshot.status == "cancelled" && snapshot.error.empty())
-      messages_.push_back({ "system", tr("Run cancelled.") });
+    active_run_id_.clear();
+    if (!finished) finished = QDateTime::currentMSecsSinceEpoch();
+    const auto lastUser = std::find_if(messages_.rbegin(), messages_.rend(),
+      [](const auto& m) { return m.role == "user"; });
+    const auto start = lastUser == messages_.rend() ? 0 : lastUser->timestamp;
+    if (status_ == "completed" && !messages_.empty() && messages_.back().role == "assistant") {
+      messages_.back().started_at = start;
+    } else {
+      auto text = QString::fromStdString(snapshot.error);
+      if (cancelled) text = tr("Run cancelled.");
+      else if (text.isEmpty() && status_ != "completed") text = tr("Run failed.");
+      messages_.push_back({ "system", text, finished, status_, {}, start });
+    }
   }
-  if (!snapshot.preserve_run &&
-      (!running_ || approval_ || previous != revision_ || before != messages_.size()))
+  if (!running_ || approval_ || previous != revision_ || before != messages_.size() ||
+      (cancelled && oldStatus != status_))
     save();
   if (!running_ && !save_pending_ && model_change_pending_) {
     reloadModel();
@@ -463,7 +509,7 @@ void controller::applySnapshot(run_snapshot snapshot) {
   if (running_ && cancel_requested_)
     cancel();
   else if (running_ && !approval_)
-    poll_timer_.start(snapshot.has_more ? 0 : 120);
+    poll_timer_.start(draining ? 0 : 120);
   if (!running_ || before != messages_.size() || oldPartial != partial_ || oldStatus != status_ ||
       approval_)
     present();
