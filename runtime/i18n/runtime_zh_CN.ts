@@ -8,6 +8,18 @@
         <translation>已运行 %1</translation>
     </message>
     <message>
+        <source>Interrupted</source>
+        <translation>已中断</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>失败</translation>
+    </message>
+    <message>
+        <source>Activity</source>
+        <translation>活动记录</translation>
+    </message>
+    <message>
         <source>Failed after %1</source>
         <translation>运行 %1 后失败</translation>
     </message>
@@ -18,6 +30,10 @@
     <message>
         <source>Worked for %1</source>
         <translation>用时 %1</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 毫秒</translation>
     </message>
     <message>
         <source>Thinking…</source>
@@ -471,6 +487,26 @@
     <message>
         <source>Approve once</source>
         <translation>仅允许本次</translation>
+    </message>
+    <message>
+        <source>Chat not saved. Check storage before switching chats.</source>
+        <translation>会话尚未保存，请检查存储后再切换会话。</translation>
+    </message>
+    <message>
+        <source>Cancelled. Could not load the final events.</source>
+        <translation>已取消。未能加载最后的运行记录。</translation>
+    </message>
+    <message>
+        <source>Could not read the run. Retry to refresh.</source>
+        <translation>无法读取运行记录，请重试。</translation>
+    </message>
+    <message>
+        <source>Retry save</source>
+        <translation>重试保存</translation>
+    </message>
+    <message>
+        <source>Retry read</source>
+        <translation>重新读取</translation>
     </message>
 </context>
 <context>
@@ -1085,8 +1121,28 @@
         <translation>请恢复原模型服务和模型以继续此任务。</translation>
     </message>
     <message>
+        <source>Run interrupted.</source>
+        <translation>运行已中断。</translation>
+    </message>
+    <message>
         <source>Cannot load service configuration.</source>
         <translation>无法加载服务配置。</translation>
+    </message>
+    <message>
+        <source>Cannot create the chat. Check storage and permissions.</source>
+        <translation>无法创建会话，请检查存储空间和权限。</translation>
+    </message>
+    <message>
+        <source>Cannot switch chats. Check storage and permissions.</source>
+        <translation>无法切换会话，请检查存储空间和权限。</translation>
+    </message>
+    <message>
+        <source>Cannot delete the chat. Check file access and try again.</source>
+        <translation>无法删除会话，请检查文件访问权限后重试。</translation>
+    </message>
+    <message>
+        <source>Cannot save the message. Nothing was sent. Check storage and try again.</source>
+        <translation>消息保存失败，尚未发送。请检查存储空间后重试。</translation>
     </message>
     <message>
         <source>Review: </source>
@@ -1103,6 +1159,10 @@
     <message>
         <source> (exit %1)</source>
         <translation>（退出码 %1）</translation>
+    </message>
+    <message>
+        <source>Run failed.</source>
+        <translation>运行失败。</translation>
     </message>
     <message>
         <source>Started: </source>
