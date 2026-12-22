@@ -21,6 +21,8 @@ using wuwe::runtime::run_snapshot;
 class fake_session_store final : public wuwe::runtime::session_store {
 public:
   std::vector<wuwe::runtime::session_record> records;
+  bool failSave {}, failSelection {};
+  QString failRemoval;
   QString active;
   std::vector<wuwe::runtime::session_record> list() const override {
     return records;
@@ -35,9 +37,11 @@ public:
     return active;
   }
   void setLastActiveSessionId(const QString& id) override {
+    if (failSelection) throw std::runtime_error("selection failed");
     active = id;
   }
   void save(const wuwe::runtime::session_record& session) override {
+    if (failSave) throw std::runtime_error("write failed");
     for (auto& record : records)
       if (record.id == session.id) {
         record = session;
@@ -46,12 +50,14 @@ public:
     records.push_back(session);
   }
   void remove(const QString& id) override {
+    if (id == failRemoval) throw std::runtime_error("file locked");
     std::erase_if(records, [&](const auto& record) { return record.id == id; });
   }
 };
 
 class fake_backend final : public backend {
 public:
+  int submissions {};
   run_request submitted;
   std::string cancelled_id;
   std::uint64_t cancelled_revision {};
@@ -61,6 +67,7 @@ public:
   std::uint64_t last_poll_sequence {};
 
   void submit(run_request request, run_callback callback) override {
+    ++submissions;
     submitted = std::move(request);
     submit_callback = std::move(callback);
   }
@@ -94,11 +101,124 @@ void wait_for(std::chrono::milliseconds duration) {
     QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
 }
 
+void storage_failures_do_not_publish_partial_changes() {
+  auto store = std::make_shared<fake_session_store>();
+  auto sessions = std::make_shared<wuwe::runtime::session_manager>(store);
+  auto backend = std::make_shared<fake_backend>();
+  wuwe::runtime::controller ui(backend, sessions);
+  const auto first = ui.activeSessionId();
+  const auto second = ui.createSession();
+  ui.setDraftPrompt("draft");
+  store->failSelection = true;
+  require(!ui.selectSession(first) && ui.createSession().isEmpty() && ui.activeSessionId() == second &&
+    store->records.size() == 2 && sessions->sessions().size() == 2, "failed selection changed catalog");
+  store->failSelection = false;
+  store->failRemoval = first;
+  require(!ui.removeSession(first) && sessions->contains(first), "failed removal disappeared");
+  store->failRemoval.clear();
+  require(ui.removeSession(first) && ui.draftPrompt() == "draft" && ui.activeSessionId() == second,
+    "removing an unrelated session reset the draft");
+  store->failRemoval = second;
+  require(!ui.removeSession(second) && store->active == second && sessions->contains(second) &&
+    store->records.size() == 1 && store->load(second), "failed last removal lost session");
+  store->failSave = true;
+  ui.submit();
+  QThreadPool::globalInstance()->waitForDone();
+  require(ui.canSubmit() && ui.messages().isEmpty() && ui.draftPrompt() == "draft" && !backend->submissions,
+    "an unsaved turn reached the backend");
+  store->failSave = false;
+  ui.submit();
+  QThreadPool::globalInstance()->waitForDone();
+  store->failSave = true;
+  backend->submit_callback({ .status = "completed", .events = {
+    {.sequence = 1, .type = "assistant_message", .data = {{"content", "answer"}}} } });
+  process_events();
+  require(ui.savePending() && !ui.running() && !ui.canSubmit() && ui.messages().size() == 2 &&
+    ui.createSession().isEmpty() && sessions->active()->messages.size() == 1, "lost unsaved answer");
+  ui.retrySave();
+  require(ui.savePending(), "failed retry cleared warning");
+  store->failSave = false;
+  ui.retrySave();
+  require(!ui.savePending() && ui.canSubmit() && sessions->active()->messages.size() == 2 &&
+    backend->submissions == 1, "retry repeated the request or lost the result");
+  store->failSave = true;
+  ui.setDraftPrompt("keep");
+  require(!ui.editUserMessage(0, "replacement") && ui.draftPrompt() == "keep" && ui.canSubmit() &&
+    ui.messages().first().toMap()["content"] == "draft" && ui.messages().last().toMap()["content"] == "answer",
+    "failed edit truncated history");
+  store->failSave = false;
+  ui.submit();
+  QThreadPool::globalInstance()->waitForDone();
+  require(backend->submissions == 2, "failed edit sent to Host");
+  const auto start = std::chrono::system_clock::now();
+  backend->submit_callback({ .status = "failed", .error = "fixture", .events = {
+    {.sequence = 1, .type = "tool_started", .timestamp = start, .data = {{"tool_name", "clock"}}},
+    {.sequence = 2, .type = "tool_result_admitted", .timestamp = start + std::chrono::milliseconds(150),
+      .data = {{"tool_name", "clock"}, {"succeeded", false}, {"arguments", "private"}}},
+    {.sequence = 3, .type = "run_failed", .status = wuwe::agent::runtime::agent_run_status::failed,
+      .timestamp = start + std::chrono::seconds(2)} } });
+  process_events();
+  const auto messages = ui.messages();
+  const auto tool = messages.at(4).toMap();
+  require(tool["state"] == "failed" && tool["toolName"] == "clock" && !tool.contains("arguments") &&
+    tool["timestamp"].toLongLong() - tool["startedAt"].toLongLong() == 150 &&
+    messages.last().toMap()["state"] == "failed" && messages[1].toMap()["state"] == "completed",
+    "historical run or public tool state overwritten");
+}
+
+void read_recovery_does_not_repeat_execution() {
+  auto store = std::make_shared<fake_session_store>();
+  auto sessions = std::make_shared<wuwe::runtime::session_manager>(store);
+  auto host = std::make_shared<fake_backend>();
+  wuwe::runtime::controller ui(host, sessions);
+  ui.setDraftPrompt("unsent");
+  require(ui.selectSession(ui.activeSessionId()) && ui.draftPrompt() == "unsent", "same session lost draft");
+  std::vector<bool> changes;
+  QObject::connect(&ui, &wuwe::runtime::controller::savePendingChanged, [&] { changes.push_back(ui.savePending()); });
+  const auto waitPoll = [&] {
+    wait_for(std::chrono::milliseconds(220));
+    QThreadPool::globalInstance()->waitForDone();
+    require(bool(host->poll_callback), "expected a read");
+    return std::move(host->poll_callback);
+  };
+  ui.submit();
+  QThreadPool::globalInstance()->waitForDone();
+  store->failSave = true;
+  host->submit_callback({.run_id = "drain", .status = "running", .revision = 1, .events = {
+    {.sequence = 1, .type = "model_content_delta", .data = {{"delta", "preview"}}} }});
+  auto poll = waitPoll();
+  store->failSave = false;
+  // Only the revision changes: neither the message list nor the run state can refresh the binding.
+  poll({.status = "running", .revision = 2});
+  process_events();
+  require(changes == std::vector<bool>{true, false} && !ui.savePending(), "automatic recovery notification lost");
+  ui.cancel();
+  QThreadPool::globalInstance()->waitForDone();
+  host->cancel_callback({.status = "cancelled", .revision = 3, .drain_events = true});
+  waitPoll()({.status = "cancelled", .next_sequence = 5, .has_more = true});
+  waitPoll()({.status = "failed", .error = "read unavailable"});
+  process_events();
+  require(ui.messages().size() == 1 && ui.readPending() && !ui.running() && !ui.canSubmit() && ui.status() == "cancelled" &&
+    sessions->active()->status == "cancelled" && sessions->active()->active_run_id == "drain",
+    "read failure overwrote cancellation");
+  ui.retryRead();
+  ui.retryRead();
+  auto recovered = waitPoll();
+  require(host->last_poll_sequence == 5, "retry reset the event cursor");
+  recovered({.status = "cancelled", .revision = 3, .next_sequence = 6});
+  process_events();
+  require(ui.canSubmit() && !ui.readPending() && sessions->active()->active_run_id.isEmpty() &&
+    ui.messages().last().toMap()["state"] == "cancelled" && host->submissions == 1,
+    "retry replayed or failed to close cancelled run");
+}
+
 void controller_tracks_run_and_event_cursor() {
   int argc = 1;
   char name[] = "runtime-tests";
   char* argv[] = { name, nullptr };
   QCoreApplication application(argc, argv);
+  storage_failures_do_not_publish_partial_changes();
+  read_recovery_does_not_repeat_execution();
   auto backend = std::make_shared<fake_backend>();
   auto sessions =
     std::make_shared<wuwe::runtime::session_manager>(std::make_shared<fake_session_store>());
@@ -157,6 +277,10 @@ void controller_tracks_run_and_event_cursor() {
   wait_for(std::chrono::milliseconds(1));
   require(!controller.running() && controller.status() == "cancelled",
     "cancelled snapshot should close the run");
+  const auto original = controller.activeSessionId();
+  controller.createSession();
+  require(controller.selectSession(original) && controller.messages().last().toMap()["state"] == "cancelled" &&
+    controller.messages().last().toMap()["startedAt"].toLongLong() > 0, "cancelled history lost timing");
 }
 
 } // namespace
