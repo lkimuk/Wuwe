@@ -24,6 +24,7 @@ class controller final : public QObject {
   Q_PROPERTY(QString draftPrompt READ draftPrompt WRITE setDraftPrompt NOTIFY draftPromptChanged)
   Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)
   Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+  Q_PROPERTY(bool savePending READ savePending NOTIFY savePendingChanged)
   Q_PROPERTY(bool canSubmit READ canSubmit NOTIFY statusChanged)
   Q_PROPERTY(QString approvalText READ approvalText NOTIFY statusChanged)
   Q_PROPERTY(bool approved READ approved NOTIFY statusChanged)
@@ -53,8 +54,10 @@ public:
   Q_INVOKABLE bool openWorkspace(const QUrl& folder, bool execution);
   Q_INVOKABLE bool reconnectWorkspace();
   Q_INVOKABLE void disconnectWorkspace();
+  bool savePending() const { return save_pending_; }
+  Q_INVOKABLE void retrySave();
   bool canSubmit() const {
-    return backend_ && !profile_mismatch_ && !running_ && active_run_id_.isEmpty();
+    return !save_pending_ && backend_ && !profile_mismatch_ && !running_ && active_run_id_.isEmpty();
   }
   QString approvalText() const;
   bool approved() const;
@@ -70,6 +73,7 @@ signals:
   void draftPromptChanged();
   void messagesChanged();
   void runningChanged();
+  void savePendingChanged();
   void statusChanged();
   void sessionsChanged();
   void activeSessionChanged();
@@ -79,6 +83,7 @@ private:
   void present();
   void save();
   bool submitPrompt(const QString& prompt, std::size_t keep, bool clearDraft);
+  bool save_pending_ {};
   void dispatch(std::function<void(backend&, run_callback)> operation);
   void applySnapshot(run_snapshot snapshot);
   void schedulePoll();

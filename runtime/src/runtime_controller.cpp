@@ -77,7 +77,7 @@ bool controller::approved() const {
 }
 
 bool controller::openWorkspace(const QUrl& folder, bool execution) {
-  if (running_ || !factory_ || !folder.isLocalFile() || !folder.host().isEmpty()) return false;
+  if (save_pending_ || running_ || !factory_ || !folder.isLocalFile() || !folder.host().isEmpty()) return false;
   const QFileInfo info(folder.toLocalFile());
   try {
     const auto root = info.canonicalFilePath();
@@ -96,7 +96,7 @@ bool controller::openWorkspace(const QUrl& folder, bool execution) {
 }
 
 bool controller::reconnectWorkspace() {
-  if (running_ || !factory_ || workspace_.isEmpty() || backend_) return false;
+  if (save_pending_ || running_ || !factory_ || workspace_.isEmpty() || backend_) return false;
   try {
     auto connection = factory_(workspace_, execution_enabled_);
     if (!connection) throw std::runtime_error("Workspace unavailable");
@@ -111,7 +111,7 @@ bool controller::reconnectWorkspace() {
 }
 
 void controller::disconnectWorkspace() {
-  if (running_ || workspace_.isEmpty()) return;
+  if (save_pending_ || running_ || workspace_.isEmpty()) return;
   connections_.remove(activeSessionId());
   restore();
 }
@@ -119,8 +119,8 @@ void controller::disconnectWorkspace() {
 void controller::reloadModel() {
   if (!factory_) return;
   // A run and its approvals belong to one Host through the final durable write.
-  model_change_pending_ = running_;
-  if (running_) return;
+  model_change_pending_ = running_ || save_pending_;
+  if (model_change_pending_) return;
   const bool reconnect = !workspace_.isEmpty() && workspaceConnected();
   connections_.clear();
   default_backend_.reset();
@@ -187,7 +187,7 @@ void controller::present() {
   emit runningChanged();
 }
 
-void controller::save() {
+void controller::save() try {
   sessions_->updateActive([&](session_record& session) {
     if (backend_ && !profile_mismatch_)
       session.host_identity = QString::fromStdString(backend_->identity());
@@ -197,39 +197,77 @@ void controller::save() {
     session.revision = revision_;
     session.event_sequence = event_sequence_;
   });
+  if (save_pending_) {
+    save_pending_ = false;
+    emit savePendingChanged();
+    emit statusChanged();
+  }
+} catch (...) {
+  // The Host may already have performed an external operation. Retry only the local write.
+  if (!save_pending_) {
+    save_pending_ = true;
+    emit savePendingChanged();
+    emit statusChanged();
+  }
+}
+
+void controller::retrySave() {
+  if (!save_pending_) return;
+  save();
+  if (!save_pending_ && !running_ && model_change_pending_) reloadModel();
 }
 
 QString controller::createSession(const QString& title) {
-  if (running_)
-    return {};
-  if (factory_ && refresh_services_) {
-    try {
-      default_backend_ = factory_({}, false);
-      refresh_services_ = false;
-    } catch (...) {
-      status_ = tr("Cannot load service configuration.");
-      emit statusChanged();
+  try {
+    if (save_pending_ || running_)
       return {};
+    if (factory_ && refresh_services_) {
+      try {
+        default_backend_ = factory_({}, false);
+        refresh_services_ = false;
+      } catch (...) {
+        status_ = tr("Cannot load service configuration.");
+        emit statusChanged();
+        return {};
+      }
     }
+    const auto id = sessions_->create(title);
+    restore();
+    return id;
+  } catch (...) {
+    status_ = tr("Cannot create the chat. Check storage and permissions.");
+    emit statusChanged();
+    return {};
   }
-  const auto id = sessions_->create(title);
-  restore();
-  return id;
 }
 
 bool controller::selectSession(const QString& id) {
-  if (running_ || !sessions_->select(id))
+  try {
+    if (!id.isEmpty() && id == activeSessionId()) return true;
+    if (save_pending_ || running_ || !sessions_->select(id))
+      return false;
+    restore();
+    return true;
+  } catch (...) {
+    status_ = tr("Cannot switch chats. Check storage and permissions.");
+    emit statusChanged();
     return false;
-  restore();
-  return true;
+  }
 }
 
 bool controller::removeSession(const QString& id) {
-  if (running_ || !sessions_->remove(id))
+  try {
+    const bool wasActive = id == activeSessionId();
+    if (save_pending_ || running_ || !sessions_->remove(id))
+      return false;
+    connections_.remove(id);
+    if (wasActive) restore();
+    return true;
+  } catch (...) {
+    status_ = tr("Cannot delete the chat. Check file access and try again.");
+    emit statusChanged();
     return false;
-  connections_.remove(id);
-  restore();
-  return true;
+  }
 }
 
 void controller::dispatch(std::function<void(backend&, run_callback)> operation) {
@@ -418,7 +456,7 @@ void controller::applySnapshot(run_snapshot snapshot) {
   if (!snapshot.preserve_run &&
       (!running_ || approval_ || previous != revision_ || before != messages_.size()))
     save();
-  if (!running_ && model_change_pending_) {
+  if (!running_ && !save_pending_ && model_change_pending_) {
     reloadModel();
     return;
   }
