@@ -5,6 +5,8 @@ endif()
 find_package(SQLite3 REQUIRED)
 set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
 include(InstallRequiredSystemLibraries)
+find_file(WUWE_RUNTIME_CMARK_LICENSE NAMES copyright COPYING
+    HINTS "${cmark-gfm_DIR}" NO_DEFAULT_PATH)
 configure_file(packaging/package.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/package-desktop.cmake" @ONLY)
 add_custom_target(wuwe_runtime_package
     COMMAND "${CMAKE_COMMAND}" "-Dconfig=$<CONFIG>" "-Dqt_bin=$<TARGET_FILE_DIR:Qt6::Core>"

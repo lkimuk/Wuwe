@@ -12,6 +12,9 @@ single/ or submodules/). When redistributing, supply corresponding source or
 provide equivalent access alongside the binaries as required by the license.
 Qt module inventories are included when supplied by the Qt kit.
 
+Markdown rendering uses cmark-gfm and its extensions. See cmark-gfm.txt for the
+upstream copyright and license notices.
+
 SQLite is public domain (https://sqlite.org/copyright.html). The Microsoft
 Visual C++ runtime is distributed under Microsoft's applicable redistributable
 terms. See the included CPR, curl and zlib licenses for the HTTP stack.

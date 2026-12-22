@@ -160,6 +160,14 @@ endif()
 
 include(GNUInstallDirs)
 if(WUWE_ENABLE_INSTALL)
+    if(WIN32)
+        foreach(lib IN LISTS markdown_libs)
+            get_target_property(lib_type ${lib} TYPE)
+            if(lib_type STREQUAL "SHARED_LIBRARY")
+                install(FILES "$<TARGET_FILE:${lib}>" DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT RuntimeDesktop)
+            endif()
+        endforeach()
+    endif()
     install(TARGETS wuwe_runtime
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT RuntimeDesktop
         BUNDLE DESTINATION .
