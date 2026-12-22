@@ -77,11 +77,8 @@ qt_add_qml_module(wuwe_runtime
         qml/icons/window-maximize.svg
         qml/icons/window-restore.svg
         qml/icons/window-close.svg
+        qml/icons/flow.svg
 )
-qt_add_resources(wuwe_runtime runtime_brand PREFIX "/brand"
-    BASE "${CMAKE_CURRENT_SOURCE_DIR}/../docs/assets/brand"
-    FILES "${CMAKE_CURRENT_SOURCE_DIR}/../docs/assets/brand/favicon-dark.png"
-          "${CMAKE_CURRENT_SOURCE_DIR}/../docs/assets/brand/favicon-light.png")
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS LinguistTools)
 qt_add_translations(wuwe_runtime TS_FILES i18n/runtime_zh_CN.ts RESOURCE_PREFIX "/i18n")

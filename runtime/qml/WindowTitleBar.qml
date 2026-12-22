@@ -31,8 +31,7 @@ Rectangle {
             id: brand
             Layout.leftMargin: 12
             Layout.preferredWidth: 16; Layout.preferredHeight: 16
-            readonly property string asset: root.shell.dark ? "favicon-dark.png" : "favicon-light.png"
-            source: (Qt.resolvedUrl(".").toString().startsWith("qrc:") ? "qrc:/brand/" : "../../docs/assets/brand/") + asset
+            source: "icons/flow.svg"
             mipmap: true
             MouseArea {
                 anchors.fill: parent
