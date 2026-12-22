@@ -293,7 +293,7 @@ QString desktop_settings::storeProfile(const QString& id, const QString& name, c
   auto profiles = profiles_;
   const auto key = !id.isEmpty() ? id : !next.profileId.isEmpty() ? next.profileId
     : QUuid::createUuid().toString(QUuid::WithoutBraces);
-  const QVariantMap item{{"id", key}, {"name", label}, {"provider", next.provider},
+  QVariantMap item{{"id", key}, {"name", label}, {"provider", next.provider},
     {"model", next.model}, {"endpoint", next.endpoint}, {"analysisModel", next.analysisModel},
     {"requireKey", next.needsKey()}, {"protectedKey", next.protectedKey}, {"useEnvironment", next.useEnvironment}};
   if (id.isEmpty()) {
@@ -302,6 +302,11 @@ QString desktop_settings::storeProfile(const QString& id, const QString& name, c
   } else {
     const int index = indexOf(profiles, id);
     if (index < 0) return tr("Profile not found.");
+    // The composer selection belongs to this endpoint and default model, not the label.
+    const auto previous = profiles[index].toMap();
+    if (previous.contains("chatModel") && previous.value("provider") == next.provider &&
+        previous.value("endpoint") == next.endpoint && previous.value("model") == next.model)
+      item.insert("chatModel", previous.value("chatModel"));
     profiles[index] = item;
   }
   return persist(profiles, selected_.isEmpty() ? key : selected_);

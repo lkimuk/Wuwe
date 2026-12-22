@@ -315,6 +315,9 @@ int main(int argc, char** argv) try {
   check(QMetaObject::invokeMethod(control("chatModelSelector"), "modelActivated", Q_ARG(QVariant, QVariant(0))), "choose model");
   check(repair.model() == "local" && repair.modelProfiles().first().toMap()["model"] == "saved-default" &&
     desktop_settings(dir.path()).model() == "local", "model override did not persist separately");
+  const auto renamed = repair.modelProfiles().first().toMap();
+  check(repair.saveConnection(first, "Renamed", renamed, {}).isEmpty() && repair.model() == "local" &&
+        desktop_settings(dir.path()).model() == "local", "renaming reset the chat model override");
   QMetaObject::invokeMethod(control("chatModelPopup"), "close");
   check(repair.saveModelProfile({}, "Second", "Ollama", "beta", endpoint).isEmpty(), "second picker fixture");
   click("chatModelSelectorTrigger");
@@ -325,6 +328,9 @@ int main(int argc, char** argv) try {
     repair.model() == "beta" && repair.chatModels().isEmpty(), "profile switch retained stale catalog");
   check(!repair.selectChatModel(first, "local").isEmpty() && repair.selectModelProfile(first).isEmpty() &&
     repair.model() == "local", "wrong profile override");
+  check(repair.saveModelProfile(first, "Renamed", "Ollama", "new-default", endpoint).isEmpty() &&
+    repair.model() == "new-default" && !repair.modelProfiles().first().toMap().contains("chatModel"),
+    "changing the default model retained a stale override");
 #ifdef Q_OS_WIN
   QTemporaryDir remoteDir;
   check(remoteDir.isValid(), "isolated HTTP profile");
