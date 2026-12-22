@@ -347,7 +347,15 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 12
                 textFormat: Text.PlainText; color: palette.placeholderText
-                text: window.configured ? window.stateLabel : window.settings.issue
+                text: runtime.savePending ? qsTr("Chat not saved. Check storage before switching chats.")
+                    : runtime.readPending ? (runtime.status === "cancelled"
+                        ? qsTr("Cancelled. Could not load the final events.") : qsTr("Could not read the run. Retry to refresh."))
+                    : window.configured ? window.stateLabel : window.settings.issue
+            }
+            Button {
+                visible: runtime.savePending || runtime.readPending
+                text: runtime.savePending ? qsTr("Retry save") : qsTr("Retry read")
+                onClicked: runtime.savePending ? runtime.retrySave() : runtime.retryRead()
             }
             Label {
                 font.pixelSize: 12; color: palette.placeholderText
