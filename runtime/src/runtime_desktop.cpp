@@ -72,6 +72,9 @@ std::shared_ptr<backend> configured_backend(const provider_settings& settings, c
   if ((config.require_api_key || !settings.protectedKey.isEmpty()) && config.api_key.empty())
     return std::make_shared<unavailable_backend>();
   config = normalize_llm_client_config(*info, std::move(config));
+  // Custom gateways have no model capability catalogue. The Chat Completions
+  // transport supports image_url; let the explicitly selected model decide.
+  if (provider == "OpenAICompatible") config.capabilities_override->multimodal_input = true;
   auto identity =
     common::sha256_hex(nlohmann::json::array({ provider, model, config.base_url }).dump());
   if (!settings.analysisModel.isEmpty() || !settings.protectedKey.isEmpty())

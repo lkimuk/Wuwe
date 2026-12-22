@@ -17,6 +17,7 @@ struct run_request {
   std::string conversation_id;
   std::string run_id;
   nlohmann::json history = nlohmann::json::array();
+  std::vector<std::vector<std::uint8_t>> png_images;
 };
 
 struct run_snapshot {

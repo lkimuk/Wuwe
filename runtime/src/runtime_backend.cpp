@@ -47,10 +47,13 @@ void host_backend::submit(run_request request, run_callback callback) {
   context.request_id = next_id("request");
   context.conversation_id = std::move(request.conversation_id);
   const auto conversation_id = context.conversation_id;
-  const agent::host::create_run_request host_request {
+  agent::host::create_run_request host_request {
     .context = std::move(context),
     .input = { { "prompt", std::move(request.prompt) }, { "history", std::move(request.history) } },
   };
+  // Binary values only cross the in-process desktop Host boundary.
+  for (auto& bytes : request.png_images)
+    host_request.input["pngImages"].push_back(nlohmann::json::binary(std::move(bytes)));
   const auto result = service_->create_run(
     { .request_id = host_request.context.request_id, .idempotency_key = next_id("submit") },
     host_request);

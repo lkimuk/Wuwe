@@ -77,6 +77,7 @@ agent_host_service::agent_host_service(std::shared_ptr<llm_client> client,
 // would invalidate the runner's optimistic revision during model/tool calls.
 struct agent_host_service::journal {
   std::mutex mutex;
+  std::shared_ptr<const std::vector<llm_image_input>> turn_images;
   bool reading {}; // Protected by the host mutex, not touched by workers.
   bool persistence_failed {}; // Protected by the host mutex.
   std::uint64_t revision {};
@@ -166,7 +167,9 @@ host::host_result<host::run_view> agent_host_service::view(
 
 void agent_host_service::cacheTerminal(const std::string& id) {
   const auto found = journals_.find(id);
-  if (found == journals_.end() || found->second->reading || found->second->persistence_failed) return;
+  if (found == journals_.end()) return;
+  found->second->turn_images.reset();
+  if (found->second->reading || found->second->persistence_failed) return;
   std::erase(completed_, id);
   completed_.push_back(id);
   if (completed_.size() > completed_limit) {
@@ -224,10 +227,18 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   options.stop_token = worker.stop.get_token();
   options.runtime = runtime_;
   options.approval_service = approvals_;
-  if (!analysis_model_.empty()) {
-    options.callbacks.prepare_model_request = [model = analysis_model_](llm_request next) {
+  // The framework deliberately excludes pixels from durable continuations.
+  // Keep the current turn available through tool approvals in this live Host only.
+  if (!revision && !request.messages.empty() && !request.messages.back().images.empty())
+    log->turn_images = std::make_shared<const std::vector<llm_image_input>>(request.messages.back().images);
+  if (!analysis_model_.empty() || (revision && log->turn_images)) {
+    options.callbacks.prepare_model_request = [model = analysis_model_, images = log->turn_images](llm_request next) {
+      if (images) {
+        auto user = std::find_if(next.messages.rbegin(), next.messages.rend(), [](const auto& m) { return m.role == "user"; });
+        if (user != next.messages.rend() && user->images.empty()) user->images = *images;
+      }
       // Only this turn's real tool results trigger analysis, including after approval.
-      if (std::any_of(next.messages.begin(), next.messages.end(), [](const auto& m) { return m.role == "tool"; }))
+      if (!model.empty() && std::any_of(next.messages.begin(), next.messages.end(), [](const auto& m) { return m.role == "tool"; }))
         next.model = model;
       return next;
     };
@@ -393,6 +404,22 @@ submission_result agent_host_service::create_run(
   }
   model.messages.push_back(
     { .role = "user", .content = request.input.at("prompt").get<std::string>() });
+  if (request.input.contains("pngImages")) {
+    const auto& images = request.input.at("pngImages");
+    if (!images.is_array() || images.empty() || images.size() > 8)
+      return submission_result::failure(make_error(code::invalid_request, "Invalid image count"));
+    const auto capabilities = client_->capabilities();
+    if (capabilities.declared && !capabilities.multimodal_input)
+      return submission_result::failure(make_error(code::invalid_request, "Provider does not support images"));
+    std::size_t remaining = 20 * 1024 * 1024;
+    for (const auto& image : images) {
+      if (!image.is_binary() || image.get_binary().empty() || image.get_binary().size() > remaining)
+        return submission_result::failure(make_error(code::invalid_request, "Invalid image data"));
+      const auto& bytes = image.get_binary();
+      remaining -= bytes.size();
+      model.messages.back().images.push_back({ "image/png", {bytes.begin(), bytes.end()} });
+    }
+  }
   return launch(std::move(context), std::move(model));
 }
 
