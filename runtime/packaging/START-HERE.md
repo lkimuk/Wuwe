@@ -14,8 +14,9 @@ Python, model server or API key is needed to open the application.
    Select a chat model from the catalog or type its ID. An optional analysis
    model handles follow-up requests after tool results. Never put keys in URLs.
 3. Save. The first profile is selected automatically. Use the checkmark to switch.
-   Changes apply without restarting. Use **+** for a fresh chat when switching models. Sending a message
-   shares its conversation context with the selected provider and may cost money.
+   Changes apply without restarting. The next send shares previous questions and
+   answers with the selected provider without another prompt and may cost money.
+   Use **+** to start without history.
    If model editing is disabled, check for WUWE_RUNTIME_PROVIDER, WUWE_RUNTIME_MODEL
    or WUWE_RUNTIME_BASE_URL in the launch environment. These override the file
    as one profile.
@@ -52,8 +53,8 @@ Review each request before approval: searches send the query to the embedding
 service and matching passages to the model; MCP sends arguments to the server
 and returns its results to the model. Treat server output as untrusted. Each
 MCP operation uses a fresh session. Do not retry an interrupted external action
-without checking its effects first. Changing the tool scope can make previous
-conversations read-only. The index and run database contain private data.
+without checking its effects first. Pending runs require their original tool scope.
+The index and run database contain private data.
 
 ## Upgrade, recovery and removal
 

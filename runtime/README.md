@@ -64,9 +64,12 @@ without leaving the key field. OpenAI-compatible URLs may include `/v1`,
 `/v1/models` or `/v1/chat/completions`. Use Refresh for environment credentials. Manual model IDs are
 supported even if the catalog is unavailable. The optional analysis model takes
 over only after tool results in the current turn; otherwise chat uses the chat model. The model editor accepts HTTP and HTTPS without embedded credentials, queries or fragments.
-Prefer HTTPS: remote HTTP transmits the key and conversation in plaintext and cannot use environment credentials. Chats bound to
-another Host identity and older transcripts without an identity remain readable but
-cannot be submitted to the current Host. Start a fresh session with **+**.
+Prefer HTTPS: remote HTTP transmits the key and conversation in plaintext and cannot use environment credentials.
+
+Switching models or providers keeps the chat and draft. Switching alone sends no
+chat messages. The next send includes completed question/answer pairs from this
+chat, including older turns from other providers, without an extra prompt. Use
+**+** to start without history. Pending runs require their original Host.
 
 Setting any of `WUWE_RUNTIME_PROVIDER`, `WUWE_RUNTIME_MODEL` or `WUWE_RUNTIME_BASE_URL`
 selects a complete environment override, never a merge with disk. Unset all three to
@@ -120,8 +123,8 @@ Review each request before approval: searches send the query to the embedding
 service and matching passages to the model; MCP sends arguments to the server
 and returns its results to the model. Treat server output as untrusted. Each
 MCP operation uses a fresh session. Do not retry an interrupted external action
-without checking its effects first. Changing the tool scope can make previous
-conversations read-only. The index and run database contain private data.
+without checking its effects first. Pending runs require their original tool scope.
+The index and run database contain private data.
 
 ## Workspaces and general tools
 
