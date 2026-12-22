@@ -157,10 +157,20 @@ int main(int argc, char** argv) {
             blocks[1].toMap()["type"] == "code" &&
             blocks[1].toMap()["code"] == "x = 1  # keep comment" && blocks[2].toMap()["type"] == "table",
       "Missing structured Markdown blocks");
+    const auto paragraph = markdown.renderBlocks("Normal **bold** and `code` ~~removed~~ www.example.org", true)
+      .first().toMap()["html"].toString();
+    check(paragraph.contains("font-size: 13px") && paragraph.contains("<code>code</code>") &&
+      paragraph.contains("<del>removed</del>") && paragraph.contains("href=\"http://www.example.org\""),
+      "Missing cmark-gfm styling, strikethrough or autolink");
+    const auto tasks = markdown.renderBlocks("- [x] done\n- [ ] pending", false).first().toMap()["html"].toString();
+    check(tasks.contains(QChar(0x2611)) && tasks.contains(QChar(0x2610)), "Task state lost in Qt rich text");
     const auto images = markdown.renderBlocks(
-      "![a](file:///test.png) ![b](https://example.invalid/test.png) <img src='test.png'>", false);
-    check(!images.isEmpty() && !images.first().toMap()["html"].toString().contains("<img", Qt::CaseInsensitive),
-      "Markdown exposed an external resource");
+      "![a](file:///test.png) ![b](https://example.invalid/test.png) <img src='test.png'> "
+      "[![nested](https://example.invalid/nested.png)](https://example.org) `x < y`", false);
+    const auto safeHtml = images.first().toMap()["html"].toString();
+    check(!safeHtml.contains("<img", Qt::CaseInsensitive) && safeHtml.count("[image]") == 3 &&
+      !safeHtml.contains("test.png") && safeHtml.contains("<code>x &lt; y</code>"),
+      "Markdown exposed an image resource or lost escaped code");
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("markdownRenderer", &markdown);
     engine.rootContext()->setContextProperty("desktopLayoutUrl", QUrl::fromLocalFile(temp.filePath("desktop.ini")));
