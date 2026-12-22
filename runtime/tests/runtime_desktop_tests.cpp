@@ -324,6 +324,10 @@ int main(int argc, char** argv) {
         if (auto match = self(self, child, name)) return match;
       return nullptr;
     };
+    auto outline = window->findChild<QQuickItem*>("agentConversationOutline");
+    auto rail = window->findChild<QQuickItem*>("conversationOutlineRail");
+    check(outline && rail && outline->isVisible() && rail->property("count").toInt() == 1,
+      "Single image turn missing from conversation outline");
     auto more = findVisible(findVisible, window->contentItem(), "chatActions");
     check(more && QMetaObject::invokeMethod(more, "clicked"), "Conversation actions missing");
     auto menu = more->findChild<QObject*>("chatActionsMenu");
@@ -350,7 +354,30 @@ int main(int argc, char** argv) {
     check(server.requests.size() == 10 && server.requests.back()["messages"].size() == 3 &&
       server.requests.back().dump().find("iVBOR") == std::string::npos,
       "Historical image sent again");
+    check(rail->property("count").toInt() == 2, "Short conversation outline missing turns");
+    const auto jump = [&](int index) {
+      auto tick = findVisible(findVisible, rail, "conversationOutlineTurn" + QString::number(index));
+      check(tick && QMetaObject::invokeMethod(tick, "clicked"), "Cannot click outline turn");
+      check(outline->property("activeIndex").toInt() == index, "Outline selection not updated");
+    };
+    jump(1);
+    for (int i = 0; i < 4; ++i) {
+      ui->setDraftPrompt(QStringLiteral("Turn %1").arg(i));
+      ui->submit();
+      until([&] { return !ui->running(); }, "Long conversation did not finish");
+    }
+    until([&] { return rail->property("count").toInt() == 6 && !list->property("layoutPending").toBool() &&
+      list->property("contentY").toReal() > 0; }, "Long conversation missing navigation marks");
+    jump(0);
+    check(list->property("contentY").toReal() <= 11 && !list->property("followingTail").toBool(),
+      "Jump to first turn did not stop tail tracking");
+    jump(3);
+    check(list->property("navigationRow").toInt() == 6 && list->property("contentY").toReal() > 100,
+      "Jump to a middle turn did not scroll");
+    check(QMetaObject::invokeMethod(list, "cancelJump") && list->property("navigationRow").toInt() == -1,
+      "Manual scrolling did not release navigation");
     check(ui->removeSession(imageChat) && !QFile::exists(staged), "Image not removed with chat");
+    check(!ui->createSession().isEmpty() && !outline->isVisible(), "Empty chat retained an old outline");
     return 0;
   }
   catch (const std::exception& error) {
