@@ -47,6 +47,7 @@ public:
   Q_INVOKABLE void discardImage(int index);
   Q_INVOKABLE QUrl imageUrl(const QString& id) const;
   Q_INVOKABLE QVariantList searchChats(const QString& query) const { return sessions_->search(query); }
+  Q_INVOKABLE bool renameSession(const QString& id, const QString& title);
   [[nodiscard]] QVariantList messages() const;
   [[nodiscard]] bool running() const noexcept;
   [[nodiscard]] QString status() const;

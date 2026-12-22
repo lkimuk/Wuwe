@@ -321,6 +321,16 @@ bool controller::selectSession(const QString& id) {
   }
 }
 
+bool controller::renameSession(const QString& id, const QString& title) {
+  if (save_pending_ || running_) return false;
+  try {
+    return sessions_->rename(id, title);
+  } catch (...) {
+    setOperationError(tr("Cannot rename the chat. Check storage and try again."));
+    return false;
+  }
+}
+
 bool controller::removeSession(const QString& id) {
   try {
     const bool wasActive = id == activeSessionId();

@@ -49,6 +49,44 @@ Rectangle {
         }
     }
 
+    component ConversationMenuItem: MenuItem {
+        id: menuEntry
+        property string iconName: ""
+        property bool destructive: false
+        readonly property color foregroundColor: destructive
+            ? (pane.dark ? "#e69095" : "#b33e48") : pane.foreground
+        implicitWidth: menuLabel.implicitWidth + 44
+        implicitHeight: 32
+        hoverEnabled: true
+        leftPadding: 10
+        rightPadding: 10
+        topPadding: 6
+        bottomPadding: 6
+        contentItem: RowLayout {
+            spacing: 8
+            MessageIcon {
+                name: menuEntry.iconName
+                color: menuEntry.foregroundColor
+                Layout.preferredWidth: 14
+                Layout.preferredHeight: 14
+            }
+            Label {
+                id: menuLabel
+                Layout.fillWidth: true
+                text: menuEntry.text
+                color: menuEntry.foregroundColor
+                font.pixelSize: 12
+                elide: Text.ElideRight
+            }
+        }
+        background: Rectangle {
+            radius: 12
+            color: menuEntry.down ? (pane.dark ? "#404040" : "#e8e9ed")
+                 : menuEntry.highlighted || menuEntry.hovered
+                   ? (pane.dark ? "#383838" : "#eff0f2") : "transparent"
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 12
@@ -151,30 +189,41 @@ Rectangle {
                 width: ListView.view.width
                 height: 32
                 leftPadding: 10
-                rightPadding: more.visible ? 34 : 10
+                rightPadding: 36
+                readonly property bool current: modelData.id === pane.agent.activeSessionId
+                property bool renaming: false
+                property bool renamePending: false
+                function beginRename() {
+                    titleEditor.text = entry.text
+                    renaming = true
+                    titleEditor.forceActiveFocus()
+                    titleEditor.selectAll()
+                }
                 hoverEnabled: true
-                enabled: !pane.agent.running
+                enabled: !pane.agent.running && !pane.agent.savePending
                 text: modelData.title.replace(/[\r\n\u2028\u2029]+/g, " ")
                 Accessible.name: text
                 ToolTip {
                     id: hint
                     delay: 600
-                    visible: entry.hovered && !more.hovered && !actions.visible &&
+                    visible: !entry.renaming && entry.hovered && !more.hovered && !actions.visible &&
                              (title.truncated || !!entry.modelData.folder || entry.modelData.pending)
                     text: entry.text + (entry.modelData.folder ? "\n" + entry.modelData.folder : "") +
                           (entry.modelData.pending ? "\n" + qsTr("Pending") : "")
                     contentItem: Label { text: hint.text; textFormat: Text.PlainText }
                 }
-                onClicked: if (modelData.id !== pane.agent.activeSessionId) pane.agent.selectSession(modelData.id)
+                onClicked: if (!renaming && !current) pane.agent.selectSession(modelData.id)
                 background: Rectangle {
-                    color: entry.modelData.id === pane.agent.activeSessionId ? entry.palette.mid
-                        : entry.hovered || more.hovered || actions.visible ? entry.palette.button : "transparent"
-                    radius: 7
+                    color: entry.current || entry.down ? pane.selectedSurface
+                        : entry.hovered || more.hovered || actions.visible ? pane.hoverSurface : "transparent"
+                    radius: 6
                     border.width: entry.visualFocus ? 1 : 0
-                    border.color: entry.palette.highlight
+                    border.color: pane.focusColor
                 }
                 contentItem: Label {
                     id: title
+                    visible: !entry.renaming
+                    color: pane.foreground
                     text: entry.text
                     textFormat: Text.PlainText
                     font.pixelSize: 14
@@ -183,34 +232,56 @@ Rectangle {
                     maximumLineCount: 1
                     elide: Text.ElideRight
                 }
-                AbstractButton {
+                TextField {
+                    id: titleEditor
+                    objectName: "chatTitleEditor"
+                    anchors { left: parent.left; right: parent.right; margins: 5; verticalCenter: parent.verticalCenter }
+                    height: 26; padding: 5; topPadding: 0; bottomPadding: 0
+                    visible: entry.renaming; selectByMouse: true; maximumLength: 128
+                    font.pixelSize: 13; color: pane.foreground
+                    Accessible.name: qsTr("Rename conversation")
+                    background: Rectangle { radius: 3; color: pane.color; border.color: pane.focusColor }
+                    function finish(save) {
+                        if (!entry.renaming) return
+                        const name = text.trim()
+                        entry.renaming = false
+                        if (save && name && name !== entry.text) pane.agent.renameSession(entry.modelData.id, name)
+                    }
+                    onAccepted: finish(true)
+                    onEditingFinished: finish(true)
+                    Keys.onEscapePressed: { finish(false); entry.forceActiveFocus() }
+                }
+                ActionButton {
                     id: more
-                    anchors.right: parent.right
-                    anchors.rightMargin: 3
+                    objectName: "chatActions"
+                    anchors.right: parent.right; anchors.rightMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 28; height: 26
-                    hoverEnabled: true
-                    visible: !entry.modelData.pending && (entry.hovered || hovered || entry.visualFocus || activeFocus || actions.visible)
-                    Accessible.name: qsTr("Chat actions")
-                    Row {
-                        spacing: 2
-                        anchors.centerIn: parent
-                        Repeater {
-                            model: 3
-                            Rectangle { width: 3; height: 3; radius: 1.5; color: entry.palette.text }
-                        }
-                    }
-                    background: Rectangle {
-                        radius: 5
-                        color: more.hovered || more.visualFocus ? entry.palette.mid : "transparent"
-                    }
+                    width: 28; height: 28; padding: 6
+                    iconName: "runtime-more"
+                    text: qsTr("Chat actions")
+                    visible: !entry.renaming && !entry.modelData.pending
+                    opacity: entry.hovered || entry.current || entry.activeFocus || hovered || activeFocus || actions.visible ? 1 : 0
                     onClicked: actions.open()
                     Menu {
                         id: actions
-                        x: more.width - width
-                        y: more.height + 2
-                        MenuItem {
-                            text: qsTr("Delete chat")
+                        objectName: "chatActionsMenu"
+                        x: more.width - width; y: more.height + 4
+                        width: Math.max(144, renameAction.implicitWidth + 8, deleteAction.implicitWidth + 8)
+                        padding: 4; spacing: 2; margins: 8
+                        onClosed: if (entry.renamePending) { entry.renamePending = false; Qt.callLater(entry.beginRename) }
+                        background: Rectangle {
+                            radius: 16; color: pane.dark ? "#303030" : "#fafbfc"
+                            border.color: pane.dark ? "#404040" : "#dedee2"
+                        }
+                        ConversationMenuItem {
+                            id: renameAction
+                            objectName: "renameChat"
+                            iconName: "pencil"; text: qsTr("Rename")
+                            onTriggered: entry.renamePending = true
+                        }
+                        ConversationMenuItem {
+                            id: deleteAction
+                            iconName: "trash"; destructive: true; text: qsTr("Delete")
                             onTriggered: pane.deleteChat(entry.modelData.id)
                         }
                     }

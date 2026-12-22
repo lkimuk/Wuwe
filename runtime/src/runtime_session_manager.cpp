@@ -122,6 +122,21 @@ QStringList session_manager::imageIds(const QString& id) const {
   return ids;
 }
 
+bool session_manager::rename(const QString& id, const QString& title) {
+  const auto name = title.simplified();
+  if (name.isEmpty() || name.size() > 128) return false;
+  std::unique_lock lock(mutex_);
+  const auto found = std::find_if(sessions_.begin(), sessions_.end(), [&](const auto& row) { return row.id == id; });
+  if (found == sessions_.end() || !found->active_run_id.isEmpty()) return false;
+  auto updated = *found;
+  updated.title = name;
+  store_->save(updated);
+  *found = std::move(updated);
+  lock.unlock();
+  emit sessionsChanged();
+  return true;
+}
+
 QVariantList session_manager::search(const QString& query) const {
   std::scoped_lock lock(mutex_);
   QVariantList results;
