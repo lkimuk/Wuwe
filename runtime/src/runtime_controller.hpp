@@ -78,7 +78,7 @@ private:
   void restore(bool keepDraft = false);
   void present();
   void save();
-  void submitPrompt(const QString& prompt, bool clearDraft);
+  bool submitPrompt(const QString& prompt, std::size_t keep, bool clearDraft);
   void dispatch(std::function<void(backend&, run_callback)> operation);
   void applySnapshot(run_snapshot snapshot);
   void schedulePoll();

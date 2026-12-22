@@ -264,28 +264,26 @@ void controller::submit() {
   const auto prompt = draft_prompt_.trimmed();
   if (prompt.isEmpty() || !canSubmit())
     return;
-  submitPrompt(prompt, true);
+  submitPrompt(prompt, messages_.size(), true);
 }
 
 bool controller::editUserMessage(int row, const QString& text) {
   const auto prompt = text.trimmed();
   if (!canSubmit() || prompt.isEmpty() || row < 0 || static_cast<size_t>(row) >= messages_.size() ||
       messages_[row].role != "user") return false;
-  // Commit the shortened transcript and replacement together in submitPrompt.
-  messages_.resize(row);
-  submitPrompt(prompt, false);
-  return true;
+  return submitPrompt(prompt, row, false);
 }
 
-void controller::submitPrompt(const QString& prompt, bool clearDraft) {
-  active_run_id_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
-  run_request request { prompt.toStdString(),
-    sessions_->active()->conversation_id.toStdString(),
-    active_run_id_.toStdString() };
+bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clearDraft) {
+  const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+  run_request request { prompt.toStdString(), sessions_->active()->conversation_id.toStdString(),
+    id.toStdString() };
+  auto candidate = messages_;
+  candidate.resize(keep);
   // Only completed user/assistant pairs enter model history. Tool labels,
   // interrupted prompts and system diagnostics are presentation-only.
   QString user;
-  for (const auto& message : messages_) {
+  for (const auto& message : candidate) {
     if (message.role == "user")
       user = message.content;
     if (message.role == "assistant" && !user.isEmpty()) {
@@ -295,16 +293,31 @@ void controller::submitPrompt(const QString& prompt, bool clearDraft) {
       user.clear();
     }
   }
-  messages_.push_back({ "user", prompt, QDateTime::currentMSecsSinceEpoch() });
+  candidate.push_back({ "user", prompt, QDateTime::currentMSecsSinceEpoch() });
+  try {
+    sessions_->updateActive([&](session_record& session) {
+      session.messages = candidate;
+      session.host_identity = QString::fromStdString(backend_->identity());
+      session.active_run_id = id;
+      session.status = "submitting";
+      session.revision = session.event_sequence = 0;
+    });
+  } catch (...) {
+    status_ = tr("Cannot save the message. Nothing was sent. Check storage and try again.");
+    emit statusChanged();
+    return false;
+  }
+  messages_ = std::move(candidate);
+  active_run_id_ = id;
   revision_ = event_sequence_ = 0;
   running_ = true;
   status_ = "submitting";
-  save();
   if (clearDraft) setDraftPrompt({});
   dispatch([request = std::move(request)](backend& host, run_callback cb) mutable {
     host.submit(std::move(request), std::move(cb));
   });
   present();
+  return true;
 }
 
 void controller::cancel() {
