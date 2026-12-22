@@ -36,6 +36,20 @@ void file_store_round_trips_and_manager_switches() {
   char name[] = "session-tests";
   char* argv[] = { name, nullptr };
   QCoreApplication application(argc, argv);
+  record.messages.push_back({"tool", "done", 1250, "completed", "clock", 1100});
+  record.messages.push_back({"system", "stopped", 1300, "cancelled", {}, 1000});
+  store->save(record);
+  const auto history = store->load(record.id);
+  require(history->messages[2].tool_name == "clock" && history->messages[2].started_at == 1100 &&
+          history->messages[3].state == "cancelled" && history->messages[3].timestamp == 1300,
+    "public timeline did not survive disk roundtrip");
+  QFile legacy(directory.filePath("legacy.json"));
+  require(legacy.open(QIODevice::WriteOnly), "legacy fixture");
+  legacy.write(R"({"id":"legacy","conversationId":"old","messages":[{"role":"assistant","content":"old"}]})");
+  legacy.close();
+  const auto old = store->load("legacy");
+  require(old && old->messages[0].state.isEmpty() && !old->messages[0].timestamp, "legacy message changed");
+  store->remove("legacy");
   auto manager = std::make_shared<wuwe::runtime::session_manager>(store);
   require(manager->sessions().size() == 1, "manager should load persisted sessions");
   const auto second = manager->create("Second");

@@ -20,11 +20,15 @@ namespace {
 QJsonObject toJson(const session_record& session) {
   QJsonArray messages;
   for (const auto& message : session.messages) {
-    messages.append(QJsonObject {
+    QJsonObject item {
       { QStringLiteral("role"), message.role },
       { QStringLiteral("content"), message.content },
       { QStringLiteral("timestamp"), message.timestamp },
-    });
+    };
+    if (!message.state.isEmpty()) item.insert("state", message.state);
+    if (!message.tool_name.isEmpty()) item.insert("toolName", message.tool_name);
+    if (message.started_at > 0) item.insert("startedAt", message.started_at);
+    messages.append(item);
   }
   return {
     { QStringLiteral("id"), session.id },
@@ -63,6 +67,9 @@ session_record fromJson(const QJsonObject& object) {
       .role = message.value(QStringLiteral("role")).toString(),
       .content = message.value(QStringLiteral("content")).toString(),
       .timestamp = message.value(QStringLiteral("timestamp")).toInteger(),
+      .state = message.value("state").toString(),
+      .tool_name = message.value("toolName").toString(),
+      .started_at = message.value("startedAt").toInteger(),
     });
   }
   if (session.id.isEmpty() || session.conversation_id.isEmpty())

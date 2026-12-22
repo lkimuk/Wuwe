@@ -14,6 +14,10 @@ struct session_message {
   QString role;
   QString content;
   qint64 timestamp {};
+  // Public presentation only. Never persist raw tool arguments, outputs or continuation data.
+  QString state;
+  QString tool_name;
+  qint64 started_at {};
 };
 
 struct session_record {
