@@ -2,6 +2,10 @@
 #include "markdown_renderer.hpp"
 #include "runtime_desktop.hpp"
 #include "runtime_settings.hpp"
+#include "image_attachments.hpp"
+#include <QQuickWindow>
+#include <QQuickItem>
+#include <QKeyEvent>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -171,7 +175,10 @@ int main(int argc, char** argv) {
     check(!safeHtml.contains("<img", Qt::CaseInsensitive) && safeHtml.count("[image]") == 3 &&
       !safeHtml.contains("test.png") && safeHtml.contains("<code>x &lt; y</code>"),
       "Markdown exposed an image resource or lost escaped code");
+    ui->setImageDirectory(temp.filePath("images"));
+    ImageAttachments attachments(*ui);
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("imageAttachments", &attachments);
     engine.rootContext()->setContextProperty("markdownRenderer", &markdown);
     engine.rootContext()->setContextProperty("desktopLayoutUrl", QUrl::fromLocalFile(temp.filePath("desktop.ini")));
     engine.rootContext()->setContextProperty("runtime", ui.get());
@@ -265,6 +272,60 @@ int main(int argc, char** argv) {
     until([&] { return !legacyChat.running(); }, "Legacy chat did not finish");
     check(server.requests.size() == 8 && server.requests.back()["messages"].size() == 3 &&
       server.requests.back()["messages"][0]["content"] == "private", "Legacy conversation lost history");
+    check(attachments.filters().first().contains("*.png") && attachments.filters().first().contains("*.jpg"),
+      "Missing supported image filters");
+    const auto imageChat = ui->createSession();
+    QImage picture(120, 90, QImage::Format_RGB32);
+    picture.fill(QColor("#3279c2"));
+    picture.setText("Comment", "private image metadata");
+    const auto path = temp.filePath("source.png");
+    check(picture.save(path) && !attachments.addFile(QUrl("https://example.invalid/remote.png")).isEmpty() &&
+      !attachments.addFile(QUrl::fromLocalFile(session.fileName())).isEmpty(), "Accepted invalid or remote image");
+    check(attachments.addFile(QUrl::fromLocalFile(path)).isEmpty(), "Cannot attach local PNG");
+    const auto removed = ui->imageUrl(ui->draftImages().first()).toLocalFile();
+    ui->discardImage(0);
+    check(!QFile::exists(removed) && ui->draftImages().isEmpty(), "Discarded draft image remains");
+    if (QGuiApplication::platformName() == "offscreen") {
+      // Only touch the isolated platform clipboard, never the user's clipboard.
+      QGuiApplication::clipboard()->setImage(picture);
+      auto input = engine.rootObjects().first()->findChild<QQuickItem*>("agentPrompt");
+      check(input && attachments.hasClipboardImage(), "Test clipboard unavailable");
+      input->forceActiveFocus();
+      QKeyEvent paste(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
+      QCoreApplication::sendEvent(input, &paste);
+      check(ui->draftImages().size() == 1, "Ctrl+V did not attach clipboard image");
+      ui->discardImage(0);
+    }
+    for (int i = 0; i < 8; ++i)
+      check(attachments.addFile(QUrl::fromLocalFile(path)).isEmpty(), "Cannot stage image");
+    check(!attachments.addFile(QUrl::fromLocalFile(path)).isEmpty(), "Image count limit not enforced");
+    while (ui->draftImages().size() > 1) ui->discardImage(1);
+    const auto staged = ui->imageUrl(ui->draftImages().first()).toLocalFile();
+    ui->reloadModel();
+    check(ui->draftImages().size() == 1 && send->property("enabled").toBool(), "Image-only send disabled");
+    click("sendMessage");
+    until([&] { return !ui->running(); }, "Image submission incomplete");
+    check(ui->status() == "completed" && ui->draftImages().isEmpty() && server.requests.size() == 9,
+      "Image submission failed");
+    const auto& sent = server.requests.back().at("messages").back();
+    const auto png = QByteArray::fromBase64(QByteArray::fromStdString(sent.at("images").at(0).get<std::string>()));
+    const auto decoded = QImage::fromData(png);
+    check(decoded.size() == picture.size() && decoded.pixelColor(0, 0) == picture.pixelColor(0, 0) &&
+      !png.contains("private image metadata"), "Wrong image pixels or leaked metadata");
+    QFile saved(directory + "/" + imageChat + ".json");
+    check(saved.open(QIODevice::ReadOnly), "Image session missing");
+    const auto stored = saved.readAll();
+    saved.close();
+    check(stored.contains("imageIds") && !stored.contains("source.png") && !stored.contains("iVBOR"), "Unsafe image history");
+    auto reopened = open();
+    check(reopened->messages().first().toMap()["imageIds"].toStringList().size() == 1, "Image lost on reopen");
+    ui->setDraftPrompt("text after image");
+    click("sendMessage");
+    until([&] { return !ui->running(); }, "Follow-up incomplete");
+    check(server.requests.size() == 10 && server.requests.back()["messages"].size() == 3 &&
+      server.requests.back().dump().find("iVBOR") == std::string::npos,
+      "Historical image sent again");
+    check(ui->removeSession(imageChat) && !QFile::exists(staged), "Image not removed with chat");
     return 0;
   }
   catch (const std::exception& error) {
