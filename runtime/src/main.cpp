@@ -19,6 +19,7 @@
 #include <qt_windows.h>
 #endif
 #include <QGuiApplication>
+#include <QIcon>
 #include <QLockFile>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -49,6 +50,7 @@ int main(int argc, char* argv[]) try {
 #endif
   QQuickStyle::setStyle("Basic");
   QGuiApplication application(argc, argv);
+  application.setWindowIcon(QIcon(QStringLiteral(":/qt/qml/Wuwe/Runtime/qml/icons/flow.svg")));
   QTranslator translation;
   const bool hasChinese = translation.load(":/i18n/runtime_zh_CN.qm");
   QCoreApplication::setApplicationVersion(QStringLiteral(WUWE_RUNTIME_VERSION));

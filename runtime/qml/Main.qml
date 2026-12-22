@@ -358,6 +358,12 @@ ApplicationWindow {
                 text: runtime.savePending ? qsTr("Retry save") : qsTr("Retry read")
                 onClicked: runtime.savePending ? runtime.retrySave() : runtime.retryRead()
             }
+            Image {
+                Layout.preferredWidth: 16; Layout.preferredHeight: 16
+                source: "icons/flow.svg"
+                mipmap: true
+                Accessible.ignored: true
+            }
             Label {
                 font.pixelSize: 12; color: palette.placeholderText
                 text: "Wuwe Runtime" + (window.settings ? "  v" + window.settings.version : "")
