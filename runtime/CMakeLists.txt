@@ -71,6 +71,7 @@ qt_add_qml_module(wuwe_runtime
         qml/ChatModelSelector.qml
         qml/Composer.qml
         qml/ImageStrip.qml
+        qml/ConversationSearchWindow.qml
         qml/AgentMessageList.qml
         qml/AgentRunTimeline.qml
         qml/MarkdownMessage.qml

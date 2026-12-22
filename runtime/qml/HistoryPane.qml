@@ -7,22 +7,48 @@ Rectangle {
     required property var agent
     required property bool dark
     property bool collapsed: false
-    property bool searching: false
     signal configure()
-    function searchChats() {
-        collapsed = false
-        searching = true
-        filter.forceActiveFocus()
-        filter.selectAll()
-    }
     signal newChat()
     signal deleteChat(string id)
     color: dark ? "#1b1b1b" : "#f8f9fa"
-    readonly property var rows: agent.sessions.filter(item => {
-        const query = filter.text.trim().toLowerCase()
-        return (item.messageCount || item.folder || item.pending) &&
-            (!query || (item.title + " " + item.folder).toLowerCase().includes(query))
-    })
+    readonly property color foreground: dark ? "#ededed" : "#202124"
+    readonly property color secondary: dark ? "#a0a0a0" : "#737983"
+    readonly property color hoverSurface: dark ? "#262626" : "#f0f1f3"
+    readonly property color selectedSurface: dark ? "#2c2c2c" : "#ecedef"
+    readonly property color focusColor: "#7399e6"
+    readonly property var rows: agent.sessions.filter(item => item.messageCount || item.folder || item.pending)
+    function searchChats() { searchWindow.openSearch() }
+    ConversationSearchWindow {
+        id: searchWindow
+        transientParent: pane.Window.window
+        history: pane.agent
+        dark: pane.dark
+    }
+    component ActionButton: AbstractButton {
+        id: action
+        property string iconName: ""
+        implicitWidth: 32
+        implicitHeight: 32
+        padding: 8
+        hoverEnabled: true
+        Accessible.name: text
+        ToolTip.text: text
+        ToolTip.visible: hovered && text.length > 0
+        ToolTip.delay: 500
+        contentItem: MessageIcon {
+            name: action.iconName
+            color: action.hovered || action.activeFocus ? pane.foreground : pane.secondary
+            opacity: action.enabled ? 1 : 0.4
+        }
+        background: Rectangle {
+            radius: 5
+            color: action.down ? pane.selectedSurface
+                 : action.hovered ? pane.hoverSurface : "transparent"
+            border.width: action.visualFocus ? 1 : 0
+            border.color: pane.focusColor
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 12
@@ -72,24 +98,32 @@ Rectangle {
                 color: palette.placeholderText
                 font.pixelSize: 12
             }
-            AgentButton {
+            ActionButton {
+                id: searchButton
                 objectName: "searchChats"
-                symbol: pane.searching ? "close" : "search"
-                text: qsTr("Search chats")
-                onClicked: {
-                    pane.searching = !pane.searching
-                    if (pane.searching) filter.forceActiveFocus()
-                    else filter.clear()
+                visible: !pane.collapsed
+                iconName: "runtime-search"
+                text: qsTr("Search conversations")
+                contentItem: Item {
+                    Rectangle {
+                        x: 1; y: 1; width: 10; height: 10
+                        radius: 5
+                        color: "transparent"
+                        border.width: 1.3
+                        border.color: searchButton.hovered ? pane.foreground : pane.secondary
+                        antialiasing: true
+                    }
+                    Rectangle {
+                        x: 10; y: 10; width: 6; height: 1.3
+                        rotation: 45
+                        transformOrigin: Item.Left
+                        radius: 0.65
+                        color: searchButton.hovered ? pane.foreground : pane.secondary
+                        antialiasing: true
+                    }
                 }
+                onClicked: pane.searchChats()
             }
-        }
-        TextField {
-            id: filter
-            Layout.fillWidth: true
-            Layout.bottomMargin: 6
-            visible: pane.searching && !pane.collapsed
-            placeholderText: qsTr("Search titles and folders")
-            Keys.onEscapePressed: { clear(); pane.searching = false }
         }
         ListView {
             objectName: "chatHistoryList"
@@ -109,7 +143,7 @@ Rectangle {
                 width: parent.width - 18
                 wrapMode: Text.Wrap
                 color: palette.placeholderText
-                text: filter.text ? qsTr("No matching chats") : qsTr("No recent chats")
+                text: qsTr("No recent chats")
             }
             delegate: AbstractButton {
                 id: entry

@@ -122,6 +122,34 @@ QStringList session_manager::imageIds(const QString& id) const {
   return ids;
 }
 
+QVariantList session_manager::search(const QString& query) const {
+  std::scoped_lock lock(mutex_);
+  QVariantList results;
+  const auto term = query.trimmed();
+  for (const auto& chat : sessions_) {
+    if (chat.messages.empty() && chat.workspace.isEmpty() && chat.active_run_id.isEmpty()) continue;
+    auto row = toVariant(chat);
+    if (!term.isEmpty()) {
+      QString snippet;
+      for (const auto& message : chat.messages) {
+        if (message.role != "user" && message.role != "assistant") continue;
+        const auto at = message.content.indexOf(term, 0, Qt::CaseInsensitive);
+        if (at < 0) continue;
+        const auto start = std::max<qsizetype>(0, at - 42);
+        snippet = message.content.mid(start, term.size() + 114).simplified();
+        if (start) snippet.prepend(QStringLiteral("…"));
+        break;
+      }
+      if (snippet.isEmpty() && !row["title"].toString().contains(term, Qt::CaseInsensitive) &&
+          !chat.workspace.contains(term, Qt::CaseInsensitive)) continue;
+      row.insert("snippet", snippet);
+    }
+    if (!chat.messages.empty()) row.insert("updatedAt", chat.messages.back().timestamp);
+    results.append(row);
+  }
+  return results;
+}
+
 bool session_manager::remove(const QString& id) {
   std::unique_lock lock(mutex_);
   const auto found = std::find_if(
