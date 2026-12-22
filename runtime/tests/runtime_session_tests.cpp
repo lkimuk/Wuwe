@@ -2,6 +2,10 @@
 
 #include <QCoreApplication>
 #include <QTemporaryDir>
+#include <QFile>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 #include <stdexcept>
 
@@ -40,6 +44,17 @@ void file_store_round_trips_and_manager_switches() {
     "manager should switch sessions");
   manager->updateActive([](auto& session) { session.title = "Renamed"; });
   require(store->load(record.id)->title == "Renamed", "manager updates should persist immediately");
+#ifdef Q_OS_WIN
+  const auto path = directory.filePath(record.id + ".json").toStdWString();
+  HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+  require(handle != INVALID_HANDLE_VALUE, "cannot lock session fixture");
+  bool refused = false;
+  try { manager->remove(record.id); } catch (const std::runtime_error&) { refused = true; }
+  CloseHandle(handle);
+  require(refused && store->load(record.id) && manager->contains(record.id) &&
+    store->lastActiveSessionId() == record.id && manager->activeSessionId() == record.id,
+    "locked session removed or selection advanced");
+#endif
   require(manager->remove(record.id), "manager should remove an existing session");
   require(manager->activeSessionId() == second,
     "removing the active session should select the remaining session");

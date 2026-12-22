@@ -152,7 +152,8 @@ void file_session_store::setLastActiveSessionId(const QString& id) {
 }
 
 void file_session_store::remove(const QString& id) {
-  QFile::remove(pathFor(id));
+  if (!QFile::remove(pathFor(id)))
+    throw std::runtime_error("failed to remove session file");
 }
 
 } // namespace wuwe::runtime

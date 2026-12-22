@@ -28,6 +28,7 @@ public:
   [[nodiscard]] bool contains(const QString& id) const;
 
   Q_INVOKABLE QString create(const QString& title = {});
+  QString createWorkspace(const QString& title, const QString& folder, bool execution);
   Q_INVOKABLE bool select(const QString& id);
   Q_INVOKABLE bool remove(const QString& id);
 

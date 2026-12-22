@@ -82,19 +82,18 @@ void session_manager::refresh() {
 }
 
 QString session_manager::create(const QString& title) {
+  return createWorkspace(title, {}, false);
+}
+
+QString session_manager::createWorkspace(const QString& title, const QString& folder, bool execution) {
   session_record session {
     .id = makeId(),
     .title = title.isEmpty() ? QStringLiteral("New session") : title,
     .conversation_id = makeId(),
   };
-  std::unique_lock lock(mutex_);
-  store_->save(session);
-  sessions_.insert(sessions_.begin(), session);
-  active_session_id_ = session.id;
-  store_->setLastActiveSessionId(active_session_id_);
-  lock.unlock();
-  emit sessionsChanged();
-  emit activeSessionChanged();
+  session.workspace = folder;
+  session.execution_enabled = execution;
+  upsert(session, true);
   return session.id;
 }
 
@@ -104,8 +103,8 @@ bool session_manager::select(const QString& id) {
     sessions_.begin(), sessions_.end(), [&](const auto& session) { return session.id == id; });
   if (found == sessions_.end() || active_session_id_ == id)
     return found != sessions_.end();
+  store_->setLastActiveSessionId(id);
   active_session_id_ = id;
-  store_->setLastActiveSessionId(active_session_id_);
   lock.unlock();
   emit activeSessionChanged();
   return true;
@@ -117,25 +116,35 @@ bool session_manager::remove(const QString& id) {
     sessions_.begin(), sessions_.end(), [&](const auto& session) { return session.id == id; });
   if (found == sessions_.end())
     return false;
-  store_->remove(id);
-  sessions_.erase(found);
   const bool changed = active_session_id_ == id;
-  if (changed) {
-    if (sessions_.empty()) {
-      session_record replacement {
-        .id = makeId(),
-        .title = QStringLiteral("New session"),
-        .conversation_id = makeId(),
-      };
+  if (!changed) {
+    store_->remove(id);
+    sessions_.erase(found);
+  } else {
+    // Prepare the successor before the only irreversible operation.
+    const bool replace = sessions_.size() == 1;
+    session_record replacement;
+    if (replace) {
+      replacement.id = makeId();
+      replacement.title = QStringLiteral("New session");
+      replacement.conversation_id = makeId();
       store_->save(replacement);
-      sessions_.push_back(replacement);
-      active_session_id_ = replacement.id;
-      store_->setLastActiveSessionId(active_session_id_);
     }
-    else {
-      active_session_id_ = sessions_.front().id;
-      store_->setLastActiveSessionId(active_session_id_);
+    const auto next = replace ? replacement.id : (found == sessions_.begin() ? sessions_[1] : sessions_[0]).id;
+    try {
+      store_->setLastActiveSessionId(next);
+      store_->remove(id);
+    } catch (...) {
+      // Separate files cannot commit together. Undo preparatory writes where possible.
+      try { store_->setLastActiveSessionId(id); } catch (...) {}
+      if (replace) {
+        try { store_->remove(next); } catch (...) {}
+      }
+      throw;
     }
+    if (replace) *found = std::move(replacement);
+    else sessions_.erase(found);
+    active_session_id_ = next;
   }
   lock.unlock();
   emit sessionsChanged();
@@ -150,13 +159,19 @@ bool session_manager::upsert(const session_record& session, bool make_active) {
   auto found = std::find_if(sessions_.begin(), sessions_.end(), [&](const auto& item) {
     return item.id == session.id;
   });
+  store_->save(session);
+  if (make_active && active_session_id_ != session.id) {
+    try {
+      store_->setLastActiveSessionId(session.id);
+    } catch (...) {
+      if (found == sessions_.end()) store_->remove(session.id);
+      else store_->save(*found);
+      throw;
+    }
+  }
   if (found == sessions_.end()) sessions_.insert(sessions_.begin(), session);
   else *found = session;
-  store_->save(session);
-  if (make_active) {
-    active_session_id_ = session.id;
-    store_->setLastActiveSessionId(active_session_id_);
-  }
+  if (make_active) active_session_id_ = session.id;
   lock.unlock();
   emit sessionsChanged();
   if (make_active) emit activeSessionChanged();
