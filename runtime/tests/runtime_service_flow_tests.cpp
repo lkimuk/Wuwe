@@ -276,6 +276,9 @@ int main(int argc, char** argv) try {
   const auto secondProfile = models.modelProfiles().last().toMap()["id"].toString();
   server.tool = "local_time";
   server.arguments = json::object();
+  live.setImageDirectory(liveDir.filePath("images"));
+  const auto png = QByteArray::fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aZkAAAAASUVORK5CYII=");
+  check(live.stageImage(png), "image before approval");
   live.submit();
   until([&] { return !live.approvalText().isEmpty() || !live.running(); });
   check(!live.approvalText().isEmpty() && server.chat.back().at("model") == "alpha", "initial live model");
@@ -283,6 +286,7 @@ int main(int argc, char** argv) try {
   live.decide(true);
   until([&] { return !live.running(); });
   check(server.chat.back().at("model") == "alpha" && reloads == 2 && live.canSubmit() && secondServer.chat.empty(), "run crossed model boundary");
+  check(server.chat.back().at("messages")[0].contains("images"), "image lost after approval");
   check(models.selectModelProfile(firstProfile).isEmpty() && live.canSubmit(), "original chat not restored");
   const auto chatId = live.activeSessionId();
   live.setDraftPrompt("continue here");
@@ -295,7 +299,7 @@ int main(int argc, char** argv) try {
   until([&] { return !live.running(); });
   const auto& follow = server.chat.back();
   check(follow.at("model") == "gamma" && follow.at("messages").size() == 3 &&
-    follow.at("messages")[0].at("content") == "first draft" && follow.at("messages")[1].at("content") == "finished" &&
+    !follow.at("messages")[0].contains("images") && follow.at("messages")[0].at("content") == "first draft" && follow.at("messages")[1].at("content") == "finished" &&
     follow.at("messages")[2].at("content") == "continue here", "switched model lost context or received tool details");
   check(models.selectChatModel(firstProfile, "alpha").isEmpty() && live.canSubmit(), "switch back locked chat");
   auto reopened = std::make_shared<session_manager>(std::make_shared<file_session_store>(liveDir.filePath("sessions")));
@@ -328,6 +332,15 @@ int main(int argc, char** argv) try {
   live.submit();
   until([&] { return !live.running(); });
   check(secondServer.chat.size() == 2 && secondServer.chat.back().at("messages").size() == 1, "new chat leaked old history");
+  check(live.stageImage(png) && live.stageImage(png), "Cannot stage multiple images");
+  live.setDraftPrompt("describe both");
+  live.submit();
+  until([&] { return !live.running(); });
+  check(secondServer.chat.size() == 3 && live.status() == "completed", "Multimodal request failed");
+  const auto& parts = secondServer.chat.back().at("messages").back().at("content");
+  check(parts.size() == 3 && parts[0].at("text") == "describe both" && parts[1].at("type") == "image_url" &&
+    parts[1].at("image_url").at("url") == "data:image/png;base64," + png.toBase64().toStdString() &&
+    parts[1] == parts[2], "OpenAI-compatible request missing images");
   check(models.deleteModelProfile(secondProfile).isEmpty() && !live.canSubmit(), "deleted profile remains active");
   check(server.valid && secondServer.valid, "invalid service traffic");
   return 0;
