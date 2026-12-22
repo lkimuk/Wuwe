@@ -52,11 +52,31 @@ void file_store_round_trips_and_manager_switches() {
   store->remove("legacy");
   auto manager = std::make_shared<wuwe::runtime::session_manager>(store);
   require(manager->sessions().size() == 1, "manager should load persisted sessions");
+  manager->updateActive([](auto& session) {
+    session.active_run_id = "pending";
+    session.status = "waiting_for_approval";
+  });
+  const auto selection = store->lastActiveSessionId();
+  require(!manager->remove(record.id) && manager->activeSessionId() == record.id &&
+    store->lastActiveSessionId() == selection && store->list().size() == 1 &&
+    store->load(record.id)->active_run_id == "pending", "pending last chat was replaced");
   const auto second = manager->create("Second");
   require(manager->activeSessionId() == second, "new session should become active");
+  wuwe::runtime::session_manager reopened(store);
+  int changes = 0;
+  QObject::connect(&reopened, &wuwe::runtime::session_manager::sessionsChanged, [&] { ++changes; });
+  require(!reopened.remove(record.id) && changes == 0 && reopened.contains(record.id) &&
+    reopened.activeSessionId() == second && store->lastActiveSessionId() == second &&
+    store->load(record.id)->active_run_id == "pending", "inactive pending chat removed after restart");
   require(manager->select(record.id) && manager->activeSessionId() == record.id,
     "manager should switch sessions");
-  manager->updateActive([](auto& session) { session.title = "Renamed"; });
+  manager->updateActive([](auto& session) { session.status = "cancelled"; });
+  require(!manager->remove(record.id) && store->load(record.id)->active_run_id == "pending" &&
+    store->lastActiveSessionId() == record.id, "cancelled chat removed before final event read");
+  manager->updateActive([](auto& session) {
+    session.active_run_id.clear();
+    session.title = "Renamed";
+  });
   require(store->load(record.id)->title == "Renamed", "manager updates should persist immediately");
 #ifdef Q_OS_WIN
   const auto path = directory.filePath(record.id + ".json").toStdWString();

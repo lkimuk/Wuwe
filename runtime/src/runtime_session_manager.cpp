@@ -114,7 +114,9 @@ bool session_manager::remove(const QString& id) {
   std::unique_lock lock(mutex_);
   const auto found = std::find_if(
     sessions_.begin(), sessions_.end(), [&](const auto& session) { return session.id == id; });
-  if (found == sessions_.end())
+  // Even a cancelled run can still own a recovery cursor. Check the target
+  // under the same lock as removal, before writing any replacement or selection.
+  if (found == sessions_.end() || !found->active_run_id.isEmpty())
     return false;
   const bool changed = active_session_id_ == id;
   if (!changed) {
