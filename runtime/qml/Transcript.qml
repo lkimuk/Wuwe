@@ -33,12 +33,13 @@ AgentMessageList {
         for (let i = 0; i < messages.length; ++i) {
             const m = messages[i]
             if (m.role === "tool") {
-                steps.push(m.content)
+                steps.push({title: m.content, state: m.state, name: m.toolName,
+                            duration: m.startedAt ? Math.max(0, m.timestamp - m.startedAt) : 0})
                 continue
             }
             if (m.role === "user") started = m.timestamp || 0
             result.push({row: i, role: m.role, text: m.content, timestamp: m.timestamp || 0,
-                         streaming: !!m.streaming, started: started, steps: steps})
+                         state: m.state, streaming: !!m.streaming, started: m.startedAt || started, steps: steps})
             steps = []
         }
         const last = result[result.length - 1]
@@ -195,15 +196,16 @@ AgentMessageList {
             AgentRunTimeline {
                 id: timeline
                 theme: chatList
-                state: dataRow.role === "system" ? (chatList.agent.status === "cancelled" ? "interrupted" : "error") : "done"
+                state: dataRow.state === "cancelled" || dataRow.state === "interrupted" ? "interrupted"
+                     : dataRow.state === "failed" || dataRow.state === "timed_out" ? "error" : "done"
                 outerScroll: chatList
                 Layout.fillWidth: true
                 running: messageDelegate.streaming
                 readonly property var dataRow: messageDelegate.entry
                 readonly property double elapsed: dataRow.started ? Math.max(0, (running ? chatList.now : dataRow.timestamp) - dataRow.started) : 0
                 steps: dataRow.steps || []
-                visible: !messageDelegate.userMessage && (running || steps.length || elapsed > 0)
-                duration: chatList.formatWorkedDuration(elapsed)
+                visible: !messageDelegate.userMessage && (running || steps.length || elapsed > 0 || state !== "done")
+                duration: running || (dataRow.started && dataRow.timestamp) ? chatList.formatWorkedDuration(elapsed) : ""
                 statusText: chatList.agent.approvalText ? qsTr("Waiting for approval") : messageDelegate.showMessageBody ? qsTr("Responding…") : qsTr("Thinking…")
             }
             Item {

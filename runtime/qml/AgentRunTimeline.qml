@@ -51,6 +51,8 @@ ColumnLayout {
         hoverEnabled: true
         Accessible.name: text
         text: timeline.running ? qsTr("Working for %1").arg(timeline.duration)
+            : !timeline.duration ? (timeline.state === "interrupted" ? qsTr("Interrupted")
+                : timeline.state === "error" ? qsTr("Failed") : qsTr("Activity"))
             : timeline.state === "error" ? qsTr("Failed after %1").arg(timeline.duration)
             : timeline.state === "interrupted" ? qsTr("Interrupted after %1").arg(timeline.duration)
             : qsTr("Worked for %1").arg(timeline.duration)
@@ -128,7 +130,7 @@ ColumnLayout {
             Repeater {
                 model: timeline.steps
                 delegate: RowLayout {
-                    required property string modelData
+                    required property var modelData
                     Layout.fillWidth: true
                     spacing: 8
                     MessageIcon {
@@ -139,11 +141,17 @@ ColumnLayout {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: parent.modelData
+                        text: parent.modelData.title
                         textFormat: Text.PlainText
-                        color: timeline.secondary
+                        color: parent.modelData.state === "failed" ? timeline.failure : timeline.secondary
                         font.pixelSize: 11
                         wrapMode: Text.Wrap
+                    }
+                    Label {
+                        visible: parent.modelData.duration > 0
+                        text: qsTr("%1 ms").arg(parent.modelData.duration)
+                        font.pixelSize: 11
+                        color: timeline.secondary
                     }
                 }
             }
