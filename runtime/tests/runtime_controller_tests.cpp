@@ -166,6 +166,36 @@ void storage_failures_do_not_publish_partial_changes() {
     "historical run or public tool state overwritten");
 }
 
+void unread_run_survives_navigation() {
+  auto store = std::make_shared<fake_session_store>();
+  auto sessions = std::make_shared<wuwe::runtime::session_manager>(store);
+  auto host = std::make_shared<fake_backend>();
+  wuwe::runtime::controller ui(host, sessions);
+  const auto original = ui.activeSessionId();
+  ui.setDraftPrompt("one request");
+  ui.submit();
+  QThreadPool::globalInstance()->waitForDone();
+  host->submit_callback({.run_id = "pending", .status = "running", .revision = 1});
+  wait_for(std::chrono::milliseconds(220));
+  QThreadPool::globalInstance()->waitForDone();
+  require(bool(host->poll_callback), "missing initial poll");
+  host->poll_callback({.status = "running", .error = "private transport error", .preserve_run = true});
+  process_events();
+  require(!ui.running() && ui.readPending() && ui.status() == "running" && ui.operationError().isEmpty() &&
+    !ui.removeSession(original), "read failure allowed removal or exposed transport error");
+  const auto other = ui.createSession();
+  require(!other.isEmpty() && !ui.removeSession(original) && ui.activeSessionId() == other &&
+    store->load(original)->active_run_id == "pending", "inactive run lost during navigation");
+  require(ui.selectSession(original), "cannot recover original chat");
+  wait_for(std::chrono::milliseconds(30));
+  QThreadPool::globalInstance()->waitForDone();
+  host->poll_callback({.status = "completed", .revision = 2, .events = {
+    {.sequence = 1, .type = "assistant_message", .data = {{"content", "recovered"}}} }});
+  process_events();
+  require(ui.canSubmit() && ui.messages().last().toMap()["content"] == "recovered" && host->submissions == 1 &&
+    ui.removeSession(original), "recovery lost the answer, resubmitted or blocked normal removal");
+}
+
 void read_recovery_does_not_repeat_execution() {
   auto store = std::make_shared<fake_session_store>();
   auto sessions = std::make_shared<wuwe::runtime::session_manager>(store);
@@ -201,6 +231,21 @@ void read_recovery_does_not_repeat_execution() {
   require(ui.messages().size() == 1 && ui.readPending() && !ui.running() && !ui.canSubmit() && ui.status() == "cancelled" &&
     sessions->active()->status == "cancelled" && sessions->active()->active_run_id == "drain",
     "read failure overwrote cancellation");
+  const auto pending = ui.activeSessionId();
+  require(!ui.removeSession(pending) && store->load(pending)->active_run_id == "drain" && ui.readPending(),
+    "controller removed a pending run");
+  // An unrelated storage error between two failed reads must not replace a confirmed cancellation.
+  store->failSave = true;
+  require(ui.createSession().isEmpty() && !ui.operationError().isEmpty() && ui.status() == "cancelled",
+    "create error replaced the cancelled run status");
+  store->failSave = false;
+  ui.retryRead();
+  require(ui.operationError().isEmpty(), "retry left a stale operation error");
+  waitPoll()({.status = "failed", .error = "Run not found"});
+  process_events();
+  require(ui.readPending() && ui.status() == "cancelled" && sessions->active()->status == "cancelled" &&
+    sessions->active()->active_run_id == "drain" && sessions->active()->event_sequence == 5,
+    "second read failure discarded the cancellation or recovery cursor");
   ui.retryRead();
   ui.retryRead();
   auto recovered = waitPoll();
@@ -210,6 +255,7 @@ void read_recovery_does_not_repeat_execution() {
   require(ui.canSubmit() && !ui.readPending() && sessions->active()->active_run_id.isEmpty() &&
     ui.messages().last().toMap()["state"] == "cancelled" && host->submissions == 1,
     "retry replayed or failed to close cancelled run");
+  require(ui.removeSession(pending) && !store->load(pending), "finished session remained protected");
 }
 
 void controller_tracks_run_and_event_cursor() {
@@ -218,6 +264,7 @@ void controller_tracks_run_and_event_cursor() {
   char* argv[] = { name, nullptr };
   QCoreApplication application(argc, argv);
   storage_failures_do_not_publish_partial_changes();
+  unread_run_survives_navigation();
   read_recovery_does_not_repeat_execution();
   auto backend = std::make_shared<fake_backend>();
   auto sessions =
