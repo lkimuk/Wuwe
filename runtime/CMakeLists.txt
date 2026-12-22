@@ -73,6 +73,7 @@ qt_add_qml_module(wuwe_runtime
         qml/ImageStrip.qml
         qml/ConversationSearchWindow.qml
         qml/AgentMessageList.qml
+        qml/AgentConversationOutline.qml
         qml/AgentRunTimeline.qml
         qml/MarkdownMessage.qml
         qml/MarkdownCodeBlock.qml

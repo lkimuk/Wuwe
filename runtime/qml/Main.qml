@@ -279,6 +279,15 @@ ApplicationWindow {
             agent: runtime
             visible: window.hasMessages
         }
+        AgentConversationOutline {
+            objectName: "agentConversationOutline"
+            anchors { left: parent.left; top: transcript.top; bottom: transcript.bottom }
+            width: 30
+            theme: transcript
+            entries: transcript.turnOutline
+            currentRow: transcript.outlineRow
+            onJumpRequested: row => transcript.jumpToTurn(row)
+        }
         Label {
             visible: !window.hasMessages && !reviewBox.visible
             anchors { horizontalCenter: parent.horizontalCenter; bottom: composer.top; bottomMargin: 18 }

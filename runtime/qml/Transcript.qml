@@ -21,6 +21,57 @@ AgentMessageList {
     property string editingMessageText: ""
     property int copiedMessageIndex: -1
     property bool followingTail: true
+    property var turnOutline: []
+    property int navigationRow: -1
+    property int indexedRowCount: 0
+    readonly property int outlineRow: {
+        if (navigationRow >= 0) return navigationRow
+        const row = indexAt(width / 2, contentY + 1)
+        if (row >= 0) return row
+        return Math.max(0, indexAt(width / 2, contentY + spacing + 2))
+    }
+    function updateOutline() {
+        // Use display rows, not stored message offsets: tools collapse into the timeline.
+        const turns = []
+        for (let i = 0; i < rowsData.length; ++i) {
+            const row = rowsData[i]
+            if (row.role === "user") {
+                const title = row.text.slice(0, 512).replace(/\s+/g, " ").trim()
+                turns.push({row: i, title: title || qsTr("Image"), preview: ""})
+            } else if (row.role === "assistant" && !row.streaming && turns.length) {
+                turns[turns.length - 1].preview = row.text.slice(0, 512).replace(/\s+/g, " ").trim()
+            }
+        }
+        indexedRowCount = rowsData.length
+        turnOutline = turns
+    }
+    onRowsDataChanged: {
+        const last = rowsData[rowsData.length - 1]
+        if (!last || !last.streaming || indexedRowCount !== rowsData.length || agent.status === "submitting") updateOutline()
+    }
+    function jumpToTurn(row) {
+        if (row < 0 || row >= count) return
+        cancelFlick()
+        followTailTimer.stop()
+        followingTail = false
+        navigationRow = row
+        currentIndex = row
+        positionViewAtIndex(row, ListView.Beginning)
+    }
+    function cancelJump() {
+        navigationRow = -1
+        followingTail = false
+        followTailTimer.stop()
+    }
+    // Keep the selected turn anchored while earlier Markdown or images finish layout.
+    function alignTurn() {
+        if (navigationRow >= 0 && navigationRow < count)
+            positionViewAtIndex(navigationRow, ListView.Beginning)
+    }
+    Connections {
+        target: chatList.navigationRow >= 0 ? chatList.itemAtIndex(chatList.navigationRow) : null
+        function onYChanged() { Qt.callLater(chatList.alignTurn) }
+    }
     property double now: Date.now()
     readonly property bool canEditHistory: agent.canSubmit
     readonly property var rowsData: groupTurns(agent.messages, agent.running)
@@ -51,21 +102,28 @@ AgentMessageList {
     Timer { id: copiedResetTimer; interval: 1500; onTriggered: chatList.copiedMessageIndex = -1 }
     Timer { id: followTailTimer; interval: 0; onTriggered: if (chatList.followingTail) chatList.positionViewAtEnd() }
     function scheduleChatFollowTail() { if (followingTail) followTailTimer.restart() }
-    onContentHeightChanged: scheduleChatFollowTail()
-    onHeightChanged: scheduleChatFollowTail()
-    onMovementStarted: followingTail = false
-    onMovementEnded: followingTail = atYEnd
+    function alignAfterLayout() {
+        if (navigationRow >= 0) Qt.callLater(alignTurn)
+        else scheduleChatFollowTail()
+    }
+    onContentHeightChanged: alignAfterLayout()
+    onHeightChanged: alignAfterLayout()
+    onMovementStarted: cancelJump()
+    onMovementEnded: if (navigationRow < 0) followingTail = atYEnd
     Connections {
         target: chatList.agent
         function onActiveSessionChanged() {
             chatList.cancelEditMessage()
             chatList.copiedMessageIndex = -1
+            chatList.indexedRowCount = 0
+            chatList.navigationRow = -1
             chatList.followingTail = true
             chatList.scheduleChatFollowTail()
         }
         function onRunningChanged() {
             if (chatList.agent.running && chatList.agent.status === "submitting") {
                 chatList.cancelEditMessage()
+                chatList.navigationRow = -1
                 chatList.now = Date.now()
                 chatList.followingTail = true
                 chatList.scheduleChatFollowTail()
@@ -129,7 +187,10 @@ AgentMessageList {
     }
     ScrollBar.vertical: ScrollBar {
         id: chatScrollBar
-        onPressedChanged: chatList.followingTail = !pressed && chatList.atYEnd
+        onPressedChanged: {
+            if (pressed) chatList.cancelJump()
+            else chatList.followingTail = chatList.atYEnd
+        }
 
         parent: chatList
         x: Math.min(
