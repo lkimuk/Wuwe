@@ -92,6 +92,10 @@ Rectangle {
             Keys.onEscapePressed: { clear(); pane.searching = false }
         }
         ListView {
+            objectName: "chatHistoryList"
+            Layout.leftMargin: -4
+            Layout.rightMargin: -4
+            spacing: 2
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: !pane.collapsed
@@ -111,35 +115,71 @@ Rectangle {
                 id: entry
                 required property var modelData
                 width: ListView.view.width
-                height: 58
+                height: 32
+                leftPadding: 10
+                rightPadding: more.visible ? 34 : 10
                 hoverEnabled: true
                 enabled: !pane.agent.running
-                text: modelData.title
+                text: modelData.title.replace(/[\r\n\u2028\u2029]+/g, " ")
+                Accessible.name: text
+                ToolTip {
+                    id: hint
+                    delay: 600
+                    visible: entry.hovered && !more.hovered && !actions.visible &&
+                             (title.truncated || !!entry.modelData.folder || entry.modelData.pending)
+                    text: entry.text + (entry.modelData.folder ? "\n" + entry.modelData.folder : "") +
+                          (entry.modelData.pending ? "\n" + qsTr("Pending") : "")
+                    contentItem: Label { text: hint.text; textFormat: Text.PlainText }
+                }
                 onClicked: if (modelData.id !== pane.agent.activeSessionId) pane.agent.selectSession(modelData.id)
                 background: Rectangle {
-                    color: entry.modelData.id === pane.agent.activeSessionId ? entry.palette.mid : entry.hovered ? entry.palette.button : "transparent"
+                    color: entry.modelData.id === pane.agent.activeSessionId ? entry.palette.mid
+                        : entry.hovered || more.hovered || actions.visible ? entry.palette.button : "transparent"
                     radius: 7
                     border.width: entry.visualFocus ? 1 : 0
                     border.color: entry.palette.highlight
                 }
-                contentItem: Column {
-                    leftPadding: 11; topPadding: 8; spacing: 5
-                    Label {
-                        width: entry.width - 48
-                        text: entry.text; textFormat: Text.PlainText; elide: Text.ElideRight
-                    }
-                    Label {
-                        width: entry.width - 48
-                        text: entry.modelData.pending ? qsTr("Pending") : entry.modelData.folder || qsTr("Chat only")
-                        textFormat: Text.PlainText; elide: Text.ElideMiddle
-                        font.pixelSize: 12; color: palette.placeholderText
-                    }
+                contentItem: Label {
+                    id: title
+                    text: entry.text
+                    textFormat: Text.PlainText
+                    font.pixelSize: 14
+                    verticalAlignment: Text.AlignVCenter
+                    wrapMode: Text.NoWrap
+                    maximumLineCount: 1
+                    elide: Text.ElideRight
                 }
-                AgentButton {
-                    anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
-                    visible: !entry.modelData.pending && (entry.hovered || hovered || entry.activeFocus || activeFocus)
-                    symbol: "delete"; text: qsTr("Delete chat")
-                    onClicked: pane.deleteChat(entry.modelData.id)
+                AbstractButton {
+                    id: more
+                    anchors.right: parent.right
+                    anchors.rightMargin: 3
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 28; height: 26
+                    hoverEnabled: true
+                    visible: !entry.modelData.pending && (entry.hovered || hovered || entry.visualFocus || activeFocus || actions.visible)
+                    Accessible.name: qsTr("Chat actions")
+                    Row {
+                        spacing: 2
+                        anchors.centerIn: parent
+                        Repeater {
+                            model: 3
+                            Rectangle { width: 3; height: 3; radius: 1.5; color: entry.palette.text }
+                        }
+                    }
+                    background: Rectangle {
+                        radius: 5
+                        color: more.hovered || more.visualFocus ? entry.palette.mid : "transparent"
+                    }
+                    onClicked: actions.open()
+                    Menu {
+                        id: actions
+                        x: more.width - width
+                        y: more.height + 2
+                        MenuItem {
+                            text: qsTr("Delete chat")
+                            onTriggered: pane.deleteChat(entry.modelData.id)
+                        }
+                    }
                 }
             }
         }

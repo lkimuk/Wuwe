@@ -203,8 +203,8 @@
         <translation>待处理</translation>
     </message>
     <message>
-        <source>Chat only</source>
-        <translation>仅聊天</translation>
+        <source>Chat actions</source>
+        <translation>会话操作</translation>
     </message>
     <message>
         <source>Delete chat</source>
