@@ -9,6 +9,7 @@
 #include <wuwe/agent/runtime/run_store.hpp>
 #include <wuwe/agent/tools/tool.hpp>
 
+#include <deque>
 #include <functional>
 #include <future>
 #include <memory>
@@ -63,6 +64,10 @@ private:
     agent::core::agent_execution_context context, llm_request request, std::uint64_t revision = 0,
     std::string token = {});
   void reap();
+  // Caller holds mutex_. Readers pin a journal until the terminal page is delivered.
+  void cacheTerminal(const std::string& id);
+  static constexpr std::size_t completed_limit = 32;
+  std::deque<std::string> completed_;
   [[nodiscard]] agent::host::host_result<agent::host::run_submission> submission(
     const agent::runtime::agent_run_record&) const;
   [[nodiscard]] agent::host::host_result<agent::host::run_view> view(

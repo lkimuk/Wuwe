@@ -331,6 +331,45 @@ void domain_execution_has_one_owner() {
     "domain terminal state, cancellation or replay");
 }
 
+void completed_journals_are_bounded() {
+  namespace ar = wuwe::agent::runtime;
+  using host = wuwe::runtime::agent_host_service;
+  host service([](const auto&, std::stop_token, const host::event_sink& send) {
+    send("preview_only", {});
+    return host::execution_result{ar::agent_run_status::completed, "final"};
+  }, std::make_shared<ar::in_memory_agent_run_store>());
+  for (int i = 0; i < 40; ++i) {
+    wuwe::agent::host::create_run_request request;
+    const auto id = "bounded-" + std::to_string(i);
+    request.context.run_id = id;
+    request.input = {{"prompt", "test"}};
+    require(bool(service.create_run({}, request)), "start cache fixture");
+    for (int n = 0; n < 1000; ++n) {
+      const auto run = service.get_run({}, {id});
+      require(bool(run), "missing cached run");
+      if (ar::terminal(run.value_if()->status)) break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    // Even IDs (except the partially consumed first run) have status-only consumers.
+    if (i > 0 && i % 2 == 0) continue;
+    const auto page = service.list_events({}, {id, 0, i == 0 ? 1u : 100u});
+    require(page && page.value_if()->has_more == (i == 0), "unexpected cache page");
+  }
+  for (int i : {0, 1, 2, 38, 39}) {
+    const auto after = i == 0 ? 1u : 0u;
+    const auto page = service.list_events({}, {"bounded-" + std::to_string(i), after});
+    require(page && !page.value_if()->events.empty(), "lost durable events");
+    bool preview = false, answer = false;
+    std::uint64_t cursor = after;
+    for (const auto& event : page.value_if()->events) {
+      require(event.sequence == ++cursor, "broken cursor after eviction");
+      preview |= event.type == "preview_only";
+      answer |= event.type == "assistant_message";
+    }
+    require(answer && preview == (i == 0 || i >= 38), "unread page evicted or old journal retained");
+  }
+}
+
 void interrupted_worker_is_not_replayed() {
   namespace ar = wuwe::agent::runtime;
   QTemporaryDir temp;
@@ -364,6 +403,7 @@ void interrupted_worker_is_not_replayed() {
 
 int main() {
   try {
+    completed_journals_are_bounded();
     domain_execution_has_one_owner();
     domain_write_failure_stays_visible();
     interrupted_worker_is_not_replayed();

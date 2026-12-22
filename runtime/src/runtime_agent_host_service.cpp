@@ -77,6 +77,7 @@ agent_host_service::agent_host_service(std::shared_ptr<llm_client> client,
 // would invalidate the runner's optimistic revision during model/tool calls.
 struct agent_host_service::journal {
   std::mutex mutex;
+  bool reading {}; // Protected by the host mutex, not touched by workers.
   bool persistence_failed {}; // Protected by the host mutex.
   std::uint64_t revision {};
   std::vector<host::host_event> events;
@@ -163,6 +164,17 @@ host::host_result<host::run_view> agent_host_service::view(
   return host::host_result<host::run_view>::success(std::move(result));
 }
 
+void agent_host_service::cacheTerminal(const std::string& id) {
+  const auto found = journals_.find(id);
+  if (found == journals_.end() || found->second->reading || found->second->persistence_failed) return;
+  std::erase(completed_, id);
+  completed_.push_back(id);
+  if (completed_.size() > completed_limit) {
+    journals_.erase(completed_.front());
+    completed_.pop_front();
+  }
+}
+
 void agent_host_service::reap() {
   for (auto it = pending_.begin(); it != pending_.end();) {
     auto& future = it->second.future;
@@ -173,9 +185,18 @@ void agent_host_service::reap() {
     try {
       future.get();
     } catch (...) {
-      journals_.at(it->first)->persistence_failed = true;
+      if (auto log = journals_.find(it->first); log != journals_.end())
+        log->second->persistence_failed = true;
+      it = pending_.erase(it);
+      continue;
     }
+    // Do not turn a transient store read into a permanent worker failure.
+    // A normal worker returns at suspension or termination. Suspended runs
+    // retain their journal until resolution, cancellation or resume.
+    const auto id = it->first;
     it = pending_.erase(it);
+    const auto record = runtime_->get(id);
+    if (record && ar::terminal(record->status)) cacheTerminal(id);
   }
 }
 
@@ -350,7 +371,7 @@ submission_result agent_host_service::create_run(
         });
     } catch (...) {
       pending_.erase(id);
-      runtime_->cancel(id, started.revision, "Scheduling failed");
+      if (runtime_->cancel(id, started.revision, "Scheduling failed")) cacheTerminal(id);
       return submission_result::failure(make_error(code::internal, "Cannot schedule domain run"));
     }
     return submission(*runtime_->get(id));
@@ -392,8 +413,10 @@ host::host_result<host::run_view> agent_host_service::get_run(
         record->id, record->revision, "Interrupted by restart; no actions replayed.");
       record = runtime_->get(request.run_id);
     }
-    journals_[request.run_id] = std::make_shared<journal>();
+    // Looking up a historical result does not subscribe to its event stream.
+    if (!ar::terminal(record->status)) journals_[request.run_id] = std::make_shared<journal>();
   }
+  if (ar::terminal(record->status)) cacheTerminal(request.run_id);
   return view(*record);
 }
 
@@ -408,6 +431,7 @@ submission_result agent_host_service::cancel_run(
   if (!runtime_->cancel(request.run_id, request.expected_revision, request.reason))
     return submission_result::failure(make_error(code::conflict, "Run revision conflict"));
   auto result = submission(*runtime_->get(request.run_id));
+  cacheTerminal(request.run_id);
   if (auto it = pending_.find(request.run_id); it != pending_.end()) {
     auto stop = it->second.stop;
     lock.unlock();
@@ -434,7 +458,9 @@ submission_result agent_host_service::resolve_approval(
         request.resolution,
         request.reason))
     return submission_result::failure(make_error(code::conflict, "Run revision conflict"));
-  return submission(*runtime_->get(request.run_id));
+  const auto resolved = runtime_->get(request.run_id);
+  if (ar::terminal(resolved->status)) cacheTerminal(request.run_id);
+  return submission(*resolved);
 }
 
 submission_result agent_host_service::resume_run(
@@ -455,11 +481,15 @@ submission_result agent_host_service::resume_run(
 host::host_result<host::event_page> agent_host_service::list_events(
   const host::host_call_context&, const host::list_events_request& request) {
   std::scoped_lock lock(mutex_);
-  const auto found = journals_.find(request.run_id);
-  if (found == journals_.end())
-    return host::host_result<host::event_page>::failure(
-      make_error(code::not_found, "Run not found"));
   reap();
+  auto found = journals_.find(request.run_id);
+  if (found == journals_.end()) {
+    // As on restart, a fresh reader can reconstruct durable events, not transient deltas.
+    const auto record = runtime_->get(request.run_id);
+    if (!record || !ar::terminal(record->status))
+      return host::host_result<host::event_page>::failure(make_error(code::not_found, "Run not found"));
+    found = journals_.emplace(request.run_id, std::make_shared<journal>()).first;
+  }
   if (found->second->persistence_failed)
     return host::host_result<host::event_page>::failure(make_error(code::internal, "Run persistence failed"));
   auto& log = *found->second;
@@ -470,6 +500,11 @@ host::host_result<host::event_page> agent_host_service::list_events(
   while (page.next_sequence < log.events.size() && page.events.size() < request.limit)
     page.events.push_back(log.events[page.next_sequence++]);
   page.has_more = page.next_sequence < log.events.size();
+  // Catching up while the worker is still active is not the last page. The
+  // caller's cursor still refers to transient events until it reads the end.
+  log.reading = page.has_more || log.events.empty() || !ar::terminal(log.events.back().status);
+  if (log.reading) std::erase(completed_, request.run_id);
+  else cacheTerminal(request.run_id);
   return host::host_result<host::event_page>::success(std::move(page));
 }
 
