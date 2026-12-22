@@ -51,6 +51,30 @@ cmake --build build-runtime --config Debug
 ctest --test-dir build-runtime -C Debug -R '^wuwe_runtime_' --output-on-failure
 ```
 
+## Images and conversation history
+
+Use **+ → Add images**, paste a screenshot with Ctrl+V, or drop local images
+into the conversation. Send an image alone or add a prompt. The selected model
+must support images. The desktop accepts PNG, JPEG, GIF and BMP, plus WebP
+when the Qt WebP plugin is installed (first frame only). Attach up to eight
+images per message. Files are limited to 20 MiB and
+32 megapixels each. The desktop removes metadata, fits the longest side to
+2048 pixels and limits the resulting PNGs to 20 MiB combined.
+
+Images are stored locally under `images/` for previews. Session JSON references
+opaque IDs, not original paths or encoded pixels. Only images attached to the
+submitted turn are sent, including when editing and resending that turn. Later
+messages do not automatically re-upload earlier images. Removing a draft image
+or deleting its chat removes the corresponding local copies; do not treat
+this as secure erasure. Use **+ → Open folder in a new chat** for workspace tools.
+
+The left edge of the transcript shows one mark per user turn. Hover or focus a
+mark to preview the question and answer, then click to jump to that turn.
+Scroll the marks independently in long conversations.
+
+Use Ctrl+K to search titles, folders and message text. Use the conversation's
+**…** menu to rename or delete it. Enter saves a rename and Escape cancels it.
+
 ## Configure the desktop Host
 
 Open **File → Preferences → Settings → Models**. Choose **New** to save a named
