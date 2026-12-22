@@ -320,13 +320,28 @@ ApplicationWindow {
                 }
             }
         }
+        DropArea {
+            anchors.fill: parent
+            enabled: !runtime.running && !runtime.savePending
+            z: 5
+            onEntered: drag => { drag.accepted = drag.hasUrls }
+            onDropped: drop => {
+                if (drop.hasUrls) { composer.addFiles(drop.urls); drop.accept(Qt.CopyAction) }
+            }
+            Rectangle {
+                visible: parent.containsDrag
+                anchors.fill: parent; anchors.margins: 12; radius: 16
+                color: window.dark ? "#ed202022" : "#edffffff"; border.color: "#7399e6"
+                Label { anchors.centerIn: parent; text: qsTr("Release to attach images"); font.pixelSize: 16 }
+            }
+        }
         Composer {
             id: composer
             objectName: "agentComposer"
             width: main.columnWidth
-            height: window.hasMessages ? 124 : 130
+            height: (window.hasMessages ? 124 : 130) + extraHeight
             anchors.horizontalCenter: parent.horizontalCenter
-            y: window.hasMessages || reviewBox.visible ? main.height - height - 34 : main.height / 2 + 17
+            y: window.hasMessages || reviewBox.visible ? main.height - height - 34 : Math.min(main.height / 2 + 17 - extraHeight / 2, main.height - height - 18)
             agent: runtime
             configured: window.configured
             settings: window.settings

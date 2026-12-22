@@ -70,6 +70,7 @@ qt_add_qml_module(wuwe_runtime
         qml/HistoryPane.qml
         qml/ChatModelSelector.qml
         qml/Composer.qml
+        qml/ImageStrip.qml
         qml/AgentMessageList.qml
         qml/AgentRunTimeline.qml
         qml/MarkdownMessage.qml

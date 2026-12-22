@@ -38,7 +38,7 @@ AgentMessageList {
                 continue
             }
             if (m.role === "user") started = m.timestamp || 0
-            result.push({row: i, role: m.role, text: m.content, timestamp: m.timestamp || 0,
+            result.push({row: i, role: m.role, text: m.content, images: m.imageIds || [], timestamp: m.timestamp || 0,
                          state: m.state, streaming: !!m.streaming, started: m.startedAt || started, steps: steps})
             steps = []
         }
@@ -207,6 +207,12 @@ AgentMessageList {
                 visible: !messageDelegate.userMessage && (running || steps.length || elapsed > 0 || state !== "done")
                 duration: running || (dataRow.started && dataRow.timestamp) ? chatList.formatWorkedDuration(elapsed) : ""
                 statusText: chatList.agent.approvalText ? qsTr("Waiting for approval") : messageDelegate.showMessageBody ? qsTr("Responding…") : qsTr("Thinking…")
+            }
+            ImageStrip {
+                Layout.alignment: Qt.AlignRight
+                Layout.maximumWidth: messageDelegate.maxBubbleWidth
+                agent: chatList.agent
+                model: messageDelegate.entry.images || []
             }
             Item {
                 id: messageBubble
@@ -549,7 +555,7 @@ AgentMessageList {
             RowLayout {
                 Layout.alignment: messageDelegate.userMessage ? Qt.AlignRight : Qt.AlignLeft
                 spacing: 8
-                visible: !messageDelegate.activeAssistantMessage && messageDelegate.showMessageBody
+                visible: !messageDelegate.activeAssistantMessage && (messageDelegate.showMessageBody || (messageDelegate.entry.images || []).length > 0)
 
                 Label {
                     visible: messageDelegate.userMessage && chatList.agent.status === "submitting" && messageDelegate.index === chatList.count - 2
@@ -566,7 +572,7 @@ AgentMessageList {
                     Layout.preferredHeight: 16
                     padding: 0
                     hoverEnabled: true
-                    visible: messageDelegate.userMessage && !messageDelegate.editing
+                    visible: messageDelegate.userMessage && messageDelegate.showMessageBody && !messageDelegate.editing
                     enabled: chatList.canEditHistory
                     opacity: enabled ? (hovered ? 1.0 : 0.68) : 0.34
 
@@ -601,8 +607,7 @@ AgentMessageList {
                     Layout.preferredHeight: 16
                     padding: 0
                     hoverEnabled: true
-                    visible: !messageDelegate.editing
-                    enabled: messageDelegate.messageText.length > 0
+                    visible: !messageDelegate.editing && messageDelegate.showMessageBody
                     opacity: enabled ? (hovered || messageDelegate.copied ? 1.0 : 0.68) : 0.34
 
                     Accessible.name: qsTr("Copy message")
