@@ -210,6 +210,11 @@ not resumable continuations in this mode.
 
 `list_events` returns a per-Host presentation cursor, **not** a durable run revision.
 Drain pages in order. `assistant_message` is a final snapshot, not another delta.
+The Host retains up to 32 terminal journals shared between status-only consumers and
+fully drained runs. A status lookup alone does not rebuild historical journals. Active,
+suspended and partially read journals are not eviction candidates. Once subscribed,
+read through the terminal page to release the cursor. After eviction, start at cursor zero
+to rebuild the durable events; transient event numbers are not stable across rebuilds.
 Transient previews and product events are not written to the run store. After reopening,
 call `get_run` before replaying from cursor zero; restore committed results only, never
 repeat an interrupted execution. ReArk keeps its rich history and plan checkpoints in its
@@ -220,6 +225,13 @@ files in `AppDataLocation/sessions`; the framework stores runs in separate SQLit
 scoped to provider, model and endpoint. The database contains sensitive conversation,
 tool and continuation state in plaintext. Protect it as private application data. Removing
 a session does not purge the separate run database.
+
+The desktop saves a new or edited turn before contacting the Host. If a later session write
+fails, **Retry save** writes only the local snapshot, never a second model or tool request.
+Save before switching chats. **Retry read** polls the existing run without resubmitting
+it. A confirmed cancellation remains cancelled even if the final event read fails.
+Timeline state and timestamps belong to each turn; older
+messages without these fields remain readable without inventing dates or outcomes.
 
 On restart the desktop replays durable results, not transient deltas. Pending approvals
 can be decided again from the UI; already approved but unclaimed continuations require
