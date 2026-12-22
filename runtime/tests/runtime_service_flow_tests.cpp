@@ -75,14 +75,21 @@ struct fixture : QTcpServer {
         const auto split = data.indexOf("\r\n\r\n");
         if (split < 0) return;
         const auto headers = data.left(split).toLower();
-        int length = -1;
+        int length = headers.startsWith("get /api/tags ") ? 0 : -1;
         for (const auto& line : headers.split('\n'))
           if (line.startsWith("content-length:")) length = line.mid(15).trimmed().toInt();
         if (length < 0 || data.size() < split + 4 + length) return;
         QByteArray body, type = "application/json", extra;
         try {
           const auto raw = data.mid(split + 4, length).toStdString();
-          if (headers.startsWith("put /tika ")) {
+          if (headers.startsWith("get /api/tags ")) {
+            body = R"({"models":[{"name":"alpha"},{"name":"gamma"}]})";
+          } else if (headers.startsWith("post /v1/chat/completions ")) {
+            chat.push_back(json::parse(raw));
+            type = "text/event-stream";
+            body = R"(data: {"id":"reply","object":"chat.completion.chunk","model":"beta","choices":[{"index":0,"delta":{"role":"assistant","content":"finished"},"finish_reason":"stop"}]})"
+                   "\n\ndata: [DONE]\n\n";
+          } else if (headers.startsWith("put /tika ")) {
             ++parsed;
             valid &= raw == "test pdf";
             body = "PARSED_DOCUMENT";
@@ -262,7 +269,10 @@ int main(int argc, char** argv) try {
   check(!live.canSubmit() && models.saveModelProfile({}, "A", "Ollama", "alpha", base).isEmpty() &&
     live.canSubmit() && live.draftPrompt() == "first draft", "first save lost draft or requires restart");
   const auto firstProfile = models.selectedModelProfileId();
-  check(models.saveModelProfile({}, "B", "Ollama", "beta", base).isEmpty() && reloads == 1, "inactive edit rebound Host");
+  fixture secondServer;
+  const auto secondBase = QStringLiteral("http://127.0.0.1:%1").arg(secondServer.serverPort());
+  check(models.saveConnection({}, "B", {{"provider", "OpenAICompatible"}, {"model", "beta"},
+    {"endpoint", secondBase}, {"requireKey", false}}, {}).isEmpty() && reloads == 1, "inactive edit rebound Host");
   const auto secondProfile = models.modelProfiles().last().toMap()["id"].toString();
   server.tool = "local_time";
   server.arguments = json::object();
@@ -272,16 +282,54 @@ int main(int argc, char** argv) try {
   check(models.selectModelProfile(secondProfile).isEmpty() && reloads == 1 && live.running(), "switched a suspended run");
   live.decide(true);
   until([&] { return !live.running(); });
-  check(server.chat.back().at("model") == "alpha" && reloads == 2 && live.canSubmit(), "run crossed model boundary");
+  check(server.chat.back().at("model") == "alpha" && reloads == 2 && live.canSubmit() && secondServer.chat.empty(), "run crossed model boundary");
   check(models.selectModelProfile(firstProfile).isEmpty() && live.canSubmit(), "original chat not restored");
-  check(models.selectModelProfile(secondProfile).isEmpty() && live.canSubmit(), "profile change locked the current chat");
+  const auto chatId = live.activeSessionId();
+  live.setDraftPrompt("continue here");
+  models.loadChatModels();
+  until([&] { return !models.loadingChatModels(); });
+  check(models.selectChatModel(firstProfile, "gamma").isEmpty() && live.canSubmit() &&
+    live.activeSessionId() == chatId && live.draftPrompt() == "continue here" && live.operationError().isEmpty(),
+    "model switch locked chat or lost draft");
+  live.submit();
+  until([&] { return !live.running(); });
+  const auto& follow = server.chat.back();
+  check(follow.at("model") == "gamma" && follow.at("messages").size() == 3 &&
+    follow.at("messages")[0].at("content") == "first draft" && follow.at("messages")[1].at("content") == "finished" &&
+    follow.at("messages")[2].at("content") == "continue here", "switched model lost context or received tool details");
+  check(models.selectChatModel(firstProfile, "alpha").isEmpty() && live.canSubmit(), "switch back locked chat");
+  auto reopened = std::make_shared<session_manager>(std::make_shared<file_session_store>(liveDir.filePath("sessions")));
+  controller restored(configured_backend(models.current(), liveDir.path(), {}, false, nullptr, nullptr), reopened);
+  check(restored.activeSessionId() == chatId && restored.canSubmit(), "reopened chat locked to previous model");
+  // The same saved profile is not enough to recover a run created by another model.
+  auto pending = std::make_shared<session_manager>(std::make_shared<file_session_store>(liveDir.filePath("pending")));
+  pending->updateActive([&](session_record& record) {
+    const auto original = reopened->active();
+    record.host_identity = original->host_identity;
+    record.active_run_id = "pending-gamma";
+    record.status = "running";
+  });
+  controller blocked(configured_backend(models.current(), liveDir.path(), {}, false, nullptr, nullptr), pending);
+  check(!blocked.running() && !blocked.canSubmit() &&
+    pending->active()->active_run_id == "pending-gamma", "active run moved to a different model");
+  live.setDraftPrompt("new provider");
+  const auto previousRequests = server.chat.size();
+  check(models.selectModelProfile(secondProfile).isEmpty() && live.canSubmit() && live.operationError().isEmpty() &&
+    live.draftPrompt() == "new provider" && secondServer.chat.empty(), "profile switch sent history or blocked chat");
+  live.submit();
+  until([&] { return !live.running(); });
+  check(live.status() == "completed" && live.activeSessionId() == chatId && server.chat.size() == previousRequests &&
+    secondServer.chat.size() == 1 && secondServer.chat.back().at("model") == "beta", "wrong provider after switch");
+  const auto& history = secondServer.chat.back().at("messages");
+  check(history.size() == 5 && history[0].at("content") == "first draft" && history[2].at("content") == "continue here" &&
+    history[4].at("content") == "new provider", "cross-provider history lost");
   check(!live.createSession().isEmpty() && live.canSubmit(), "new model unavailable");
   live.setDraftPrompt("second draft");
   live.submit();
   until([&] { return !live.running(); });
-  check(server.chat.back().at("model") == "beta" && server.chat.back().at("messages").size() == 1, "new chat leaked old history");
+  check(secondServer.chat.size() == 2 && secondServer.chat.back().at("messages").size() == 1, "new chat leaked old history");
   check(models.deleteModelProfile(secondProfile).isEmpty() && !live.canSubmit(), "deleted profile remains active");
-  check(server.valid, "invalid service traffic");
+  check(server.valid && secondServer.valid, "invalid service traffic");
   return 0;
 } catch (const std::exception& error) {
   qCritical("Service flow failed: %s", error.what());
