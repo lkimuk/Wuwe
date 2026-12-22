@@ -230,6 +230,9 @@ The desktop saves a new or edited turn before contacting the Host. If a later se
 fails, **Retry save** writes only the local snapshot, never a second model or tool request.
 Save before switching chats. **Retry read** polls the existing run without resubmitting
 it. A confirmed cancellation remains cancelled even if the final event read fails.
+`controller::status()` tracks the run, not local UI failures. Read `operationError` for
+workspace or session errors. `session_manager::remove()` rejects any target with an
+active run ID, including inactive chats and cancelled runs awaiting their final events.
 Timeline state and timestamps belong to each turn; older
 messages without these fields remain readable without inventing dates or outcomes.
 
