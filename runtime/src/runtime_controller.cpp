@@ -4,6 +4,8 @@
 #include <QDateTime>
 #include <QPointer>
 #include <QFileInfo>
+#include <QSaveFile>
+#include <QRegularExpression>
 #include <QDir>
 #include <QUuid>
 #include <QVariantMap>
@@ -42,10 +44,63 @@ void controller::setDraftPrompt(const QString& value) {
   emit draftPromptChanged();
 }
 
+namespace {
+constexpr qint64 maxImageBytes = 20 * 1024 * 1024;
+}
+
+void controller::setImageDirectory(const QString& directory) {
+  if (!image_directory_.isEmpty() || directory.isEmpty()) return;
+  image_directory_ = directory;
+  connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this] { clearImages(true); });
+  emit messagesChanged();
+}
+
+QUrl controller::imageUrl(const QString& id) const {
+  static const QRegularExpression valid(QStringLiteral("^[a-f0-9]{32}$"));
+  if (image_directory_.isEmpty() || id.size() != 32 || !valid.match(id).hasMatch()) return {};
+  const QFileInfo file(QDir(image_directory_).filePath(id + ".png"));
+  if (file.isSymLink()) return {};
+  return QUrl::fromLocalFile(file.absoluteFilePath());
+}
+
+bool controller::stageImage(const QByteArray& png) {
+  if (running_ || save_pending_ || !active_run_id_.isEmpty() || image_directory_.isEmpty() ||
+      draft_images_.size() >= 8 || png.isEmpty() || !QDir().mkpath(image_directory_)) return false;
+  qint64 total = png.size();
+  for (const auto& id : draft_images_) total += QFileInfo(imageUrl(id).toLocalFile()).size();
+  if (total > maxImageBytes) return false;
+  const auto id = QUuid::createUuid().toString(QUuid::Id128);
+  QSaveFile file(imageUrl(id).toLocalFile());
+  if (!file.open(QIODevice::WriteOnly) || file.write(png) != png.size() || !file.commit()) return false;
+  draft_images_.append(id);
+  emit draftImagesChanged();
+  return true;
+}
+
+void controller::removeImages(const QStringList& ids) {
+  for (const auto& id : ids) {
+    const auto path = imageUrl(id).toLocalFile();
+    if (!path.isEmpty()) QFile::remove(path);
+  }
+}
+
+void controller::clearImages(bool discard) {
+  if (draft_images_.isEmpty()) return;
+  if (discard) removeImages(draft_images_);
+  draft_images_.clear();
+  emit draftImagesChanged();
+}
+
+void controller::discardImage(int index) {
+  if (index < 0 || index >= draft_images_.size()) return;
+  removeImages({draft_images_.takeAt(index)});
+  emit draftImagesChanged();
+}
+
 QVariantList controller::messages() const {
   QVariantList result;
   for (const auto& m : messages_)
-    result.append(QVariantMap { { "role", m.role }, { "content", m.content }, { "timestamp", m.timestamp },
+    result.append(QVariantMap { { "role", m.role }, { "content", m.content }, { "imageIds", m.image_ids }, { "timestamp", m.timestamp },
       { "state", m.state }, { "toolName", m.tool_name }, { "startedAt", m.started_at } });
   if (!partial_.isEmpty() && status_ != "cancelled")
     result.append(QVariantMap { { "role", "assistant" }, { "content", partial_ }, { "streaming", running_ } });
@@ -109,7 +164,7 @@ bool controller::reconnectWorkspace() {
     auto connection = factory_(workspace_, execution_enabled_);
     if (!connection) throw std::runtime_error("Workspace unavailable");
     connections_.insert(activeSessionId(), std::move(connection));
-    restore();
+    restore(true);
     return true;
   } catch (...) {
     setOperationError(tr("Cannot reconnect. Check folder and configuration."));
@@ -120,7 +175,7 @@ bool controller::reconnectWorkspace() {
 void controller::disconnectWorkspace() {
   if (save_pending_ || running_ || workspace_.isEmpty()) return;
   connections_.remove(activeSessionId());
-  restore();
+  restore(true);
 }
 
 void controller::reloadModel() {
@@ -183,7 +238,7 @@ void controller::restore(bool keepDraft) {
     save();
   }
   setOperationError(connectionError);
-  if (!keepDraft) setDraftPrompt({});
+  if (!keepDraft) { setDraftPrompt({}); clearImages(true); }
   present();
 }
 
@@ -269,11 +324,13 @@ bool controller::selectSession(const QString& id) {
 bool controller::removeSession(const QString& id) {
   try {
     const bool wasActive = id == activeSessionId();
+    const auto images = sessions_->imageIds(id);
     if (save_pending_ || running_ || !sessions_->remove(id))
       return false;
     connections_.remove(id);
     if (wasActive) restore();
     else if (active_run_id_.isEmpty() && workspaceConnected()) setOperationError({});
+    removeImages(images);
     return true;
   } catch (...) {
     setOperationError(tr("Cannot delete the chat. Check file access and try again."));
@@ -311,7 +368,7 @@ void controller::dispatch(std::function<void(backend&, run_callback)> operation)
 
 void controller::submit() {
   const auto prompt = draft_prompt_.trimmed();
-  if (prompt.isEmpty() || !canSubmit())
+  if ((prompt.isEmpty() && draft_images_.isEmpty()) || !canSubmit())
     return;
   submitPrompt(prompt, messages_.size(), true);
 }
@@ -333,8 +390,10 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
   // interrupted prompts and system diagnostics are presentation-only.
   QString user;
   for (const auto& message : candidate) {
-    if (message.role == "user")
+    if (message.role == "user") {
       user = message.content;
+      if (user.isEmpty() && !message.image_ids.isEmpty()) user = "[Image omitted from history]";
+    }
     if (message.role == "assistant" && !user.isEmpty()) {
       request.history.push_back({ { "role", "user" }, { "content", user.toStdString() } });
       request.history.push_back(
@@ -342,7 +401,20 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
       user.clear();
     }
   }
-  candidate.push_back({ "user", prompt, QDateTime::currentMSecsSinceEpoch() });
+  // Attach only this turn. Old images never follow a text-only turn or a provider switch.
+  const auto ids = clearDraft ? draft_images_ : messages_[keep].image_ids;
+  qint64 remaining = maxImageBytes;
+  for (const auto& image : ids) {
+    QFile file(imageUrl(image).toLocalFile());
+    const auto bytes = file.open(QIODevice::ReadOnly) ? file.read(remaining + 1) : QByteArray{};
+    if (bytes.isEmpty() || bytes.size() > remaining || !bytes.startsWith("\x89PNG\r\n\x1a\n")) {
+      setOperationError(tr("Cannot read the attached image. Nothing was sent."));
+      return false;
+    }
+    remaining -= bytes.size();
+    request.png_images.emplace_back(bytes.begin(), bytes.end());
+  }
+  candidate.push_back({ "user", prompt, QDateTime::currentMSecsSinceEpoch(), {}, {}, 0, ids });
   try {
     sessions_->updateActive([&](session_record& session) {
       session.messages = candidate;
@@ -355,13 +427,16 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
     setOperationError(tr("Cannot save the message. Nothing was sent. Check storage and try again."));
     return false;
   }
+  if (!clearDraft) {
+    for (auto i = keep + 1; i < messages_.size(); ++i) removeImages(messages_[i].image_ids);
+  }
   messages_ = std::move(candidate);
   active_run_id_ = id;
   revision_ = event_sequence_ = 0;
   running_ = true;
   status_ = "submitting";
   setOperationError({});
-  if (clearDraft) setDraftPrompt({});
+  if (clearDraft) { setDraftPrompt({}); clearImages(false); }
   dispatch([request = std::move(request)](backend& host, run_callback cb) mutable {
     host.submit(std::move(request), std::move(cb));
   });

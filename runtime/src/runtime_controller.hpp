@@ -22,6 +22,7 @@ class controller final : public QObject {
   Q_PROPERTY(bool executionEnabled READ executionEnabled NOTIFY statusChanged)
   Q_PROPERTY(bool workspaceConnected READ workspaceConnected NOTIFY statusChanged)
   Q_PROPERTY(QString draftPrompt READ draftPrompt WRITE setDraftPrompt NOTIFY draftPromptChanged)
+  Q_PROPERTY(QStringList draftImages READ draftImages NOTIFY draftImagesChanged)
   Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)
   Q_PROPERTY(bool running READ running NOTIFY runningChanged)
   Q_PROPERTY(bool savePending READ savePending NOTIFY savePendingChanged)
@@ -40,6 +41,11 @@ public:
 
   [[nodiscard]] QString draftPrompt() const;
   void setDraftPrompt(const QString& value);
+  void setImageDirectory(const QString& directory);
+  QStringList draftImages() const { return draft_images_; }
+  bool stageImage(const QByteArray& png);
+  Q_INVOKABLE void discardImage(int index);
+  Q_INVOKABLE QUrl imageUrl(const QString& id) const;
   [[nodiscard]] QVariantList messages() const;
   [[nodiscard]] bool running() const noexcept;
   [[nodiscard]] QString status() const;
@@ -76,6 +82,7 @@ public:
 
 signals:
   void draftPromptChanged();
+  void draftImagesChanged();
   void messagesChanged();
   void runningChanged();
   void savePendingChanged();
@@ -105,6 +112,10 @@ private:
   bool model_change_pending_ {};
   std::shared_ptr<backend> backend_;
   std::shared_ptr<session_manager> sessions_;
+  QString image_directory_;
+  QStringList draft_images_;
+  void clearImages(bool discard);
+  void removeImages(const QStringList& ids);
   QString draft_prompt_;
   std::vector<session_message> messages_;
   QString partial_;
