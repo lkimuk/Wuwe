@@ -41,6 +41,12 @@ int main(int argc, char* argv[]) try {
     std::puts("wuwe-runtime " WUWE_RUNTIME_VERSION);
     return EXIT_SUCCESS;
   }
+#ifdef Q_OS_WIN
+  // Qt Quick reads this process-wide setting when creating the scene graph.
+  // Respect explicit overrides and keep the policy out of the consumer library.
+  if (qEnvironmentVariableIsEmpty("QSG_DISTANCEFIELD_ANTIALIASING"))
+    qputenv("QSG_DISTANCEFIELD_ANTIALIASING", "gray");
+#endif
   QQuickStyle::setStyle("Basic");
   QGuiApplication application(argc, argv);
   QTranslator translation;

@@ -10,6 +10,7 @@ Item {
     property color textColor: "#e7e7e7"
     property color accentColor: "#3f8fd2"
     property int textPixelSize: 13
+    readonly property int replyRenderType: Qt.platform.os === "windows" ? Text.QtRendering : Text.NativeRendering
     property string emptyText: ""
     property var clipboardController: null
     property bool streaming: false
@@ -126,7 +127,7 @@ Item {
         wrapMode: TextEdit.Wrap
         textFormat: TextEdit.PlainText
         font.pixelSize: root.textPixelSize
-        renderType: Text.NativeRendering
+        renderType: root.markdownEnabled ? root.replyRenderType : Text.NativeRendering
         opacity: root.displayText.length > 0 ? (root.waitingForRichRender ? 0.88 : 1.0) : 0.66
     }
 
@@ -179,7 +180,7 @@ Item {
                 selectedTextColor: "#ffffff"
                 selectionColor: root.accentColor
                 font.pixelSize: root.textPixelSize
-                renderType: Text.NativeRendering
+                renderType: root.replyRenderType
 
                 onLinkActivated: function(link) {
                     if (/^https?:\/\//i.test(link)) Qt.openUrlExternally(link)
@@ -204,6 +205,7 @@ Item {
         id: tableBlockComponent
 
         MarkdownTableBlock {
+            replyRenderType: root.replyRenderType
             block: parent ? parent.blockData : ({})
             width: parent ? parent.width : root.width
             darkTheme: root.darkTheme

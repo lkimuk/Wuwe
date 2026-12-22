@@ -3,6 +3,7 @@ import QtQuick.Controls
 
 Item {
     id: root
+    property int replyRenderType: Text.NativeRendering
 
     property var block: ({})
     property bool darkTheme: true
@@ -189,7 +190,7 @@ Item {
                                         horizontalAlignment: root.cellAlignment(cellFrame.index)
                                         font.pixelSize: root.textPixelSize
                                         font.weight: tableRow.header ? Font.DemiBold : Font.Normal
-                                        renderType: Text.NativeRendering
+                                        renderType: root.replyRenderType
 
                                         Component.onCompleted: cellsRepeater.recomputeMaxImplicitHeight()
                                         onContentHeightChanged: cellsRepeater.recomputeMaxImplicitHeight()
