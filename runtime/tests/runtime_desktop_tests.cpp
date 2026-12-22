@@ -317,8 +317,33 @@ int main(int argc, char** argv) {
     const auto stored = saved.readAll();
     saved.close();
     check(stored.contains("imageIds") && !stored.contains("source.png") && !stored.contains("iVBOR"), "Unsafe image history");
+    auto window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+    auto findVisible = [](auto&& self, QQuickItem* item, const QString& name) -> QQuickItem* {
+      if (item->objectName() == name && item->isVisible() && item->opacity() > 0) return item;
+      for (auto child : item->childItems())
+        if (auto match = self(self, child, name)) return match;
+      return nullptr;
+    };
+    auto more = findVisible(findVisible, window->contentItem(), "chatActions");
+    check(more && QMetaObject::invokeMethod(more, "clicked"), "Conversation actions missing");
+    auto menu = more->findChild<QObject*>("chatActionsMenu");
+    check(menu && menu->property("visible").toBool(), "Action menu did not open");
+    auto rename = menu->findChild<QObject*>("renameChat");
+    check(rename && QMetaObject::invokeMethod(rename, "clicked"), "Cannot trigger rename");
+    until([&]{ return findVisible(findVisible, window->contentItem(), "chatTitleEditor"); }, "Rename editor did not open");
+    auto editor = findVisible(findVisible, window->contentItem(), "chatTitleEditor");
+    editor->setProperty("text", "Screenshot");
+    QMetaObject::invokeMethod(editor, "accepted");
+    check(ui->activeSessionId() == imageChat && ui->searchChats("screenshot").size() == 1 &&
+      !ui->searchChats("replacement").isEmpty(), "Rename or message search failed");
     auto reopened = open();
     check(reopened->messages().first().toMap()["imageIds"].toStringList().size() == 1, "Image lost on reopen");
+    click("searchChats");
+    auto search = engine.rootObjects().first()->findChild<QQuickWindow*>("agentConversationSearchWindow");
+    check(search && search->isVisible(), "Search window did not open");
+    auto query = search->findChild<QObject*>("queryField");
+    check(query && query->setProperty("text", "screenshot") && QMetaObject::invokeMethod(query, "accepted") &&
+      !search->isVisible() && ui->activeSessionId() == imageChat, "Search result did not open");
     ui->setDraftPrompt("text after image");
     click("sendMessage");
     until([&] { return !ui->running(); }, "Follow-up incomplete");
