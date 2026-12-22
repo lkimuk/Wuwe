@@ -30,6 +30,7 @@ class controller final : public QObject {
   Q_PROPERTY(QString approvalText READ approvalText NOTIFY statusChanged)
   Q_PROPERTY(bool approved READ approved NOTIFY statusChanged)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+  Q_PROPERTY(QString operationError READ operationError NOTIFY operationErrorChanged)
   Q_PROPERTY(QVariantList sessions READ sessions NOTIFY sessionsChanged)
   Q_PROPERTY(QString activeSessionId READ activeSessionId NOTIFY activeSessionChanged)
 
@@ -42,6 +43,7 @@ public:
   [[nodiscard]] QVariantList messages() const;
   [[nodiscard]] bool running() const noexcept;
   [[nodiscard]] QString status() const;
+  [[nodiscard]] QString operationError() const { return operation_error_; }
   [[nodiscard]] QVariantList sessions() const;
   [[nodiscard]] QString activeSessionId() const;
 
@@ -78,12 +80,14 @@ signals:
   void runningChanged();
   void savePendingChanged();
   void statusChanged();
+  void operationErrorChanged();
   void sessionsChanged();
   void activeSessionChanged();
 
 private:
   void restore(bool keepDraft = false);
   void present();
+  void setOperationError(const QString& message);
   void save();
   bool submitPrompt(const QString& prompt, std::size_t keep, bool clearDraft);
   bool save_pending_ {};
@@ -110,6 +114,8 @@ private:
   bool cancel_requested_ {};
   bool recovering_ {};
   QString active_run_id_;
+  // Local errors must never overwrite the durable run status.
+  QString operation_error_;
   QString status_ { QStringLiteral("ready") };
   std::uint64_t revision_ { 0 };
   std::uint64_t event_sequence_ { 0 };

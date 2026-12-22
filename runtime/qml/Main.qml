@@ -348,6 +348,7 @@ ApplicationWindow {
                 Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 12
                 textFormat: Text.PlainText; color: palette.placeholderText
                 text: runtime.savePending ? qsTr("Chat not saved. Check storage before switching chats.")
+                    : runtime.operationError ? runtime.operationError
                     : runtime.readPending ? (runtime.status === "cancelled"
                         ? qsTr("Cancelled. Could not load the final events.") : qsTr("Could not read the run. Retry to refresh."))
                     : window.configured ? window.stateLabel : window.settings.issue

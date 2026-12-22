@@ -60,6 +60,12 @@ QString controller::status() const {
   return status_;
 }
 
+void controller::setOperationError(const QString& message) {
+  if (operation_error_ == message) return;
+  operation_error_ = message;
+  emit operationErrorChanged();
+}
+
 QVariantList controller::sessions() const {
   return sessions_->sessions();
 }
@@ -92,8 +98,7 @@ bool controller::openWorkspace(const QUrl& folder, bool execution) {
     restore();
     return true;
   } catch (...) {
-    status_ = tr("Cannot open workspace. Check the folder, provider and program configuration.");
-    emit statusChanged();
+    setOperationError(tr("Cannot open workspace. Check the folder, provider and program configuration."));
     return false;
   }
 }
@@ -107,8 +112,7 @@ bool controller::reconnectWorkspace() {
     restore();
     return true;
   } catch (...) {
-    status_ = tr("Cannot reconnect. Check folder and configuration.");
-    emit statusChanged();
+    setOperationError(tr("Cannot reconnect. Check folder and configuration."));
     return false;
   }
 }
@@ -136,7 +140,7 @@ void controller::reloadModel() {
     // Never silently keep submitting to the previous endpoint on failure.
     refresh_services_ = true;
     backend_.reset();
-    status_ = tr("Cannot load the model connection. Check settings and try again.");
+    setOperationError(tr("Cannot load the model connection. Check settings and try again."));
     present();
     return;
   }
@@ -165,12 +169,13 @@ void controller::restore(bool keepDraft) {
   const auto identity = backend_ ? QString::fromStdString(backend_->identity()) : QString{};
   profile_mismatch_ = backend_ && record->host_identity != identity &&
     (!record->host_identity.isEmpty() || !messages_.empty());
+  QString connectionError;
   if (!workspaceConnected()) {
     running_ = recovering_ = false;
-    status_ = tr("Workspace disconnected");
+    connectionError = tr("Workspace disconnected");
   } else if (profile_mismatch_ || (recovering_ && !backend_)) {
     running_ = recovering_ = false;
-    status_ = active_run_id_.isEmpty() ? tr("Different profile. Start a new chat.")
+    connectionError = active_run_id_.isEmpty() ? tr("Different profile. Start a new chat.")
                                        : tr("Restore the original provider and model to recover this run.");
   }
   else if (recovering_) {
@@ -182,6 +187,7 @@ void controller::restore(bool keepDraft) {
     messages_.push_back({ "system", tr("Run interrupted."), 0, status_ });
     save();
   }
+  setOperationError(connectionError);
   if (!keepDraft) setDraftPrompt({});
   present();
 }
@@ -224,6 +230,7 @@ void controller::retrySave() {
 
 void controller::retryRead() {
   if (!read_pending_ || save_pending_ || running_ || !backend_ || active_run_id_.isEmpty()) return;
+  setOperationError({});
   read_pending_ = false;
   running_ = true;
   if (status_ != "cancelled") status_ = "recovering";
@@ -240,8 +247,7 @@ QString controller::createSession(const QString& title) {
         default_backend_ = factory_({}, false);
         refresh_services_ = false;
       } catch (...) {
-        status_ = tr("Cannot load service configuration.");
-        emit statusChanged();
+        setOperationError(tr("Cannot load service configuration."));
         return {};
       }
     }
@@ -249,8 +255,7 @@ QString controller::createSession(const QString& title) {
     restore();
     return id;
   } catch (...) {
-    status_ = tr("Cannot create the chat. Check storage and permissions.");
-    emit statusChanged();
+    setOperationError(tr("Cannot create the chat. Check storage and permissions."));
     return {};
   }
 }
@@ -263,8 +268,7 @@ bool controller::selectSession(const QString& id) {
     restore();
     return true;
   } catch (...) {
-    status_ = tr("Cannot switch chats. Check storage and permissions.");
-    emit statusChanged();
+    setOperationError(tr("Cannot switch chats. Check storage and permissions."));
     return false;
   }
 }
@@ -276,10 +280,10 @@ bool controller::removeSession(const QString& id) {
       return false;
     connections_.remove(id);
     if (wasActive) restore();
+    else if (!profile_mismatch_ && workspaceConnected()) setOperationError({});
     return true;
   } catch (...) {
-    status_ = tr("Cannot delete the chat. Check file access and try again.");
-    emit statusChanged();
+    setOperationError(tr("Cannot delete the chat. Check file access and try again."));
     return false;
   }
 }
@@ -355,8 +359,7 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
       session.revision = session.event_sequence = 0;
     });
   } catch (...) {
-    status_ = tr("Cannot save the message. Nothing was sent. Check storage and try again.");
-    emit statusChanged();
+    setOperationError(tr("Cannot save the message. Nothing was sent. Check storage and try again."));
     return false;
   }
   messages_ = std::move(candidate);
@@ -364,6 +367,7 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
   revision_ = event_sequence_ = 0;
   running_ = true;
   status_ = "submitting";
+  setOperationError({});
   if (clearDraft) setDraftPrompt({});
   dispatch([request = std::move(request)](backend& host, run_callback cb) mutable {
     host.submit(std::move(request), std::move(cb));
@@ -423,9 +427,8 @@ void controller::applySnapshot(run_snapshot snapshot) {
       partial_.clear();
       status_ = "cancelled";
       save();
-    } else {
-      status_ = QString::fromStdString(snapshot.error);
     }
+    // The readPending banner offers a safe retry without exposing raw Host errors.
     if (!save_pending_ && model_change_pending_) reloadModel();
     else present();
     return;
