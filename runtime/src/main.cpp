@@ -20,6 +20,7 @@
 #endif
 #include <QGuiApplication>
 #include <QIcon>
+#include "image_attachments.hpp"
 #include <QLockFile>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -88,6 +89,8 @@ int main(int argc, char* argv[]) try {
   auto sessions = std::make_shared<wuwe::runtime::session_manager>(std::move(store));
   wuwe::runtime::controller runtime(connectHost({}, false), sessions);
   runtime.setWorkspaceFactory(connectHost);
+  runtime.setImageDirectory(root + "/images");
+  ImageAttachments attachments(runtime);
   QObject::connect(&settings, &wuwe::runtime::desktop_settings::connectionChanged,
     &runtime, &wuwe::runtime::controller::reloadModel);
   wuwe::runtime::service_settings services(root);
@@ -114,6 +117,7 @@ int main(int argc, char* argv[]) try {
   engine.rootContext()->setContextProperty(QStringLiteral("serviceSettings"), &services);
   engine.rootContext()->setContextProperty(QStringLiteral("desktopSettings"), &settings);
   engine.rootContext()->setContextProperty(QStringLiteral("runtime"), &runtime);
+  engine.rootContext()->setContextProperty(QStringLiteral("imageAttachments"), &attachments);
   engine.rootContext()->setContextProperty(QStringLiteral("extensionPanels"), extensions.panelModels());
 
   QObject::connect(

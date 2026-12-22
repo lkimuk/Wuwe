@@ -34,7 +34,7 @@ find_package(cmark-gfm CONFIG REQUIRED)
 find_package(cmark-gfm-extensions CONFIG REQUIRED)
 set(markdown_libs libcmark-gfm-extensions libcmark-gfm)
 
-qt_add_executable(wuwe_runtime WIN32 src/main.cpp src/window_chrome.hpp
+qt_add_executable(wuwe_runtime WIN32 src/main.cpp src/window_chrome.hpp src/image_attachments.hpp
     src/markdown_renderer.cpp src/markdown_renderer.hpp)
 if(WIN32)
     configure_file(packaging/windows.rc.in "${CMAKE_CURRENT_BINARY_DIR}/windows.rc" @ONLY)
@@ -143,7 +143,7 @@ if(WUWE_RUNTIME_BUILD_TESTS)
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:${lib}>")
         endforeach()
     endif()
-    target_sources(wuwe_runtime_desktop_tests PRIVATE src/markdown_renderer.cpp src/markdown_renderer.hpp)
+    target_sources(wuwe_runtime_desktop_tests PRIVATE src/image_attachments.hpp src/markdown_renderer.cpp src/markdown_renderer.hpp)
     runtime_test(settings runtime_settings_tests Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network)
     set_tests_properties(wuwe_runtime_desktop_tests wuwe_runtime_settings_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
     runtime_test(service_flow runtime_service_flow_tests Qt6::Network)
