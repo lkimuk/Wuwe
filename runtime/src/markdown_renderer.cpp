@@ -4,19 +4,15 @@
 #include <QMetaObject>
 #include <QRegularExpression>
 #include <QStringList>
-#include <QUuid>
 #include <QVariantMap>
 #include <QtConcurrent>
-#include <QTextDocument>
-#include <QTextCursor>
-#include <QTextBlock>
+#include <cmark-gfm-core-extensions.h>
+#include <cmark-gfm-extension_api.h>
+#include <cmark-gfm.h>
+#include <memory>
+#include <mutex>
 
 namespace {
-
-struct MarkdownInlineCode {
-  QString token;
-  QString code;
-};
 
 bool isFenceLine(const QString &line, QString *marker, QString *info) {
   const QString trimmed = line.trimmed();
@@ -140,31 +136,10 @@ QString normalizeCodeBlockText(QString code) {
   return lines.join(QLatin1Char('\n'));
 }
 
-QString htmlInlineCode(const QString &code, bool darkTheme) {
-  const QString background =
-      darkTheme ? QStringLiteral("#202226") : QStringLiteral("#edf2f8");
-  const QString border =
-      darkTheme ? QStringLiteral("#34383d") : QStringLiteral("#d2dbe8");
-  const QString text =
-      darkTheme ? QStringLiteral("#d8d8d8") : QStringLiteral("#172033");
-
-  return QStringLiteral("<span style=\"color:%1; background-color:%2; "
-                        "border:1px solid %3; "
-                        "font-family:'%5', Consolas, 'Courier New', "
-                        "monospace; font-size:12px; "
-                        "white-space:pre;\">&nbsp;%4&nbsp;</span>")
-      .arg(text, background, border, code.toHtmlEscaped(),
-           QStringLiteral("Cascadia Mono"));
-}
-
 constexpr qsizetype kMaxCacheEntries = 96;
 
 QString markdownCacheKey(const QString &markdown, bool darkTheme);
 QString normalizeMarkdownLayout(QString markdown);
-QString extractInlineCode(const QString &line, const QString &tokenPrefix,
-                          QVector<MarkdownInlineCode> *inlineCodes);
-QString inlineCodeTokenPrefix();
-QString renderInlineCode(const MarkdownInlineCode &code, bool darkTheme);
 QString markdownStyleSheet(bool darkTheme);
 QString renderMarkdownTextHtml(const QString &markdown, bool darkTheme);
 QString renderInlineMarkdownHtml(const QString &markdown, bool darkTheme);
@@ -266,51 +241,48 @@ QString normalizeMarkdownLayout(QString markdown) {
 }
 
 QString renderMarkdownTextHtml(const QString &markdown, bool darkTheme) {
-  QVector<MarkdownInlineCode> inlineCodes;
-  const QString tokenPrefix = inlineCodeTokenPrefix();
-  const QString normalizedMarkdown = normalizeMarkdownLayout(markdown);
-  QString prepared;
-  prepared.reserve(normalizedMarkdown.size());
+  if (markdown.trimmed().isEmpty()) return {};
+  static std::once_flag extensionsRegistered;
+  std::call_once(extensionsRegistered, cmark_gfm_core_extensions_ensure_registered);
 
-  const QStringList lines = normalizedMarkdown.split(QLatin1Char('\n'));
-  for (const QString &line : lines) {
-    prepared += extractInlineCode(line, tokenPrefix, &inlineCodes);
-    prepared += QLatin1Char('\n');
+  // Keep cmark's safe mode: never emit raw HTML from model output.
+  constexpr int options = CMARK_OPT_VALIDATE_UTF8 | CMARK_OPT_SMART |
+                          CMARK_OPT_GITHUB_PRE_LANG | CMARK_OPT_TABLE_PREFER_STYLE_ATTRIBUTES;
+  const auto fallback = [&] { return markdown.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br/>")); };
+  std::unique_ptr<cmark_parser, decltype(&cmark_parser_free)> parser(cmark_parser_new(options), cmark_parser_free);
+  if (!parser) return fallback();
+  for (const auto* name : {"table", "strikethrough", "tasklist", "autolink"}) {
+    if (auto* extension = cmark_find_syntax_extension(name))
+      cmark_parser_attach_syntax_extension(parser.get(), extension);
+  }
+  const auto bytes = normalizeMarkdownLayout(markdown).toUtf8();
+  cmark_parser_feed(parser.get(), bytes.constData(), static_cast<size_t>(bytes.size()));
+  using Node = std::unique_ptr<cmark_node, decltype(&cmark_node_free)>;
+  Node document(cmark_parser_finish(parser.get()), cmark_node_free);
+  if (!document) return fallback();
+
+  // Safe mode still renders Markdown images. Remove them before Qt can load resources.
+  std::unique_ptr<cmark_iter, decltype(&cmark_iter_free)> it(cmark_iter_new(document.get()), cmark_iter_free);
+  if (!it) return fallback();
+  for (auto event = cmark_iter_next(it.get()); event != CMARK_EVENT_DONE; event = cmark_iter_next(it.get())) {
+    auto* node = cmark_iter_get_node(it.get());
+    if (event != CMARK_EVENT_EXIT || cmark_node_get_type(node) != CMARK_NODE_IMAGE) continue;
+    Node text(cmark_node_new(CMARK_NODE_TEXT), cmark_node_free);
+    if (!text || !cmark_node_set_literal(text.get(), "[image]") || !cmark_node_replace(node, text.get()))
+      return fallback();
+    text.release(); // owned by the document
+    cmark_node_free(node);
   }
 
-  if (prepared.trimmed().isEmpty() && inlineCodes.isEmpty()) {
-    return {};
-  }
-
-  // Assistant output is untrusted: never resolve local files or remote images.
-  class LocalDocument final : public QTextDocument {
-    QVariant loadResource(int, const QUrl&) override { return {}; }
-  } document;
-  document.setDocumentMargin(0);
-  document.setDefaultStyleSheet(markdownStyleSheet(darkTheme));
-  QTextDocument::MarkdownFeatures features =
-      QTextDocument::MarkdownDialectGitHub;
-  features.setFlag(QTextDocument::MarkdownNoHTML);
-  document.setMarkdown(prepared, features);
-  // Remove image objects before handing rich text to the QML document, too.
-  QVector<QPair<int, int>> images;
-  for (auto block = document.begin(); block.isValid(); block = block.next()) {
-    for (auto it = block.begin(); !it.atEnd(); ++it) {
-      const auto fragment = it.fragment();
-      if (fragment.charFormat().isImageFormat()) images.append({fragment.position(), fragment.length()});
-    }
-  }
-  QTextCursor cursor(&document);
-  for (auto it = images.crbegin(); it != images.crend(); ++it) {
-    cursor.setPosition(it->first);
-    cursor.setPosition(it->first + it->second, QTextCursor::KeepAnchor);
-    cursor.insertText(QStringLiteral("[image]"), QTextCharFormat{});
-  }
-  QString html = document.toHtml();
-  for (const MarkdownInlineCode &code : inlineCodes) {
-    html.replace(code.token, renderInlineCode(code, darkTheme));
-  }
-  return html;
+  const auto freeHtml = cmark_get_default_mem_allocator()->free;
+  std::unique_ptr<char, decltype(freeHtml)> rendered(
+      cmark_render_html(document.get(), options, cmark_parser_get_syntax_extensions(parser.get())), freeHtml);
+  if (!rendered) return fallback();
+  // Qt rich text ignores HTML form controls; preserve GFM task state as text.
+  QString html = QString::fromUtf8(rendered.get());
+  html.replace(QStringLiteral(R"(<input type="checkbox" checked="" disabled="" />)"), QStringLiteral("☑"));
+  html.replace(QStringLiteral(R"(<input type="checkbox" disabled="" />)"), QStringLiteral("☐"));
+  return QStringLiteral("<style>%1</style>%2").arg(markdownStyleSheet(darkTheme), html);
 }
 
 QString renderInlineMarkdownHtml(const QString &markdown, bool darkTheme) {
@@ -537,63 +509,6 @@ QVariantList renderMarkdownBlocks(const QString &markdown, bool darkTheme) {
   return blocks;
 }
 
-QString extractInlineCode(const QString &line, const QString &tokenPrefix,
-                          QVector<MarkdownInlineCode> *inlineCodes) {
-  QString output;
-  output.reserve(line.size());
-
-  int i = 0;
-  while (i < line.size()) {
-    const int start = line.indexOf(QLatin1Char('`'), i);
-    if (start < 0) {
-      output += line.mid(i);
-      break;
-    }
-
-    int ticks = 0;
-    while (start + ticks < line.size() &&
-           line.at(start + ticks) == QLatin1Char('`')) {
-      ++ticks;
-    }
-    if (ticks <= 0) {
-      output += line.mid(i);
-      break;
-    }
-
-    const QString marker(ticks, QLatin1Char('`'));
-    const int end = line.indexOf(marker, start + ticks);
-    if (end < 0) {
-      output += line.mid(i);
-      break;
-    }
-
-    const QString code = line.mid(start + ticks, end - start - ticks);
-    if (code.isEmpty()) {
-      output += line.mid(i, end + ticks - i);
-      i = end + ticks;
-      continue;
-    }
-
-    const QString token =
-        QStringLiteral("%1%2END").arg(tokenPrefix).arg(inlineCodes->size());
-    inlineCodes->append(MarkdownInlineCode{token, code});
-    output += line.mid(i, start - i);
-    output += token;
-    i = end + ticks;
-  }
-
-  return output;
-}
-
-QString inlineCodeTokenPrefix() {
-  return QStringLiteral("REARKINLINECODE%1N")
-      .arg(QUuid::createUuid().toString(QUuid::Id128));
-}
-
-QString renderInlineCode(const MarkdownInlineCode &code, bool darkTheme) {
-  return htmlInlineCode(code.code, darkTheme);
-}
-
 QStringList splitMarkdownTableRow(const QString &line) {
   QString trimmed = line.trimmed();
   if (trimmed.startsWith(QLatin1Char('|'))) {
@@ -744,7 +659,8 @@ code {
   color: %4;
   background-color: %5;
   border-radius: 4px;
-  font-family: Consolas, "Courier New", monospace;
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+  font-size: 12px;
   padding-left: 5px;
   padding-right: 5px;
 }
