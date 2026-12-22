@@ -29,6 +29,11 @@ if(MSVC)
     target_compile_options(wuwe_runtime_core PRIVATE /W4 /permissive- /utf-8 /bigobj)
 endif()
 
+# Markdown belongs to the desktop, not the installed Runtime SDK.
+find_package(cmark-gfm CONFIG REQUIRED)
+find_package(cmark-gfm-extensions CONFIG REQUIRED)
+set(markdown_libs libcmark-gfm-extensions libcmark-gfm)
+
 qt_add_executable(wuwe_runtime WIN32 src/main.cpp src/window_chrome.hpp
     src/markdown_renderer.cpp src/markdown_renderer.hpp)
 if(WIN32)
@@ -86,6 +91,7 @@ qt_add_translations(wuwe_runtime TS_FILES i18n/runtime_zh_CN.ts RESOURCE_PREFIX 
 target_compile_definitions(wuwe_runtime PRIVATE WUWE_RUNTIME_VERSION="${PROJECT_VERSION}")
 target_compile_features(wuwe_runtime PRIVATE cxx_std_20)
 target_link_libraries(wuwe_runtime PRIVATE
+    ${markdown_libs}
     Qt6::Core
     Qt6::Gui
     Qt6::Qml
@@ -130,7 +136,13 @@ if(WUWE_RUNTIME_BUILD_TESTS)
         set_tests_properties(${target} PROPERTIES TIMEOUT 60
             ENVIRONMENT_MODIFICATION "${runtime_test_env}")
     endfunction()
-    runtime_test(desktop runtime_desktop_tests Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network)
+    runtime_test(desktop runtime_desktop_tests ${markdown_libs} Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network)
+    if(WIN32)
+        foreach(lib IN LISTS markdown_libs)
+            set_property(TEST wuwe_runtime_desktop_tests APPEND PROPERTY ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:${lib}>")
+        endforeach()
+    endif()
     target_sources(wuwe_runtime_desktop_tests PRIVATE src/markdown_renderer.cpp src/markdown_renderer.hpp)
     runtime_test(settings runtime_settings_tests Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network)
     set_tests_properties(wuwe_runtime_desktop_tests wuwe_runtime_settings_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")

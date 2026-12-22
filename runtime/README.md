@@ -36,9 +36,13 @@ an install prefix or an application data directory as a desktop distribution.
 
 ## Build and test
 
-Use Qt 6.5+ (Quick Controls, Concurrent, Network, LinguistTools) and an SQLite3 development package.
-On Windows, make Qt and SQLite DLLs available on PATH when launching the executable.
-Set CMAKE_PREFIX_PATH for Qt and, if necessary, SQLite3_INCLUDE_DIR and SQLite3_LIBRARY.
+Use Qt 6.5+ (Quick Controls, Concurrent, Network, LinguistTools), SQLite3 and
+cmark-gfm with its core extensions (vcpkg package `cmark-gfm`; in manifest mode
+use `-DVCPKG_MANIFEST_FEATURES=runtime` with the vcpkg toolchain). The desktop
+uses cmark-gfm for Markdown; the SDK does not link it. Raw HTML and automatic
+image loading are disabled. On Windows, add Qt, SQLite and cmark-gfm DLLs to
+PATH for build-tree launches. Set CMAKE_PREFIX_PATH for Qt and cmark-gfm and,
+if necessary, SQLite3_INCLUDE_DIR and SQLite3_LIBRARY.
 The framework alone does not require Qt or SQLite.
 
 ```powershell
