@@ -144,6 +144,10 @@ bool controller::approved() const {
   return approval_ && approval_->resolution == agent::runtime::approval_resolution::approved;
 }
 
+QString controller::workspaceDisplayPath(const QUrl& folder) const {
+  return QDir::toNativeSeparators(folder.isEmpty() ? workspace_ : folder.toLocalFile());
+}
+
 bool controller::openWorkspace(const QUrl& folder, bool execution, bool fromComposer) {
   if (save_pending_ || running_ || !factory_ || !folder.isLocalFile() || !folder.host().isEmpty()) return false;
   const QFileInfo info(folder.toLocalFile());

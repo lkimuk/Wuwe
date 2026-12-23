@@ -134,6 +134,61 @@
     </message>
 </context>
 <context>
+    <name>WorkspacePermissionDialog</name>
+    <message>
+        <source>Reconnect to project</source>
+        <translation>重新连接项目</translation>
+    </message>
+    <message>
+        <source>Use project in this chat</source>
+        <translation>在当前会话中使用项目</translation>
+    </message>
+    <message>
+        <source>Open project in a new chat</source>
+        <translation>在新会话中打开项目</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>The model can list, read and search files, including hidden files.</source>
+        <translation>模型可以浏览、读取和搜索此文件夹，包括隐藏文件。</translation>
+    </message>
+    <message>
+        <source>Each edit requires your approval. Only open trusted folders without sensitive information.</source>
+        <translation>每次修改都需你确认。请只打开可信且不含敏感信息的文件夹。</translation>
+    </message>
+    <message>
+        <source>Allow local commands and Python</source>
+        <translation>允许运行本地命令和 Python</translation>
+    </message>
+    <message>
+        <source>Uses the permissions saved for this chat.</source>
+        <translation>沿用此会话已保存的权限。</translation>
+    </message>
+    <message>
+        <source>Commands require approval and run without a sandbox. They can access other folders and the network with your account permissions. Output is sent to the model.</source>
+        <translation>每条命令都需确认。命令不在沙箱中运行，可使用你的账户权限访问其他文件夹和网络，输出会发送给模型。</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Reconnect</source>
+        <translation>重新连接</translation>
+    </message>
+    <message>
+        <source>Use project</source>
+        <translation>使用项目</translation>
+    </message>
+    <message>
+        <source>Open project</source>
+        <translation>打开项目</translation>
+    </message>
+</context>
+<context>
     <name>WorkspaceBar</name>
     <message>
         <source>Choose project</source>
@@ -623,34 +678,6 @@
     <message>
         <source>Choose a workspace folder</source>
         <translation>选择工作文件夹</translation>
-    </message>
-    <message>
-        <source>Reconnect workspace</source>
-        <translation>重新连接工作区</translation>
-    </message>
-    <message>
-        <source>Use project in this chat</source>
-        <translation>在当前会话中使用项目</translation>
-    </message>
-    <message>
-        <source>Open in a new session</source>
-        <translation>在新会话中打开</translation>
-    </message>
-    <message>
-        <source>Allow the model to browse, read and search this folder, including hidden files. Choose a trusted folder without secrets. Each edit requires confirmation.</source>
-        <translation>允许模型浏览、读取和搜索此文件夹，包括隐藏文件。请选择不含敏感信息的可信目录。每次修改均需确认。</translation>
-    </message>
-    <message>
-        <source>Enable local commands and Python</source>
-        <translation>允许执行本地命令和 Python</translation>
-    </message>
-    <message>
-        <source>Not sandboxed. Approved programs can access files outside the workspace and the network with your account permissions. Output is sent to the model.</source>
-        <translation>命令不在沙箱中运行。获准的程序可使用你的账户权限访问其他文件夹和网络，输出会发送给模型。</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>打开</translation>
     </message>
     <message>
         <source>Delete chat?</source>

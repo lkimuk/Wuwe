@@ -66,6 +66,7 @@ public:
   bool workspaceConnected() const { return workspace_.isEmpty() || backend_ != nullptr; }
   QString gitBranch() const { return git_.branch(); }
   Q_INVOKABLE void refreshGitBranch() { git_.refresh(); }
+  Q_INVOKABLE QString workspaceDisplayPath(const QUrl& folder) const;
   Q_INVOKABLE bool openWorkspace(const QUrl& folder, bool execution, bool fromComposer = false);
   Q_INVOKABLE bool reconnectWorkspace();
   Q_INVOKABLE void disconnectWorkspace();

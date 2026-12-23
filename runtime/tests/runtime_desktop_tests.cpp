@@ -426,7 +426,20 @@ int main(int argc, char** argv) {
     check(permission && permission->property("visible").toBool() &&
       permission->property("folder").toUrl() == projectUrl && ui->activeSessionId() == firstChat,
       "Project chat bypassed confirmation or targeted another directory");
-    check(QMetaObject::invokeMethod(permission, "accept") && ui->workspace() == projectUrl.toLocalFile() &&
+    auto execution = permission->findChild<QQuickItem*>("workspaceExecution");
+    auto warning = permission->findChild<QQuickItem*>("workspaceCommandWarning");
+    check(execution && warning && !execution->property("checked").toBool() && !warning->isVisible() &&
+      permission->property("folderName") == "demo #1" &&
+      permission->property("displayPath").toString() == QDir::toNativeSeparators(projectUrl.toLocalFile()),
+      "Project consent should show the decoded local path and default to files only");
+    check(execution->setProperty("checked", true) && warning->isVisible() &&
+      QMetaObject::invokeMethod(permission->findChild<QObject*>("cancelWorkspace"), "clicked") &&
+      ui->activeSessionId() == firstChat && !ui->executionEnabled(), "Cancel granted access or switched projects");
+    focusRow("projectRow");
+    check(QMetaObject::invokeMethod(visible("newProjectChat"), "clicked") && !execution->property("checked").toBool() &&
+      !warning->isVisible(), "Command consent leaked into the next project dialog");
+    check(QMetaObject::invokeMethod(permission->findChild<QObject*>("confirmWorkspace"), "clicked") &&
+      ui->workspace() == projectUrl.toLocalFile() &&
       !ui->executionEnabled() && ui->activeSessionId() != firstChat && ui->messages().isEmpty(),
       "Project chat did not open independently");
     check(sidebar->property("count").toInt() == regularRows + 3, "Two chats should share one project row");
@@ -555,8 +568,11 @@ int main(int argc, char** argv) {
       check(!ui->workspaceConnected() && !branchLabel->isVisible() && ui->gitBranch().isEmpty(),
         "Stale branch shown after disconnect");
       click("composerConnection");
-      check(permission->property("visible").toBool() && QMetaObject::invokeMethod(permission, "accept"),
-        "Reconnect did not require confirmation");
+      execution = permission->findChild<QQuickItem*>("workspaceExecution");
+      check(permission->property("visible").toBool() && permission->property("reconnecting").toBool() &&
+        permission->property("displayPath").toString() == QDir::toNativeSeparators(ui->workspace()) &&
+        execution && !execution->isEnabled() && !execution->property("checked").toBool() &&
+        QMetaObject::invokeMethod(permission, "accept"), "Reconnect did not preserve the saved permissions");
       check(ui->openWorkspace(QUrl::fromLocalFile(otherFolder), false, true), "Cannot select non-Git project");
       QThreadPool::globalInstance()->waitForDone();
       QCoreApplication::processEvents();

@@ -99,55 +99,15 @@ ApplicationWindow {
     }
     function confirmProject(folder, fromComposer = false) {
         if (!configured) { configure(); return }
-        permission.fromComposer = fromComposer
-        permission.folder = folder
-        permission.reconnecting = false
-        execution.checked = false
-        permission.open()
+        permission.showProject(folder, runtime.workspaceDisplayPath(folder), fromComposer,
+                               fromComposer && !hasMessages && !runtime.workspace)
     }
-    Sheet {
+    WorkspacePermissionDialog {
         id: permission
-        objectName: "workspacePermission"
-        property url folder
-        property bool fromComposer: false
-        property bool reconnecting: false
-        title: reconnecting ? qsTr("Reconnect workspace")
-            : fromComposer && !window.hasMessages && !runtime.workspace ? qsTr("Use project in this chat")
-            : qsTr("Open in a new session")
+        dark: window.dark
         onAccepted: {
-            if (reconnecting) runtime.reconnectWorkspace()
-            else if (runtime.openWorkspace(folder, execution.checked, fromComposer)) composer.focusPrompt()
-        }
-        ColumnLayout {
-            width: parent.width
-            Label {
-                Layout.fillWidth: true
-                text: permission.reconnecting ? runtime.workspace : permission.folder.toString()
-                textFormat: Text.PlainText
-                wrapMode: Text.WrapAnywhere
-                font.bold: true
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: qsTr("Allow the model to browse, read and search this folder, including hidden files. Choose a trusted folder without secrets. Each edit requires confirmation.")
-            }
-            CheckBox {
-                id: execution
-                enabled: !permission.reconnecting
-                text: qsTr("Enable local commands and Python")
-            }
-            Label {
-                visible: execution.checked
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: qsTr("Not sandboxed. Approved programs can access files outside the workspace and the network with your account permissions. Output is sent to the model.")
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                AgentButton { text: qsTr("Cancel"); onClicked: permission.reject() }
-                AgentButton { text: qsTr("Open"); primary: true; onClicked: permission.accept() }
-            }
+            if (permission.reconnecting) runtime.reconnectWorkspace()
+            else if (runtime.openWorkspace(permission.folder, permission.commandsEnabled, permission.fromComposer)) composer.focusPrompt()
         }
     }
 
@@ -192,11 +152,7 @@ ApplicationWindow {
     function changeConnection() {
         if (runtime.workspaceConnected) runtime.disconnectWorkspace()
         else if (!configured) configure()
-        else {
-            permission.reconnecting = true
-            execution.checked = runtime.executionEnabled
-            permission.open()
-        }
+        else permission.showReconnect(runtime.workspaceDisplayPath(""), runtime.executionEnabled)
     }
     Sheet {
         id: guide

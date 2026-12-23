@@ -73,6 +73,7 @@ qt_add_qml_module(wuwe_runtime
         qml/ChatModelSelector.qml
         qml/Composer.qml
         qml/WorkspaceBar.qml
+        qml/WorkspacePermissionDialog.qml
         qml/ImageStrip.qml
         qml/ConversationSearchWindow.qml
         qml/AgentMessageList.qml
