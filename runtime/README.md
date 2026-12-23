@@ -51,6 +51,51 @@ cmake --build build-runtime --config Debug
 ctest --test-dir build-runtime -C Debug -R '^wuwe_runtime_' --output-on-failure
 ```
 
+## Prompt suggestions
+
+After a reply, the empty composer may show a suggested follow-up. Press **→** to
+insert it as editable text, or **Esc** to dismiss it. Accepting never sends a
+message or approves a tool. Typing, adding an image or switching chats clears it.
+Turn it off under **Settings → Models → Suggest a follow-up prompt after replies**.
+The desktop defaults to on and saves the preference in `desktop.ini`.
+
+The model can append one optional final line, `<wuwe-next>…</wuwe-next>`, in the
+same response. This adds tokens, not a second request. The standard Host filters
+that line before streaming or saving the answer. Suggestions are transient: they
+are not restored from the run store or included in history unless you send them.
+SDK callers opt in per run with `run_request::prompt_suggestions` or
+`set_prompt_suggestions(request, true)` for a Host request. Read the optional
+UTF-8 string with `prompt_suggestion_from_event(event)` on the live
+`assistant_message` event. The wire keys remain `promptSuggestions` (input) and
+`promptSuggestion` (output).
+
+Custom executors can reuse the installed `<wuwe/runtime/prompt_suggestion_client.hpp>`
+without changing their own runner. Link `wuwe::wuwe_runtime_core`, create one
+adapter per run and keep the underlying provider shared. For an opted-in text
+request, prepare the provider-facing copy **before** context budgeting:
+
+```cpp
+wuwe::runtime::prompt_suggestion_client client(provider);
+wuwe::runtime::prepare_prompt_suggestions(request);
+auto response = client.complete(request, stop);
+// After checking the run succeeded, attach only to the matching final answer.
+auto hint = client.take(response.content);
+```
+
+Use `prompt_suggestions_requested(job)` to check opt-in. Return the hint in
+`agent_host_service::execution_result::prompt_suggestion`, never in `content`.
+The adapter does not add a second request, retry or modify a persisted prompt.
+Explicit response formats and JSON schemas bypass suggestion processing.
+
+For an existing prompt builder or retry loop, `<wuwe/runtime/prompt_suggestion.hpp>`
+provides `prompt_suggestion_instructions()` and `prompt_suggestion_decoder`.
+Use one decoder per attempt. Append `feed()` deltas and `finish().content` for the
+visible answer; the same `finish()` result carries `suggestion`. Discard failed
+attempts. `decode()` handles complete responses. Only a trailing group of reserved
+lines is hidden; repeated or oversized trailers yield no suggestion. The decoder
+buffers an ambiguous suffix until ordinary text follows, in which case it restores
+that suffix byte-for-byte. Fence literal examples at the very end of a reply.
+
 ## Images and conversation history
 
 Use **+ → Add images**, paste a screenshot with Ctrl+V, or drop local images

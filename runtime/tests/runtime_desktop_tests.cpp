@@ -6,6 +6,7 @@
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QKeyEvent>
+#include <QInputMethodEvent>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -73,7 +74,11 @@ public:
             "{\"message\":{\"role\":\"assistant\",\"content\":\"part\"},\"done\":false}\n");
           return;
         }
-        if (requests.size() == 3 || requests.size() >= 5)
+        if (requests.back()["messages"][0]["role"] == "system" &&
+            requests.back()["messages"][0]["content"].get<std::string>().find("<wuwe-next>") != std::string::npos) {
+          socket->write(R"({"message":{"role":"assistant","content":"Done\n<wuw"},"done":false})" "\n");
+          socket->write(R"({"message":{"role":"assistant","content":"e-next>Check the trace</wuwe-next>"},"done":true})" "\n");
+        } else if (requests.size() == 3 || requests.size() >= 5)
           socket->write(
             "{\"message\":{\"role\":\"assistant\",\"content\":\"second\"},\"done\":true}\n");
         else
@@ -393,6 +398,54 @@ int main(int argc, char** argv) {
       "Manual scrolling did not release navigation");
     check(ui->removeSession(imageChat) && !QFile::exists(staged), "Image not removed with chat");
     check(!ui->createSession().isEmpty() && !outline->isVisible(), "Empty chat retained an old outline");
+
+    // ReArk's composer contract: ghost text is separate from the draft and never submits.
+    ui->setPromptSuggestionsEnabled(true);
+    auto input = window->findChild<QQuickItem*>("agentPrompt");
+    auto hint = window->findChild<QQuickItem*>("agentPromptHint");
+    check(input && hint, "Suggestion controls missing");
+    const auto askForHint = [&] {
+      const auto previous = server.requests.size();
+      ui->setDraftPrompt("Inspect this");
+      ui->submit();
+      until([&] { return !ui->running(); }, "Suggestion turn stalled");
+      check(server.requests.size() == previous + 1 && hint->isVisible() &&
+        hint->property("text") == "Check the trace" && !send->property("enabled").toBool() &&
+        ui->draftPrompt().isEmpty() && ui->messages().last().toMap()["content"] == "Done",
+        "Suggestion caused another call, became a draft, or leaked into the transcript");
+      for (const auto& message : server.requests.back()["messages"])
+        if (message["role"] == "assistant") check(message["content"] == "Done", "Hint entered history");
+    };
+    auto press = [&](int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+      QKeyEvent event(QEvent::KeyPress, key, modifiers);
+      QCoreApplication::sendEvent(input, &event);
+      QCoreApplication::processEvents();
+    };
+    askForHint();
+    input->forceActiveFocus();
+    press(Qt::Key_Right, Qt::ShiftModifier);
+    check(ui->draftPrompt().isEmpty(), "Modified arrow accepted hint");
+    QInputMethodEvent composition(QStringLiteral("ni"), {});
+    QCoreApplication::sendEvent(input, &composition);
+    press(Qt::Key_Right);
+    check(!hint->isVisible() && ui->draftPrompt().isEmpty(), "IME arrow accepted hint");
+    QInputMethodEvent clearComposition;
+    QCoreApplication::sendEvent(input, &clearComposition);
+    press(Qt::Key_Right);
+    check(ui->draftPrompt() == "Check the trace" && !ui->running() && !hint->isVisible() &&
+      input->property("cursorPosition").toInt() == ui->draftPrompt().size(), "Right did not just insert");
+    check(QMetaObject::invokeMethod(input, "undo") && ui->draftPrompt().isEmpty() && !hint->isVisible(),
+      "Suggestion acceptance was not undoable");
+    askForHint();
+    press(Qt::Key_Escape);
+    check(ui->promptSuggestion().isEmpty() && ui->draftPrompt().isEmpty(), "Escape did not dismiss");
+    askForHint();
+    check(attachments.addFile(QUrl::fromLocalFile(path)).isEmpty() && ui->promptSuggestion().isEmpty(),
+      "Attachment did not dismiss suggestion");
+    ui->discardImage(0);
+    askForHint();
+    check(!ui->createSession().isEmpty() && ui->promptSuggestion().isEmpty(), "Hint crossed chats");
+    ui->setPromptSuggestionsEnabled(false);
 
     QTemporaryDir projects;
     const auto folder = projects.filePath("first/demo #1");

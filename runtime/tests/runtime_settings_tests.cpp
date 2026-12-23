@@ -102,6 +102,12 @@ int main(int argc, char** argv) try {
   QCoreApplication::processEvents();
   check(preferences->property("width").toInt() >= 780 && control("settingsNavigation") &&
     control("modelProfilesList")->property("count").toInt() == 0, "missing model settings page");
+  auto* hints = control("promptSuggestionsCheckBox");
+  check(hints->property("checked").toBool() && repair.promptSuggestionsEnabled(), "suggestions default");
+  check(QMetaObject::invokeMethod(hints, "click") && !repair.promptSuggestionsEnabled() &&
+    !desktop_settings(dir.path()).promptSuggestionsEnabled(), "suggestion preference did not persist");
+  check(repair.setPromptSuggestionsEnabled(true).isEmpty() && hints->property("checked").toBool(),
+    "suggestions not re-enabled");
   auto* nav = control("settingsNavigation");
   check(nav->property("count").toInt() == 4, "settings categories");
   nav->setProperty("currentIndex", 1);

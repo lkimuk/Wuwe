@@ -18,6 +18,7 @@ struct run_request {
   std::string run_id;
   nlohmann::json history = nlohmann::json::array();
   std::vector<std::vector<std::uint8_t>> png_images;
+  bool prompt_suggestions = false;
 };
 
 struct run_snapshot {

@@ -28,6 +28,7 @@ class desktop_settings final : public QObject {
   Q_PROPERTY(QString selectedModelProfileId READ selectedModelProfileId NOTIFY saved)
   Q_PROPERTY(QStringList chatModels READ chatModels NOTIFY chatCatalogChanged)
   Q_PROPERTY(bool loadingChatModels READ loadingChatModels NOTIFY chatCatalogChanged)
+  Q_PROPERTY(bool promptSuggestionsEnabled READ promptSuggestionsEnabled NOTIFY promptSuggestionsEnabledChanged)
   Q_PROPERTY(bool testing READ testing NOTIFY testingChanged)
   Q_PROPERTY(QVariantList modelProviders READ modelProviders CONSTANT)
   Q_PROPERTY(QStringList providers READ providers CONSTANT)
@@ -52,6 +53,8 @@ public:
   Q_INVOKABLE void loadChatModels();
   Q_INVOKABLE QString selectChatModel(const QString& profileId, const QString& model);
   QString selectedModelProfileId() const { return selected_; }
+  bool promptSuggestionsEnabled() const { return promptSuggestionsEnabled_; }
+  Q_INVOKABLE QString setPromptSuggestionsEnabled(bool enabled);
   bool testing() const { return testing_; }
   Q_INVOKABLE QString saveModelProfile(const QString& id, const QString& name, const QString& provider,
     const QString& model, const QString& endpoint);
@@ -75,6 +78,7 @@ signals:
   void saved();
   void connectionChanged();
   void testingChanged();
+  void promptSuggestionsEnabledChanged(bool enabled);
   void connectionTested(bool success, const QString& message);
   void issueChanged();
 private:
@@ -88,7 +92,8 @@ private:
   provider_settings draft(const QString& id, const QVariantMap& fields) const;
   QString storeProfile(const QString& id, const QString& name, const provider_settings& next);
   QString persist(const QVariantList& profiles, const QString& selected);
-  QString path_, selected_;
+  QString path_, selected_, desktopPath_;
+  bool promptSuggestionsEnabled_ = true;
   QVariantList profiles_;
   bool testing_ {};
   provider_settings current_;

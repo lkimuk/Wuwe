@@ -1063,6 +1063,10 @@
 <context>
     <name>ModelProfilesPage</name>
     <message>
+        <source>Suggest a follow-up prompt after replies</source>
+        <translation>回复后在输入框中显示追问建议</translation>
+    </message>
+    <message>
         <source>Delete model</source>
         <translation>删除模型</translation>
     </message>

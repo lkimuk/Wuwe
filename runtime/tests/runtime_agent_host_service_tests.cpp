@@ -47,13 +47,14 @@ class approval_client final : public wuwe::llm_client {
 public:
   wuwe::llm_response complete(const wuwe::llm_request& request) override {
     if (calls_++ == 0)
-      return { .tool_calls = { { .id = "call-1", .name = "dangerous", .arguments_json = "{}" } } };
+      return { .content = "Working\n<wuwe-next>Stale</wuwe-next>",
+        .tool_calls = { { .id = "call-1", .name = "dangerous", .arguments_json = "{}" } } };
     const auto& message = request.messages.back();
     const auto result = nlohmann::json::parse(message.content);
     if (message.role != "tool" || message.tool_call_id != "call-1" || result.at("ok") != true ||
         result.at("message") != "tool result" || result.at("data").at("ok") != true)
       throw std::runtime_error("Invalid projected tool result");
-    return { .content = "approved result" };
+    return { .content = "approved result\n<wuwe-next>Inspect details</wuwe-next>" };
   }
 
 private:
@@ -99,6 +100,73 @@ void require(bool value, const char* message) {
     std::cerr << message << '\n';
     throw std::runtime_error(message);
   }
+}
+
+void suggestions_are_run_local_and_transient() {
+  struct model final : wuwe::llm_client {
+    std::atomic_int calls {};
+    bool supports_streaming() const noexcept override { return true; }
+    wuwe::llm_response complete(const wuwe::llm_request& request) override {
+      const auto& question = request.messages.back().content;
+      const bool enabled = question != "off";
+      if (enabled != (request.messages.front().role == "system" &&
+          request.messages.front().content.find("<wuwe-next>") != std::string::npos))
+        throw std::runtime_error("Suggestion instruction mismatch");
+      ++calls;
+      if (enabled) {
+        for (int i = 0; i < 200 && calls < 2; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        if (calls < 2) throw std::runtime_error("Runs did not overlap");
+      }
+      return { .content = "Done\n<wuwe-next>Next " + question + "</wuwe-next>",
+        .finish_reason = question == "truncated" ? "length" : "stop" };
+    }
+    wuwe::llm_response complete_stream(const wuwe::llm_request& request,
+        const wuwe::llm_stream_callbacks& callbacks, std::stop_token) override {
+      auto result = complete(request);
+      for (char c : result.content)
+        callbacks.on_event({ .type = wuwe::llm_stream_event_type::content_delta,
+          .content_delta = std::string(1, c) });
+      callbacks.on_event({ .type = wuwe::llm_stream_event_type::done, .response = result });
+      return result;
+    }
+  };
+  namespace ar = wuwe::agent::runtime;
+  QTemporaryDir tmp;
+  require(tmp.isValid(), "Temporary directory unavailable");
+  auto store = std::make_shared<ar::sqlite_agent_run_store>(QFileInfo(tmp.filePath("hints.sqlite")).filesystemFilePath());
+  auto client = std::make_shared<model>();
+  wuwe::runtime::agent_host_service service(client, {}, {}, 4, store);
+  const std::vector<std::string> ids = {"alpha", "beta", "off", "truncated"};
+  for (const auto& id : ids) {
+    wuwe::agent::host::create_run_request request;
+    request.context.run_id = request.context.conversation_id = id;
+    request.input = {{"prompt", id}, {"promptSuggestions", id != "off"}};
+    require(bool(service.create_run({}, request)), "Could not start suggestion run");
+  }
+  for (const auto& id : ids) {
+    for (int attempt = 0; attempt < 200 && !ar::terminal(store->load(id)->status); ++attempt)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    const auto record = store->load(id);
+    const std::string expected = id == "off" ? "Done\n<wuwe-next>Next off</wuwe-next>" : "Done";
+    require(record && record->status == ar::agent_run_status::completed &&
+      record->result.at("content") == expected, "Durable suggestion leak or opt-out failure");
+    auto page = service.list_events({}, {id});
+    require(bool(page), "Cannot read live events");
+    std::string visible, suggestion;
+    for (const auto& event : page.value_if()->events) {
+      if (event.type == "model_content_delta") visible += event.data.at("delta").get<std::string>();
+      if (event.type == "assistant_message") suggestion = event.data.value("promptSuggestion", "");
+    }
+    require(visible == expected && suggestion == (id == "off" || id == "truncated" ? "" : "Next " + id),
+      "Streaming marker leaked or suggestion crossed runs");
+    wuwe::runtime::agent_host_service reopened(client, {}, {}, 4, store);
+    auto replay = reopened.list_events({}, {id});
+    require(bool(replay), "Cannot reopen suggestion run");
+    for (const auto& event : replay.value_if()->events)
+      require(!event.data.contains("promptSuggestion") &&
+        (id == "off" || event.data.dump().find("Next ") == std::string::npos), "Hint persisted");
+  }
+  require(client->calls == static_cast<int>(ids.size()), "Suggestions triggered extra calls");
 }
 
 void host_service_runs_a_durable_agent() {
@@ -163,7 +231,7 @@ void host_service_requires_and_resumes_approval(bool approve) {
 
   wuwe::agent::host::create_run_request request;
   request.context.conversation_id = "conversation-approval";
-  request.input = { { "prompt", "use the tool" } };
+  request.input = { { "prompt", "use the tool" }, { "promptSuggestions", true } };
   auto submitted = service.create_run({}, request);
   require(static_cast<bool>(submitted), "approval run should be created");
   const auto run_id = submitted.value_if()->run_id;
@@ -221,6 +289,7 @@ void host_service_requires_and_resumes_approval(bool approve) {
         current.value_if()->status == wuwe::agent::runtime::agent_run_status::completed) {
       require(provider->calls == 1, "tool must run exactly once");
       int claims = 0;
+      std::string hint;
       std::uint64_t cursor = 0;
       for (;;) {
         auto page = service.list_events({}, { run_id, cursor, 2 });
@@ -228,12 +297,15 @@ void host_service_requires_and_resumes_approval(bool approve) {
         for (const auto& event : page.value_if()->events) {
           require(event.sequence == ++cursor && !event.data.contains("continuation_token"),
             "invalid event replay");
+          require(event.data.dump().find("Stale") == std::string::npos, "Tool hint leaked");
+          if (event.type == "assistant_message") hint = event.data.value("promptSuggestion", "");
           if (event.type == "run_resumed" || event.type == "run_resume_reclaimed")
             ++claims;
         }
         if (!page.value_if()->has_more)
           break;
       }
+      require(hint == "Inspect details", "Final suggestion lost after approval");
       require(claims == 1, "continuation claimed more than once");
       require(current.value_if()->result.at("content") == "approved result",
         "resumed run should persist the final result");
@@ -407,6 +479,7 @@ int main() {
     domain_execution_has_one_owner();
     domain_write_failure_stays_visible();
     interrupted_worker_is_not_replayed();
+    suggestions_are_run_local_and_transient();
     host_service_runs_a_durable_agent();
     host_service_cancels_pending_run();
     host_service_requires_and_resumes_approval(true);

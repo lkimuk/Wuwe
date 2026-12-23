@@ -10,6 +10,8 @@ Rectangle {
     required property bool dark
     signal openFolder()
     function focusPrompt() { prompt.forceActiveFocus() }
+    readonly property bool showPromptSuggestion: !!agent.promptSuggestion && configured && agent.canSubmit
+        && !prompt.inputMethodComposing && !prompt.length && !agent.draftPrompt.length && !agent.draftImages.length
     readonly property var attachments: typeof imageAttachments === "undefined" ? null : imageAttachments
     readonly property int extraHeight: (images.visible ? images.height + 10 : 0) + (notice.visible ? 24 : 0)
     function addFiles(files) {
@@ -64,10 +66,50 @@ Rectangle {
             wrapMode: TextEdit.Wrap
             padding: 0
             font.pixelSize: 15
-            placeholderText: qsTr("Ask anything")
+            placeholderText: box.showPromptSuggestion ? "" : qsTr("Ask anything")
             enabled: !box.agent.running
             background: null
+            Row {
+                visible: box.showPromptSuggestion
+                width: parent.width
+                spacing: 8
+                Label {
+                    id: hint
+                    objectName: "agentPromptHint"
+                    width: Math.min(implicitWidth, Math.max(0, parent.width - acceptHint.width - parent.spacing))
+                    text: box.agent.promptSuggestion
+                    textFormat: Text.PlainText
+                    font: prompt.font
+                    color: box.dark ? "#a6a6a6" : "#656b75"
+                    elide: Text.ElideRight
+                    ToolTip.visible: hintHover.hovered && truncated && box.showPromptSuggestion
+                    ToolTip.delay: 500
+                    ToolTip.text: text
+                    HoverHandler { id: hintHover }
+                }
+                Rectangle {
+                    id: acceptHint
+                    width: 23; height: 17; radius: 4
+                    anchors.verticalCenter: hint.verticalCenter
+                    color: "transparent"
+                    border.color: box.dark ? "#656b75" : "#dadce1"
+                    Label { anchors.centerIn: parent; text: "→"; color: hint.color; font.pixelSize: 13 }
+                }
+            }
+            Keys.priority: Keys.BeforeItem
             Keys.onPressed: event => {
+                if (inputMethodComposing) return
+                if (box.showPromptSuggestion && event.modifiers === Qt.NoModifier &&
+                        (event.key === Qt.Key_Right || event.key === Qt.Key_Escape)) {
+                    event.accepted = true
+                    if (event.isAutoRepeat) return
+                    if (event.key === Qt.Key_Escape) box.agent.dismissPromptSuggestion()
+                    else {
+                        prompt.insert(0, box.agent.promptSuggestion)
+                        prompt.cursorPosition = prompt.length
+                    }
+                    return
+                }
                 if (event.matches(StandardKey.Paste) && box.attachments && box.attachments.hasClipboardImage()) {
                     event.accepted = true
                     notice.text = box.attachments.paste()

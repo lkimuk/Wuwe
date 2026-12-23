@@ -1,4 +1,5 @@
 #include "runtime_agent_host_service.hpp"
+#include "prompt_suggestion_client.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -77,6 +78,8 @@ agent_host_service::agent_host_service(std::shared_ptr<llm_client> client,
 // would invalidate the runner's optimistic revision during model/tool calls.
 struct agent_host_service::journal {
   std::mutex mutex;
+  std::unique_ptr<prompt_suggestion_client> suggestions;
+  std::optional<std::string> executor_hint;
   std::shared_ptr<const std::vector<llm_image_input>> turn_images;
   bool reading {}; // Protected by the host mutex, not touched by workers.
   bool persistence_failed {}; // Protected by the host mutex.
@@ -111,6 +114,9 @@ struct agent_host_service::journal {
           auto message = event;
           message.data["content"] = item.data.at("content");
           message.type = "assistant_message";
+          auto hint = suggestions ? suggestions->take(item.data.at("content").get_ref<const std::string&>())
+                                  : std::exchange(executor_hint, std::nullopt);
+          if (hint) set_prompt_suggestion(message, *hint);
           message.sequence = events.size() + 1;
           events.push_back(std::move(message));
         }
@@ -208,7 +214,7 @@ using code = host::host_error_code;
 using status = ar::agent_run_status;
 
 submission_result agent_host_service::launch(agent::core::agent_execution_context context,
-  llm_request request, std::uint64_t revision, std::string token) {
+  llm_request request, std::uint64_t revision, std::string token, bool prompt_suggestions) {
   const auto id = context.run_id;
   reap();
   // A suspension is visible just before the previous worker returns.
@@ -219,8 +225,10 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   auto& log = journals_[id];
   if (!log)
     log = std::make_shared<journal>();
-  auto runner = tools_ ? llm_agent_runner(*client_, tools_, static_cast<int>(max_tool_rounds_))
-                       : llm_agent_runner(*client_, static_cast<int>(max_tool_rounds_));
+  if (!revision && prompt_suggestions) log->suggestions = std::make_unique<prompt_suggestion_client>(client_);
+  llm_client& provider = log->suggestions ? *log->suggestions : *client_;
+  auto runner = tools_ ? llm_agent_runner(provider, tools_, static_cast<int>(max_tool_rounds_))
+                       : llm_agent_runner(provider, static_cast<int>(max_tool_rounds_));
   auto& worker = pending_[id];
   llm_agent_run_options options;
   options.context = std::move(context);
@@ -231,8 +239,11 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   // Keep the current turn available through tool approvals in this live Host only.
   if (!revision && !request.messages.empty() && !request.messages.back().images.empty())
     log->turn_images = std::make_shared<const std::vector<llm_image_input>>(request.messages.back().images);
-  if (!analysis_model_.empty() || (revision && log->turn_images)) {
-    options.callbacks.prepare_model_request = [model = analysis_model_, images = log->turn_images](llm_request next) {
+  if (!analysis_model_.empty() || (revision && log->turn_images) || log->suggestions) {
+    options.callbacks.prepare_model_request = [model = analysis_model_, images = log->turn_images,
+        suggest = bool(log->suggestions)](llm_request next) {
+      // Only the provider-facing request receives this instruction, not the continuation.
+      if (suggest) prepare_prompt_suggestions(next);
       if (images) {
         auto user = std::find_if(next.messages.rbegin(), next.messages.rend(), [](const auto& m) { return m.role == "user"; });
         if (user != next.messages.rend() && user->images.empty()) user->images = *images;
@@ -370,6 +381,11 @@ submission_result agent_host_service::create_run(
           if (stop.stop_requested()) result.status = status::cancelled;
           if (!ar::terminal(result.status)) result.status = status::failed;
           const bool ok = result.status == status::completed;
+          // Publish to the live journal before the durable terminal event becomes readable.
+          if (ok && result.prompt_suggestion && prompt_suggestions_requested(job)) {
+            std::scoped_lock guard(log->mutex);
+            log->executor_hint = std::move(result.prompt_suggestion);
+          }
           // Cancel and finish compete for the same revision. Never overwrite the winner.
           const auto written = runtime->finish(id, revision, result.status,
             ok ? nlohmann::json{{"content", result.content}} : nlohmann::json::object(),
@@ -420,7 +436,7 @@ submission_result agent_host_service::create_run(
       model.messages.back().images.push_back({ "image/png", {bytes.begin(), bytes.end()} });
     }
   }
-  return launch(std::move(context), std::move(model));
+  return launch(std::move(context), std::move(model), 0, {}, prompt_suggestions_requested(request));
 }
 
 host::host_result<host::run_view> agent_host_service::get_run(

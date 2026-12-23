@@ -1,4 +1,5 @@
 #include "runtime_controller.hpp"
+#include "prompt_suggestion.hpp"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -41,10 +42,37 @@ QString controller::draftPrompt() const {
   return draft_prompt_;
 }
 
+void controller::setPromptSuggestionsEnabled(bool enabled) {
+  if (suggestions_enabled_ == enabled) return;
+  suggestions_enabled_ = enabled;
+  dismissPromptSuggestion();
+}
+
+void controller::suggestion_state::receive(const agent::host::host_event& event) {
+  pending = !run_id.empty() && run_id == event.run_id ? prompt_suggestion_from_event(event) : std::nullopt;
+}
+
+bool controller::suggestion_state::finish(const QString& question) {
+  run_id.clear();
+  auto hint = std::exchange(pending, std::nullopt);
+  if (!hint) return false;
+  auto text = QString::fromStdString(*hint);
+  if (text == question) return false;
+  visible = std::move(text);
+  return true;
+}
+
+void controller::dismissPromptSuggestion() {
+  const bool changed = !suggestion_.visible.isEmpty();
+  suggestion_ = {};
+  if (changed) emit promptSuggestionChanged();
+}
+
 void controller::setDraftPrompt(const QString& value) {
   if (draft_prompt_ == value)
     return;
   draft_prompt_ = value;
+  if (!value.isEmpty()) dismissPromptSuggestion();
   emit draftPromptChanged();
 }
 
@@ -77,6 +105,7 @@ bool controller::stageImage(const QByteArray& png) {
   QSaveFile file(imageUrl(id).toLocalFile());
   if (!file.open(QIODevice::WriteOnly) || file.write(png) != png.size() || !file.commit()) return false;
   draft_images_.append(id);
+  dismissPromptSuggestion();
   emit draftImagesChanged();
   return true;
 }
@@ -198,6 +227,7 @@ void controller::disconnectWorkspace() {
 }
 
 void controller::reloadModel() {
+  dismissPromptSuggestion();
   if (!factory_) return;
   // A run and its approvals belong to one Host through the final durable write.
   model_change_pending_ = running_ || save_pending_;
@@ -222,6 +252,7 @@ void controller::reloadModel() {
 }
 
 void controller::restore(bool keepDraft) {
+  dismissPromptSuggestion();
   ++generation_;
   poll_timer_.stop();
   const auto record = sessions_->active();
@@ -413,6 +444,7 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
   const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
   run_request request { prompt.toStdString(), sessions_->active()->conversation_id.toStdString(),
     id.toStdString() };
+  request.prompt_suggestions = suggestions_enabled_;
   auto candidate = messages_;
   candidate.resize(keep);
   // Only completed user/assistant pairs enter model history. Tool labels,
@@ -459,6 +491,8 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
   if (!clearDraft) {
     for (auto i = keep + 1; i < messages_.size(); ++i) removeImages(messages_[i].image_ids);
   }
+  dismissPromptSuggestion();
+  if (request.prompt_suggestions) suggestion_.run_id = request.run_id;
   messages_ = std::move(candidate);
   active_run_id_ = id;
   revision_ = event_sequence_ = 0;
@@ -476,6 +510,7 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
 void controller::cancel() {
   if (!running_ || !backend_ || status_ == "cancelled")
     return;
+  dismissPromptSuggestion();
   if (poll_in_flight_) {
     cancel_requested_ = true;
     return;
@@ -551,6 +586,8 @@ void controller::applySnapshot(run_snapshot snapshot) {
       partial_ += QString::fromStdString(event.data.value("delta", ""));
     if (event.type == "assistant_message") {
       partial_.clear();
+      // The final snapshot and the terminal event may be on different pages.
+      suggestion_.receive(event);
       messages_.push_back({ "assistant", QString::fromStdString(event.data.value("content", "")), time, "completed" });
     }
     if (!workspace_.isEmpty() && (event.type == "approval_required" || event.type == "approval_granted" || event.type == "approval_denied")) {
@@ -585,6 +622,7 @@ void controller::applySnapshot(run_snapshot snapshot) {
   if (!running_) {
     partial_.clear();
     cancel_requested_ = false;
+    if (suggestion_.run_id != active_run_id_.toStdString()) dismissPromptSuggestion();
     active_run_id_.clear();
     if (!finished) finished = QDateTime::currentMSecsSinceEpoch();
     const auto lastUser = std::find_if(messages_.rbegin(), messages_.rend(),
@@ -592,7 +630,11 @@ void controller::applySnapshot(run_snapshot snapshot) {
     const auto start = lastUser == messages_.rend() ? 0 : lastUser->timestamp;
     if (status_ == "completed" && !messages_.empty() && messages_.back().role == "assistant") {
       messages_.back().started_at = start;
+      if (draft_prompt_.isEmpty() && draft_images_.isEmpty() && lastUser != messages_.rend()) {
+        if (suggestion_.finish(lastUser->content)) emit promptSuggestionChanged();
+      } else dismissPromptSuggestion();
     } else {
+      dismissPromptSuggestion();
       auto text = QString::fromStdString(snapshot.error);
       if (cancelled) text = tr("Run cancelled.");
       else if (text.isEmpty() && status_ != "completed") text = tr("Run failed.");

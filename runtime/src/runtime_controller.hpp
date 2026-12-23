@@ -24,6 +24,7 @@ class controller final : public QObject {
   Q_PROPERTY(bool executionEnabled READ executionEnabled NOTIFY statusChanged)
   Q_PROPERTY(bool workspaceConnected READ workspaceConnected NOTIFY statusChanged)
   Q_PROPERTY(QString draftPrompt READ draftPrompt WRITE setDraftPrompt NOTIFY draftPromptChanged)
+  Q_PROPERTY(QString promptSuggestion READ promptSuggestion NOTIFY promptSuggestionChanged)
   Q_PROPERTY(QStringList draftImages READ draftImages NOTIFY draftImagesChanged)
   Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)
   Q_PROPERTY(bool running READ running NOTIFY runningChanged)
@@ -43,6 +44,9 @@ public:
 
   [[nodiscard]] QString draftPrompt() const;
   void setDraftPrompt(const QString& value);
+  QString promptSuggestion() const { return suggestion_.visible; }
+  void setPromptSuggestionsEnabled(bool enabled);
+  Q_INVOKABLE void dismissPromptSuggestion();
   void setImageDirectory(const QString& directory);
   QStringList draftImages() const { return draft_images_; }
   bool stageImage(const QByteArray& png);
@@ -91,6 +95,7 @@ signals:
   void gitBranchChanged();
   void draftPromptChanged();
   void draftImagesChanged();
+  void promptSuggestionChanged();
   void messagesChanged();
   void runningChanged();
   void savePendingChanged();
@@ -126,6 +131,15 @@ private:
   void clearImages(bool discard);
   void removeImages(const QStringList& ids);
   QString draft_prompt_;
+  bool suggestions_enabled_ = false;
+  struct suggestion_state {
+    std::string run_id;
+    std::optional<std::string> pending;
+    QString visible;
+
+    void receive(const agent::host::host_event& event);
+    bool finish(const QString& question);
+  } suggestion_;
   std::vector<session_message> messages_;
   QString partial_;
   std::optional<agent::host::approval_view> approval_;

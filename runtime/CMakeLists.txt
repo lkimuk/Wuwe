@@ -14,6 +14,8 @@ add_library(wuwe_runtime_core STATIC
     src/runtime_services.cpp src/runtime_services.hpp src/runtime_mcp.cpp src/runtime_knowledge.cpp
     src/service_settings.cpp src/service_settings.hpp
     src/runtime_backend.cpp src/runtime_session.cpp src/runtime_session_manager.cpp
+    src/prompt_suggestion.cpp src/prompt_suggestion.hpp
+    src/prompt_suggestion_client.cpp src/prompt_suggestion_client.hpp
     src/workspace_git.cpp src/workspace_git.hpp
     src/runtime_controller.cpp src/runtime_agent_host_service.cpp src/runtime_desktop.cpp src/runtime_workspace.cpp src/runtime_extension.cpp src/runtime_session_migration.cpp
 )
@@ -158,6 +160,10 @@ if(WUWE_RUNTIME_BUILD_TESTS)
     runtime_test(workspace runtime_workspace_tests)
     set_tests_properties(wuwe_runtime_workspace_tests PROPERTIES SKIP_RETURN_CODE 77)
     runtime_test(extension runtime_extension_tests)
+    runtime_test(prompt_suggestion runtime_prompt_suggestion_tests)
+    if(MSVC)
+        target_compile_options(wuwe_runtime_prompt_suggestion_tests PRIVATE /utf-8)
+    endif()
     runtime_test(controller runtime_controller_tests)
     runtime_test(backend runtime_backend_tests)
     runtime_test(agent_host runtime_agent_host_service_tests)
@@ -180,6 +186,8 @@ if(WUWE_ENABLE_INSTALL)
         BUNDLE DESTINATION .
     )
     install(FILES
+        src/prompt_suggestion.hpp
+        src/prompt_suggestion_client.hpp
         src/runtime_backend.hpp
         src/runtime_desktop.hpp
         src/runtime_settings.hpp

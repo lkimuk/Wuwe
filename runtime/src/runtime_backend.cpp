@@ -1,4 +1,5 @@
 #include "runtime_backend.hpp"
+#include "prompt_suggestion.hpp"
 
 #include <stdexcept>
 #include <utility>
@@ -51,6 +52,7 @@ void host_backend::submit(run_request request, run_callback callback) {
     .context = std::move(context),
     .input = { { "prompt", std::move(request.prompt) }, { "history", std::move(request.history) } },
   };
+  set_prompt_suggestions(host_request, request.prompt_suggestions);
   // Binary values only cross the in-process desktop Host boundary.
   for (auto& bytes : request.png_images)
     host_request.input["pngImages"].push_back(nlohmann::json::binary(std::move(bytes)));

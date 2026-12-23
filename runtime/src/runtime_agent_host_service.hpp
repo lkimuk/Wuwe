@@ -14,6 +14,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <unordered_map>
@@ -33,6 +34,8 @@ public:
   struct execution_result {
     agent::runtime::agent_run_status status;
     std::string content;
+    // Optional live-only hint for an opted-in run; not part of the durable result.
+    std::optional<std::string> prompt_suggestion = std::nullopt;
   };
   using executor = std::function<execution_result(
     const agent::host::create_run_request&, std::stop_token, const event_sink&)>;
@@ -62,7 +65,7 @@ private:
   // Caller holds mutex_ until the runner has started or claimed the run.
   agent::host::host_result<agent::host::run_submission> launch(
     agent::core::agent_execution_context context, llm_request request, std::uint64_t revision = 0,
-    std::string token = {});
+    std::string token = {}, bool prompt_suggestions = false);
   void reap();
   // Caller holds mutex_. Readers pin a journal until the terminal page is delivered.
   void cacheTerminal(const std::string& id);

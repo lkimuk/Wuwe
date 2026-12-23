@@ -258,11 +258,49 @@ void read_recovery_does_not_repeat_execution() {
   require(ui.removeSession(pending) && !store->load(pending), "finished session remained protected");
 }
 
+void prompt_suggestions_only_survive_the_current_turn() {
+  auto host = std::make_shared<fake_backend>();
+  auto sessions = std::make_shared<wuwe::runtime::session_manager>(std::make_shared<fake_session_store>());
+  wuwe::runtime::controller ui(host, sessions);
+  ui.setPromptSuggestionsEnabled(true);
+  auto start = [&] {
+    ui.setDraftPrompt("question");
+    ui.submit();
+    QThreadPool::globalInstance()->waitForDone();
+    require(ui.running() && host->submitted.prompt_suggestions, "suggestion flag lost");
+    return host->submitted.run_id;
+  };
+  auto answer = [&](const std::string& id, bool more) {
+    host->submit_callback({ .run_id = id, .status = "completed", .revision = 2, .has_more = more,
+      .events = {{ .run_id = id, .sequence = 1, .type = "assistant_message",
+        .data = {{"content", "done"}, {"promptSuggestion", "Next"}} }} });
+    wait_for(std::chrono::milliseconds(10));
+  };
+  const auto id = start();
+  answer(id, true);
+  require(ui.running() && ui.promptSuggestion().isEmpty(), "premature suggestion");
+  QThreadPool::globalInstance()->waitForDone();
+  require(bool(host->poll_callback), "missing final page poll");
+  host->poll_callback({ .run_id = id, .status = "completed", .revision = 2 });
+  wait_for(std::chrono::milliseconds(10));
+  require(ui.promptSuggestion() == "Next" && ui.draftPrompt().isEmpty(), "lost paged suggestion");
+  const auto late = start();
+  ui.setDraftPrompt("my own draft");
+  answer(late, false);
+  require(ui.promptSuggestion().isEmpty() && ui.draftPrompt() == "my own draft", "late hint overwrote draft");
+  const auto optedOut = start();
+  ui.setPromptSuggestionsEnabled(false);
+  ui.setPromptSuggestionsEnabled(true);
+  answer(optedOut, false);
+  require(ui.promptSuggestion().isEmpty(), "opt-out revived a pending suggestion");
+}
+
 void controller_tracks_run_and_event_cursor() {
   int argc = 1;
   char name[] = "runtime-tests";
   char* argv[] = { name, nullptr };
   QCoreApplication application(argc, argv);
+  prompt_suggestions_only_survive_the_current_turn();
   storage_failures_do_not_publish_partial_changes();
   unread_run_survives_navigation();
   read_recovery_does_not_repeat_execution();

@@ -88,6 +88,15 @@ Item {
             color: root.errorMessage ? root.theme.dangerTextColor : root.theme.successTextColor
             wrapMode: Text.Wrap
         }
+        SettingsCheckBox {
+            objectName: "promptSuggestionsCheckBox"
+            theme: root.theme
+            text: qsTr("Suggest a follow-up prompt after replies")
+            visible: !root.searchQuery || text.toLowerCase().includes(root.searchQuery)
+            enabled: !!root.settingsController
+            checked: enabled && root.settingsController.promptSuggestionsEnabled
+            onToggled: root.errorMessage = root.settingsController.setPromptSuggestionsEnabled(checked)
+        }
         ProfileTable {
             Layout.fillWidth: true; Layout.fillHeight: true
             theme: root.theme

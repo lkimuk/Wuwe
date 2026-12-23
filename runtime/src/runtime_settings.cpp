@@ -11,6 +11,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <wuwe/agent/llm/llm_model_discovery.h>
 #include <QSaveFile>
+#include <QSettings>
 #include <QUrl>
 #include <wuwe/agent/llm/llm_provider_registry.h>
 
@@ -99,8 +100,21 @@ int indexOf(const QVariantList& profiles, const QString& id) {
 }
 }
 
+QString desktop_settings::setPromptSuggestionsEnabled(bool enabled) {
+  if (enabled == promptSuggestionsEnabled_) return {};
+  QSettings storage(desktopPath_, QSettings::IniFormat);
+  storage.setValue("Agent/PromptSuggestions", enabled);
+  storage.sync();
+  const bool saved = storage.status() == QSettings::NoError;
+  if (saved) promptSuggestionsEnabled_ = enabled;
+  emit promptSuggestionsEnabledChanged(promptSuggestionsEnabled_);
+  return saved ? QString{} : tr("Cannot save settings. Check the application data folder.");
+}
+
 desktop_settings::desktop_settings(const QString& directory)
-    : path_(QDir(directory).filePath("provider.json")) {
+    : path_(QDir(directory).filePath("provider.json")), desktopPath_(QDir(directory).filePath("desktop.ini")) {
+  promptSuggestionsEnabled_ = QSettings(desktopPath_, QSettings::IniFormat)
+    .value("Agent/PromptSuggestions", true).toBool();
   // Never combine an environment endpoint with an unrelated saved profile.
   managed_ = qEnvironmentVariableIsSet("WUWE_RUNTIME_PROVIDER") ||
     qEnvironmentVariableIsSet("WUWE_RUNTIME_MODEL") || qEnvironmentVariableIsSet("WUWE_RUNTIME_BASE_URL");

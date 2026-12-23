@@ -91,6 +91,9 @@ int main(int argc, char* argv[]) try {
   runtime.setWorkspaceFactory(connectHost);
   runtime.setImageDirectory(root + "/images");
   ImageAttachments attachments(runtime);
+  runtime.setPromptSuggestionsEnabled(settings.promptSuggestionsEnabled());
+  QObject::connect(&settings, &wuwe::runtime::desktop_settings::promptSuggestionsEnabledChanged,
+    &runtime, &wuwe::runtime::controller::setPromptSuggestionsEnabled);
   QObject::connect(&settings, &wuwe::runtime::desktop_settings::connectionChanged,
     &runtime, &wuwe::runtime::controller::reloadModel);
   wuwe::runtime::service_settings services(root);

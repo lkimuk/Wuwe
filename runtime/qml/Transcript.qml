@@ -163,6 +163,7 @@ AgentMessageList {
         if (!chatList.canEditHistory) {
             return
         }
+        chatList.agent.dismissPromptSuggestion()
         chatList.editingMessageIndex = index
         chatList.editingMessageText = text
     }
