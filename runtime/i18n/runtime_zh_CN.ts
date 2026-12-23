@@ -230,8 +230,92 @@
         <translation>新建会话</translation>
     </message>
     <message>
-        <source>Chats</source>
-        <translation>会话</translation>
+        <source>Projects</source>
+        <translation>项目</translation>
+    </message>
+    <message>
+        <source>Open project folder</source>
+        <translation>打开项目文件夹</translation>
+    </message>
+    <message>
+        <source>New chat in %1</source>
+        <translation>在 %1 中新建会话</translation>
+    </message>
+    <message>
+        <source>Show more</source>
+        <translation>显示更多</translation>
+    </message>
+    <message>
+        <source>Show less</source>
+        <translation>收起</translation>
+    </message>
+    <message>
+        <source>Recent chats</source>
+        <translation>最近会话</translation>
+    </message>
+    <message>
+        <source>Pinned</source>
+        <translation>置顶</translation>
+    </message>
+    <message>
+        <source>Pin chat</source>
+        <translation>置顶会话</translation>
+    </message>
+    <message>
+        <source>Unpin chat</source>
+        <translation>取消置顶会话</translation>
+    </message>
+    <message>
+        <source>Project actions</source>
+        <translation>项目操作</translation>
+    </message>
+    <message>
+        <source>Pin project</source>
+        <translation>置顶项目</translation>
+    </message>
+    <message>
+        <source>Unpin project</source>
+        <translation>取消置顶项目</translation>
+    </message>
+    <message>
+        <source>Rename project</source>
+        <translation>重命名项目</translation>
+    </message>
+    <message>
+        <source>Hide project</source>
+        <translation>隐藏项目</translation>
+    </message>
+    <message>
+        <source>Restore project</source>
+        <translation>恢复项目</translation>
+    </message>
+    <message>
+        <source>Show hidden projects</source>
+        <translation>显示隐藏的项目</translation>
+    </message>
+    <message>
+        <source>Hide hidden projects</source>
+        <translation>收起隐藏的项目</translation>
+    </message>
+    <message>
+        <source>Mark as unread</source>
+        <translation>标为未读</translation>
+    </message>
+    <message>
+        <source>Mark as read</source>
+        <translation>标为已读</translation>
+    </message>
+    <message>
+        <source>Unread</source>
+        <translation>未读</translation>
+    </message>
+    <message>
+        <source>Working…</source>
+        <translation>运行中…</translation>
+    </message>
+    <message>
+        <source>Awaiting approval</source>
+        <translation>等待审批</translation>
     </message>
     <message>
         <source>Search conversations</source>
@@ -244,10 +328,6 @@
     <message>
         <source>Delete</source>
         <translation>删除</translation>
-    </message>
-    <message>
-        <source>No recent chats</source>
-        <translation>暂无历史会话</translation>
     </message>
     <message>
         <source>Pending</source>

@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QPointer>
 #include <QProcess>
@@ -328,7 +329,19 @@ int main(int argc, char** argv) {
     auto rail = window->findChild<QQuickItem*>("conversationOutlineRail");
     check(outline && rail && outline->isVisible() && rail->property("count").toInt() == 1,
       "Single image turn missing from conversation outline");
-    auto more = findVisible(findVisible, window->contentItem(), "chatActions");
+    auto sidebar = window->findChild<QQuickItem*>("chatHistoryList");
+    check(sidebar, "Missing chat history");
+    auto visible = [&](const QString& name) { return findVisible(findVisible, sidebar, name); };
+    auto focusRow = [&](const QString& name) {
+      window->requestActivate();
+      QCoreApplication::processEvents();
+      until([&] { return visible(name); }, "Sidebar row missing");
+      auto row = visible(name);
+      row->forceActiveFocus(Qt::TabFocusReason);
+      check(row->hasActiveFocus(), "Sidebar keyboard focus lost");
+    };
+    focusRow("historyChat-" + imageChat);
+    auto more = visible("chatActions");
     check(more && QMetaObject::invokeMethod(more, "clicked"), "Conversation actions missing");
     auto menu = more->findChild<QObject*>("chatActionsMenu");
     check(menu && menu->property("visible").toBool(), "Action menu did not open");
@@ -378,6 +391,105 @@ int main(int argc, char** argv) {
       "Manual scrolling did not release navigation");
     check(ui->removeSession(imageChat) && !QFile::exists(staged), "Image not removed with chat");
     check(!ui->createSession().isEmpty() && !outline->isVisible(), "Empty chat retained an old outline");
+
+    QTemporaryDir projects;
+    const auto folder = projects.filePath("first/demo #1");
+    const auto otherFolder = projects.filePath("second/demo #1");
+    check(QDir().mkpath(folder) && QDir().mkpath(otherFolder), "Cannot create project fixtures");
+    const auto projectUrl = QUrl::fromLocalFile(QFileInfo(folder).canonicalFilePath());
+    check(visible("openProject"), "Project picker missing");
+    const auto regularRows = sidebar->property("count").toInt() - 1; // Exclude the empty-state shortcut.
+    check(ui->openWorkspace(projectUrl, false), "Cannot open first project");
+    const auto firstChat = ui->activeSessionId();
+    check(ui->renameSession(firstChat, "First project chat"), "Cannot name project chat");
+    focusRow("projectRow");
+    check(visible("newProjectChat") && visible("projectActions"), "Keyboard focus did not reveal project actions");
+    check(QMetaObject::invokeMethod(visible("newProjectChat"), "clicked"), "Project add failed");
+    auto permission = window->findChild<QObject*>("workspacePermission");
+    check(permission && permission->property("visible").toBool() &&
+      permission->property("folder").toUrl() == projectUrl && ui->activeSessionId() == firstChat,
+      "Project chat bypassed confirmation or targeted another directory");
+    check(QMetaObject::invokeMethod(permission, "accept") && ui->workspace() == projectUrl.toLocalFile() &&
+      !ui->executionEnabled() && ui->activeSessionId() != firstChat && ui->messages().isEmpty(),
+      "Project chat did not open independently");
+    check(sidebar->property("count").toInt() == regularRows + 3, "Two chats should share one project row");
+    for (int i = 0; i < 4; ++i) check(ui->openWorkspace(projectUrl, false), "Cannot add chat to project");
+    until([&] { return visible("projectShowMore"); }, "Long project was not shortened");
+    check(!visible("historyChat-" + firstChat) && QMetaObject::invokeMethod(visible("projectShowMore"), "clicked"),
+      "Cannot expand long project");
+    until([&] { return visible("historyChat-" + firstChat); }, "Show more lost older chat");
+    check(QMetaObject::invokeMethod(visible("projectRow"), "clicked") &&
+      sidebar->property("count").toInt() == regularRows + 1, "Project collapse hid ordinary chats or left children");
+    click("searchChats");
+    check(query->setProperty("text", "First project chat") && QMetaObject::invokeMethod(query, "accepted") &&
+      ui->activeSessionId() == firstChat, "Search cannot open collapsed project chat");
+    until([&] { return visible("historyChat-" + firstChat); }, "Search did not reveal the project chat");
+    auto menuAction = [&](const QString& rowName, bool project, const QString& action) {
+      focusRow(rowName);
+      auto trigger = visible(project ? "projectActions" : "chatActions");
+      check(trigger && QMetaObject::invokeMethod(trigger, "clicked"), "Cannot open history menu");
+      auto item = trigger->findChild<QObject*>(action);
+      check(item && item->property("visible").toBool() && QMetaObject::invokeMethod(item, "clicked"),
+        "Missing history action");
+      QCoreApplication::processEvents();
+    };
+    const auto chatRow = "historyChat-" + firstChat;
+    menuAction("projectRow", true, "renameProject");
+    until([&] { return visible("projectTitleEditor"); }, "Project rename editor missing");
+    auto name = visible("projectTitleEditor");
+    check(name->setProperty("text", "Sample project") && QMetaObject::invokeMethod(name, "accepted"), "Cannot rename project");
+    until([&] { return visible("projectRow") && visible("projectRow")->property("text") == "Sample project"; },
+      "Project alias missing");
+    check(ui->workspace() == projectUrl.toLocalFile() && QDir(folder).exists(), "Sidebar rename changed workspace");
+    menuAction(chatRow, false, "pinChat");
+    until([&] { return visible(chatRow) && visible(chatRow)->property("pinned").toBool(); }, "Pinned chat missing");
+    check(sidebar->property("count").toInt() == regularRows + 8, "Pinned chat duplicated in project");
+    menuAction(chatRow, false, "pinChat");
+    menuAction("projectRow", true, "hideProject");
+    check(!visible("projectRow") && visible("showHiddenProjects") && ui->searchChats("First project chat").size() == 1,
+      "Hiding a project lost history or left the row visible");
+    check(QMetaObject::invokeMethod(visible("showHiddenProjects"), "clicked"), "Cannot show hidden projects");
+    menuAction("projectRow", true, "hideProject");
+    check(ui->openWorkspace(QUrl::fromLocalFile(otherFolder), false) &&
+      sidebar->property("count").toInt() == regularRows + 10, "Same-name folders merged");
+    const auto lastChat = ui->activeSessionId();
+    menuAction(chatRow, false, "toggleUnread");
+    check(visible(chatRow) && visible(chatRow)->property("unread").toBool(), "Unread marker missing");
+    check(QMetaObject::invokeMethod(visible(chatRow), "clicked") && ui->activeSessionId() == firstChat,
+      "Cannot select unread chat");
+    until([&] { return visible(chatRow) && !visible(chatRow)->property("unread").toBool(); },
+      "Opening a conversation did not clear its unread mark");
+    check(ui->selectSession(lastChat), "Cannot return to second project");
+    menuAction("projectRow", true, "pinProject");
+    until([&] { return visible("projectRow") && visible("projectRow")->property("pinned").toBool(); },
+      "Cannot pin project");
+    auto restarted = open();
+    check(restarted->activeSessionId() == lastChat && !restarted->workspaceConnected(),
+      "Project access was silently restored on restart");
+    click("newChat");
+    check(ui->workspace().isEmpty() && ui->removeSession(lastChat) &&
+      sidebar->property("count").toInt() == regularRows + 8, "Removed project lingered or global chat inherited a workspace");
+    menuAction("projectRow", true, "pinProject");
+    menuAction(chatRow, false, "pinChat");
+    menuAction(chatRow, false, "toggleUnread");
+    check(visible("projectRow") && QMetaObject::invokeMethod(visible("projectRow"), "clicked"), "Cannot fold pinned project");
+    delete window; // Flush QtCore.Settings to the isolated desktop.ini before recreating the UI.
+    engine.load(QUrl::fromLocalFile(QString::fromLocal8Bit(argv[1])));
+    check(!engine.rootObjects().isEmpty(), "Cannot reopen the desktop");
+    window = qobject_cast<QQuickWindow*>(engine.rootObjects().last());
+    sidebar = window->findChild<QQuickItem*>("chatHistoryList");
+    until([&] { return visible("projectRow") && visible(chatRow); }, "Pinned rows not restored");
+    check(visible("projectRow")->property("text") == "Sample project" &&
+      visible("projectRow")->property("pinned").toBool() && !visible("projectRow")->property("open").toBool() &&
+      visible(chatRow)->property("pinned").toBool() && visible(chatRow)->property("unread").toBool(),
+      "Project and conversation preferences did not survive a desktop restart");
+    auto searchButton = window->findChild<QQuickItem*>("searchChats");
+    check(searchButton && QMetaObject::invokeMethod(searchButton, "clicked"), "Search missing after restart");
+    search = window->findChild<QQuickWindow*>("agentConversationSearchWindow");
+    check(search && search->isVisible(), "Search window missing after restart");
+    query = search->findChild<QObject*>("queryField");
+    check(query && query->setProperty("text", "sample PROJECT") && QMetaObject::invokeMethod(query, "accepted") &&
+      !search->isVisible() && ui->workspace() == projectUrl.toLocalFile(), "Project alias search failed");
     return 0;
   }
   catch (const std::exception& error) {

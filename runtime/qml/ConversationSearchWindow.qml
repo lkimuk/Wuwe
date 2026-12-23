@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
@@ -16,8 +17,18 @@ ApplicationWindow {
     readonly property color panelColor: dark ? "#242424" : "#ffffff"
     readonly property color focusColor: "#7399e6"
     property var matches: []
+    property var projectNames: ({})
     function refresh() {
-        matches = history.searchChats(queryField.text)
+        const query = queryField.text.trim()
+        const rows = history.searchChats(query)
+        // A sidebar alias is not a filesystem rename, so the controller only
+        // knows the original folder. Include matching aliases without duplicates.
+        const paths = query ? Object.keys(projectNames).filter(path =>
+            projectNames[path].toLowerCase().includes(query.toLowerCase())) : []
+        if (paths.length) {
+            const found = new Set(rows.map(row => row.id))
+            matches = rows.concat(history.searchChats("").filter(row => paths.includes(row.workspace) && !found.has(row.id)))
+        } else matches = rows
         results.currentIndex = matches.length ? 0 : -1
         results.positionViewAtBeginning()
     }
@@ -51,8 +62,13 @@ ApplicationWindow {
         queryField.forceActiveFocus()
         queryField.selectAll()
     }
+    signal resultOpened()
     function openResult(index) {
-        if (!running && index >= 0 && index < matches.length && history.selectSession(matches[index].id)) close()
+        if (!running && index >= 0 && index < matches.length && history.selectSession(matches[index].id)) {
+            resultOpened()
+            close()
+            if (transientParent) transientParent.requestActivate()
+        }
     }
     Connections {
         target: window.history
@@ -105,7 +121,7 @@ ApplicationWindow {
                 hoverEnabled: true
                 Accessible.name: qsTr("Close")
                 contentItem: MessageIcon { name: "close"; color: window.secondary }
-                background: Rectangle { radius: 14; color: parent.hovered ? window.surface : "transparent" }
+                background: Rectangle { radius: 14; color: (parent as AbstractButton).hovered ? window.surface : "transparent" }
                 onClicked: window.close()
             }
         }
@@ -166,7 +182,7 @@ ApplicationWindow {
                 Accessible.name: qsTr("Clear search")
                 contentItem: MessageIcon { name: "close"; color: window.secondary }
                 hoverEnabled: true
-                background: Rectangle { radius: 15; color: parent.hovered ? window.surface : "transparent" }
+                background: Rectangle { radius: 15; color: (parent as AbstractButton).hovered ? window.surface : "transparent" }
                 onClicked: { queryField.clear(); queryField.forceActiveFocus() }
             }
         }
@@ -212,10 +228,11 @@ ApplicationWindow {
                     RowLayout {
                         Label {
                             Layout.fillWidth: true
-                            text: resultRow.modelData.folder || qsTr("Chat")
+                            readonly property string path: resultRow.modelData.workspace || ""
+                            text: window.projectNames[path] ? window.projectNames[path] + "  ·  " + path : path || qsTr("Chat")
                             textFormat: Text.PlainText
                             font.pixelSize: 11; color: window.secondary
-                            elide: Text.ElideRight
+                            elide: Text.ElideMiddle
                         }
                         Label {
                             text: resultRow.modelData.updatedAt ? new Date(resultRow.modelData.updatedAt).toLocaleDateString(Qt.locale(), "MMM d") : ""

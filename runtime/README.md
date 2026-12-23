@@ -66,14 +66,27 @@ opaque IDs, not original paths or encoded pixels. Only images attached to the
 submitted turn are sent, including when editing and resending that turn. Later
 messages do not automatically re-upload earlier images. Removing a draft image
 or deleting its chat removes the corresponding local copies; do not treat
-this as secure erasure. Use **+ → Open folder in a new chat** for workspace tools.
+this as secure erasure.
+
+Under **Projects**, open a trusted folder to start a workspace chat. Chats in
+that folder appear together, even after restart. Click the project name to
+collapse or expand it. Hover or focus the project for **+** (start a chat with a
+fresh permission prompt) and **…** (pin, rename or hide the project). Renaming
+only changes the sidebar label. Hiding never deletes a file or chat; use the eye
+beside **Projects** to show hidden projects and restore one from its menu.
+Each chat has its own history and connection. Projects are grouped by full
+folder path and disappear when their last chat is deleted. **New chat** (Ctrl+N)
+starts a regular conversation outside any project.
 
 The left edge of the transcript shows one mark per user turn. Hover or focus a
 mark to preview the question and answer, then click to jump to that turn.
 Scroll the marks independently in long conversations.
 
-Use Ctrl+K to search titles, folders and message text. Use the conversation's
-**…** menu to rename or delete it. Enter saves a rename and Escape cancels it.
+Use Ctrl+K to search titles, folders, project aliases and message text. Use the conversation's
+**…** menu to pin it, mark it unread, rename or delete it. Pinned chats appear
+once, above projects; opening a chat clears its unread mark. Press F2 on a
+focused project or chat to rename it. Enter saves and Escape cancels.
+Sidebar preferences are local to `desktop.ini`.
 
 ## Configure the desktop Host
 

@@ -23,6 +23,7 @@ ApplicationWindow {
         property string theme: "dark"
         property string language: "system"
         property bool collapsed: false
+        property string sidebarState: ""
     }
     property alias themeMode: layout.theme
     property alias languageMode: layout.language
@@ -93,25 +94,30 @@ ApplicationWindow {
     FolderDialog {
         id: folderDialog
         title: qsTr("Choose a workspace folder")
-        onAccepted: {
-            permission.reconnecting = false
-            execution.checked = false
-            permission.open()
-        }
+        onAccepted: window.confirmProject(selectedFolder)
+    }
+    function confirmProject(folder) {
+        if (!configured) { configure(); return }
+        permission.folder = folder
+        permission.reconnecting = false
+        execution.checked = false
+        permission.open()
     }
     Sheet {
         id: permission
+        objectName: "workspacePermission"
+        property url folder
         property bool reconnecting: false
         title: reconnecting ? qsTr("Reconnect workspace") : qsTr("Open in a new session")
         onAccepted: {
             if (reconnecting) runtime.reconnectWorkspace()
-            else runtime.openWorkspace(folderDialog.selectedFolder, execution.checked)
+            else if (runtime.openWorkspace(folder, execution.checked)) composer.focusPrompt()
         }
         ColumnLayout {
             width: parent.width
             Label {
                 Layout.fillWidth: true
-                text: permission.reconnecting ? runtime.workspace : folderDialog.selectedFolder.toString()
+                text: permission.reconnecting ? runtime.workspace : permission.folder.toString()
                 textFormat: Text.PlainText
                 wrapMode: Text.WrapAnywhere
                 font.bold: true
@@ -221,12 +227,16 @@ ApplicationWindow {
     HistoryPane {
         id: history
         anchors { top: parent.top; bottom: parent.bottom; left: parent.left }
-        width: collapsed ? 56 : Math.max(200, Math.min(248, window.width * 0.19))
+        width: collapsed ? 56 : Math.max(214, Math.min(280, window.width * 0.22))
+        initialState: layout.sidebarState
+        onSaveState: state => layout.sidebarState = state
         collapsed: layout.collapsed
         onCollapsedChanged: layout.collapsed = collapsed
         dark: window.dark
         agent: runtime
         onNewChat: window.newChat()
+        onOpenProject: window.chooseFolder()
+        onNewProjectChat: folder => window.confirmProject(folder)
         onConfigure: window.configure()
         onDeleteChat: id => { confirmDelete.chatId = id; confirmDelete.open() }
     }
