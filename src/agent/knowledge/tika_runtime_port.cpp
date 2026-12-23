@@ -90,7 +90,22 @@ bool is_loopback_address(const sockaddr* address) {
   if (address->sa_family == AF_INET6) {
     const auto* ipv6 = reinterpret_cast<const sockaddr_in6*>(address);
     static constexpr unsigned char loopback[16] = {
-      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
     };
     return std::memcmp(&ipv6->sin6_addr, loopback, sizeof(loopback)) == 0;
   }
@@ -124,30 +139,31 @@ int select_available_loopback_port(const std::string& host) {
       continue;
     }
     found_loopback = true;
-    scoped_socket candidate(
-      socket(address->ai_family, address->ai_socktype, address->ai_protocol));
+    scoped_socket candidate(socket(address->ai_family, address->ai_socktype, address->ai_protocol));
     if (candidate.get() == invalid_socket) {
       last_error = last_socket_error();
       continue;
     }
 #ifdef _WIN32
     const BOOL exclusive = TRUE;
-    if (setsockopt(candidate.get(), SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
-          reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) != 0) {
+    if (setsockopt(candidate.get(),
+          SOL_SOCKET,
+          SO_EXCLUSIVEADDRUSE,
+          reinterpret_cast<const char*>(&exclusive),
+          sizeof(exclusive)) != 0) {
       last_error = last_socket_error();
       continue;
     }
 #endif
-    if (bind(candidate.get(), address->ai_addr,
-          static_cast<socket_length>(address->ai_addrlen)) != 0) {
+    if (bind(candidate.get(), address->ai_addr, static_cast<socket_length>(address->ai_addrlen)) !=
+        0) {
       last_error = last_socket_error();
       continue;
     }
 
     sockaddr_storage bound {};
     socket_length bound_size = sizeof(bound);
-    if (getsockname(
-          candidate.get(), reinterpret_cast<sockaddr*>(&bound), &bound_size) != 0) {
+    if (getsockname(candidate.get(), reinterpret_cast<sockaddr*>(&bound), &bound_size) != 0) {
       last_error = last_socket_error();
       continue;
     }
@@ -160,8 +176,7 @@ int select_available_loopback_port(const std::string& host) {
   }
 
   if (!found_loopback) {
-    throw std::invalid_argument(
-      "Tika automatic port selection requires a loopback host: " + host);
+    throw std::invalid_argument("Tika automatic port selection requires a loopback host: " + host);
   }
   throw std::system_error(
     last_error, std::system_category(), "failed to select an available Tika port");

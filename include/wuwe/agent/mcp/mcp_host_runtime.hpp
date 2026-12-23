@@ -124,8 +124,8 @@ public:
 
   explicit mcp_host_runtime(mcp_host_runtime_options options = {});
 
-  void set_event_sink(event_sink sink,
-    observability::telemetry_failure_mode failure_mode = observability::telemetry_failure_mode::ignore);
+  void set_event_sink(event_sink sink, observability::telemetry_failure_mode failure_mode =
+                                         observability::telemetry_failure_mode::ignore);
   std::vector<mcp_host_event> events() const;
   std::vector<mcp_host_event> events_after(std::size_t sequence) const;
   mcp_host_event_history event_history_after(std::size_t sequence) const;

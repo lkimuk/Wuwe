@@ -457,10 +457,9 @@ inline std::string tool_descriptor_digest_set(const std::vector<tool_descriptor>
   for (const auto& descriptor : descriptors) {
     canonical_descriptors.emplace_back(descriptor.name, tool_descriptor_to_json(descriptor).dump());
   }
-  std::sort(canonical_descriptors.begin(), canonical_descriptors.end(),
-    [](const auto& left, const auto& right) {
-      return left < right;
-    });
+  std::sort(canonical_descriptors.begin(),
+    canonical_descriptors.end(),
+    [](const auto& left, const auto& right) { return left < right; });
   std::string canonical;
   for (const auto& [_, serialized] : canonical_descriptors) {
     canonical += serialized;
@@ -502,15 +501,18 @@ struct tool_provider_contract_issue {
     }
     if (descriptor.heartbeat.timeout > std::chrono::milliseconds::zero() &&
         !capabilities.heartbeat) {
-      issues.push_back({ descriptor.name, "tool heartbeat requires provider heartbeat capability" });
+      issues.push_back(
+        { descriptor.name, "tool heartbeat requires provider heartbeat capability" });
     }
     if (descriptor.compensation.enabled && !capabilities.compensation) {
-      issues.push_back({ descriptor.name, "tool compensation requires provider compensation capability" });
+      issues.push_back(
+        { descriptor.name, "tool compensation requires provider compensation capability" });
     }
     if (descriptor.retry.max_attempts > 1 &&
         descriptor.idempotency == tool_idempotency::idempotent_with_key &&
         !capabilities.idempotency_key) {
-      issues.push_back({ descriptor.name, "idempotency-key retries require provider key capability" });
+      issues.push_back(
+        { descriptor.name, "idempotency-key retries require provider key capability" });
     }
   }
   return issues;
@@ -529,7 +531,6 @@ inline tool_descriptor descriptor_from_llm_tool(const llm_tool& value) {
   validate_tool_descriptor(descriptor);
   return descriptor;
 }
-
 
 } // namespace wuwe::agent::tools
 

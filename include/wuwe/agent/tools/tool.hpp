@@ -821,8 +821,7 @@ public:
     return catalog_snapshot().digest;
   }
 
-  llm_tool_result invoke(
-    const std::string& name, const std::string& arguments_json) const {
+  llm_tool_result invoke(const std::string& name, const std::string& arguments_json) const {
     return invoke(name, arguments_json, {});
   }
 

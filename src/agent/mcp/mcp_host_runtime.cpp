@@ -151,13 +151,13 @@ void validate_optional_non_negative_integer(std::vector<mcp_host_config_diagnost
 } // namespace
 
 mcp_host_runtime::mcp_host_runtime(mcp_host_runtime_options options)
-  : max_event_history_(options.max_event_history) {
+    : max_event_history_(options.max_event_history) {
   if (max_event_history_ == 0) {
     throw std::invalid_argument("MCP host event history capacity must be positive");
   }
 }
-void mcp_host_runtime::set_event_sink(event_sink sink,
-  observability::telemetry_failure_mode failure_mode) {
+void mcp_host_runtime::set_event_sink(
+  event_sink sink, observability::telemetry_failure_mode failure_mode) {
   std::lock_guard lock(events_mutex_);
   event_sink_ = std::move(sink);
   event_sink_failure_mode_ = failure_mode;

@@ -11,7 +11,8 @@ WUWE_NAMESPACE_BEGIN
 
 void register_builtin_llm_clients() {
   static const bool registered = [] {
-    GMP_FACTORY_REGISTER(llm_client, llm_config,
+    GMP_FACTORY_REGISTER(llm_client,
+      llm_config,
       ("OpenAI", openai_llm_client),
       ("OpenAICompatible", openai_compatible_llm_client),
       ("OpenRouter", openrouter_llm_client),

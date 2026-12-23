@@ -1,5 +1,5 @@
-#include <wuwe/agent/llm/gemini_llm_client.h>
 #include "llm_message_content.hpp"
+#include <wuwe/agent/llm/gemini_llm_client.h>
 
 #include "llm_endpoint.hpp"
 

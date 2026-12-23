@@ -392,7 +392,8 @@ inline reasoning_policy select_policy(const reasoning_task_description& task) {
   // being present. Match English tokens rather than substrings (e.g. "planet").
   std::string text = task.input;
   for (auto& ch : text) {
-    if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    if (ch >= 'A' && ch <= 'Z')
+      ch = static_cast<char>(ch - 'A' + 'a');
   }
   const auto word = [](unsigned char ch) {
     return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_';
@@ -400,7 +401,8 @@ inline reasoning_policy select_policy(const reasoning_task_description& task) {
   const auto has = [&](std::string_view phrase) {
     for (auto at = text.find(phrase); at != std::string::npos; at = text.find(phrase, at + 1)) {
       const auto end = at + phrase.size();
-      if ((at == 0 || !word(text[at - 1])) && (end == text.size() || !word(text[end]))) return true;
+      if ((at == 0 || !word(text[at - 1])) && (end == text.size() || !word(text[end])))
+        return true;
     }
     return false;
   };
@@ -409,13 +411,16 @@ inline reasoning_policy select_policy(const reasoning_task_description& task) {
     return pos != std::string::npos && text.find(next, pos + first.size()) != std::string::npos;
   };
   const bool explicit_steps = has("multi-step") || has("step by step") || has("plan and execute") ||
-    has("break this down") || has("create a workflow") || has("run the workflow") ||
-    has("分步执行") || has("逐步执行") || has("制定计划并") || has("一步一步") || has("分阶段完成");
+                              has("break this down") || has("create a workflow") ||
+                              has("run the workflow") || has("分步执行") || has("逐步执行") ||
+                              has("制定计划并") || has("一步一步") || has("分阶段完成");
   const bool ordered_work = (has("then") && (has("first") || has("after") || has("finally"))) ||
-    (has("once") && has("after")) || ordered("先", "然后") || ordered("先", "再") ||
-    ordered("然后", "最后") || ordered("第一步", "第二步");
+                            (has("once") && has("after")) || ordered("先", "然后") ||
+                            ordered("先", "再") || ordered("然后", "最后") ||
+                            ordered("第一步", "第二步");
   const bool investigation = has("compare") || has("audit") || has("investigate") ||
-    has("implement") || has("对比") || has("审计") || has("排查") || has("实现");
+                             has("implement") || has("对比") || has("审计") || has("排查") ||
+                             has("实现");
   const bool verification = has("verify") || has("validate") || has("验证") || has("复核");
   if (task.requires_plan || explicit_steps || ordered_work || (investigation && verification)) {
     return select_policy(reasoning_task_profile::plan_required);

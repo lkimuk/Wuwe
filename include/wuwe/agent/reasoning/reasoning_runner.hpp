@@ -44,10 +44,10 @@ struct reasoning_runner_options {
   std::function<std::vector<llm_tool>()> available_tools;
   std::shared_ptr<reflection::reflection_runner> reflection;
   reasoning_observer observer;
-  std::function<planning::plan_policy_check(
-    const planning::plan_step&, const planning::plan&)> plan_policy_check;
-  std::function<planning::plan_approval_result(
-    const planning::plan_step&, const planning::plan&)> plan_approval_provider;
+  std::function<planning::plan_policy_check(const planning::plan_step&, const planning::plan&)>
+    plan_policy_check;
+  std::function<planning::plan_approval_result(const planning::plan_step&, const planning::plan&)>
+    plan_approval_provider;
   planning::plan_trace_sink plan_trace_sink;
   std::function<bool()> should_cancel;
   std::shared_ptr<guardrails::guardrail_pipeline> guardrail_pipeline;
@@ -109,10 +109,10 @@ struct default_agentic_runner_options {
   std::shared_ptr<planning::plan_executor> executor;
   planning::plan_store* plan_store {};
   reasoning_observer observer;
-  std::function<planning::plan_policy_check(
-    const planning::plan_step&, const planning::plan&)> plan_policy_check;
-  std::function<planning::plan_approval_result(
-    const planning::plan_step&, const planning::plan&)> plan_approval_provider;
+  std::function<planning::plan_policy_check(const planning::plan_step&, const planning::plan&)>
+    plan_policy_check;
+  std::function<planning::plan_approval_result(const planning::plan_step&, const planning::plan&)>
+    plan_approval_provider;
   planning::plan_trace_sink plan_trace_sink;
   std::function<bool()> should_cancel;
   std::shared_ptr<guardrails::guardrail_pipeline> guardrail_pipeline;
@@ -149,17 +149,18 @@ public:
       options.available_tools = [provider] { return provider->tools(); };
     }
     if (!options.agent_complete) {
-      options.agent_complete =
-        [&client, provider = std::move(provider), memory = options.memory](
-          llm_request request, llm_agent_run_options run_options, const reasoning_policy& policy) {
-          if (policy.mode == reasoning_mode::simple) {
-            llm_agent_runner runner(client, memory, static_cast<int>(policy.budget.max_tool_rounds));
-            return runner.complete(std::move(request), std::move(run_options));
-          }
-          llm_agent_runner runner(
-            client, provider, memory, static_cast<int>(policy.budget.max_tool_rounds));
+      options.agent_complete = [&client, provider = std::move(provider), memory = options.memory](
+                                 llm_request request,
+                                 llm_agent_run_options run_options,
+                                 const reasoning_policy& policy) {
+        if (policy.mode == reasoning_mode::simple) {
+          llm_agent_runner runner(client, memory, static_cast<int>(policy.budget.max_tool_rounds));
           return runner.complete(std::move(request), std::move(run_options));
-        };
+        }
+        llm_agent_runner runner(
+          client, provider, memory, static_cast<int>(policy.budget.max_tool_rounds));
+        return runner.complete(std::move(request), std::move(run_options));
+      };
     }
     return reasoning_runner(std::move(options));
   }
@@ -236,7 +237,8 @@ public:
       catch (const std::system_error& ex) {
         if (state->stop_token.stop_requested() && ex.code() == std::errc::operation_canceled) {
           result = cancelled_result(std::move(result), state.get());
-        } else {
+        }
+        else {
           result.reasoning_error = reasoning_error_code::unknown;
           result.underlying_error = ex.code();
           result.error_code = make_error_code(result.reasoning_error);
@@ -315,8 +317,8 @@ public:
       state->guardrail_runs.push_back(guardrail_diagnostics(guardrail_run));
     }
 
-    if (result.completed && request.policy.enable_streaming && buffers_output(request.policy.mode) &&
-        !result.content.empty()) {
+    if (result.completed && request.policy.enable_streaming &&
+        buffers_output(request.policy.mode) && !result.content.empty()) {
       notify(
         {
           .type = reasoning_event_type::content_delta,
@@ -325,7 +327,8 @@ public:
         },
         state.get());
     }
-    if (result.completed && buffers_output(request.policy.mode) && !result.reasoning_summary.empty()) {
+    if (result.completed && buffers_output(request.policy.mode) &&
+        !result.reasoning_summary.empty()) {
       notify(
         {
           .type = reasoning_event_type::reasoning_completed,
@@ -457,8 +460,8 @@ private:
     llm_agent_run_options run_options;
     run_options.stop_token = state->stop_token;
     run_options.callbacks = make_agent_callbacks(request, state);
-    run_options.persist_request_messages = state->effects.persist_memory &&
-      state->usage.reflection_calls == 0;
+    run_options.persist_request_messages =
+      state->effects.persist_memory && state->usage.reflection_calls == 0;
     run_options.persist_assistant_messages =
       state->effects.persist_memory && !options_.guardrail_pipeline &&
       request.policy.mode != reasoning_mode::reflect_and_retry;
@@ -482,8 +485,7 @@ private:
     result.completed = static_cast<bool>(response);
     if (response.error_code) {
       result.underlying_error = response.error_code;
-      result.reasoning_error = map_underlying_error(
-        response.error_code, response.stop_reason);
+      result.reasoning_error = map_underlying_error(response.error_code, response.stop_reason);
       result.error_code = make_error_code(result.reasoning_error);
       result.error = response.content.empty() ? response.error_code.message() : response.content;
     }
@@ -624,7 +626,7 @@ private:
 
     auto policy = request.policy.planning;
     if (policy.max_steps == 0 || (request.policy.budget.max_steps != 0 &&
-          request.policy.budget.max_steps < policy.max_steps)) {
+                                   request.policy.budget.max_steps < policy.max_steps)) {
       policy.max_steps = request.policy.budget.max_steps;
     }
     if (request.policy.allow_replanning) {
@@ -657,14 +659,15 @@ private:
       .input = request.input,
       .system_prompt = request.system_prompt,
       .max_steps = policy.max_steps,
-      .available_tools = options_.available_tools ? options_.available_tools() : std::vector<llm_tool> {},
+      .available_tools =
+        options_.available_tools ? options_.available_tools() : std::vector<llm_tool> {},
       .available_agents = options_.available_agents,
       .metadata = request.metadata,
       .require_catalog_assignment = options_.require_catalog_assignment,
     };
     auto plan_result = request.resume_plan
-      ? runner.resume(*request.resume_plan, std::move(plan_request))
-      : runner.run(std::move(plan_request));
+                         ? runner.resume(*request.resume_plan, std::move(plan_request))
+                         : runner.run(std::move(plan_request));
 
     result.completed = plan_result.completed;
     result.content = plan_result.final_output;
@@ -700,18 +703,19 @@ private:
     if (!request.messages.empty()) {
       output.messages = request.messages;
       if (!request.system_prompt.empty()) {
-        auto system = std::find_if(output.messages.begin(), output.messages.end(),
+        auto system = std::find_if(output.messages.begin(),
+          output.messages.end(),
           [](const auto& message) { return message.role == "system"; });
         if (system != output.messages.end()) {
           system->content += "\n\n" + request.system_prompt;
         }
         else {
-          output.messages.insert(output.messages.begin(),
-            { .role = "system", .content = request.system_prompt });
+          output.messages.insert(
+            output.messages.begin(), { .role = "system", .content = request.system_prompt });
         }
       }
       if (!input.empty() && (output.messages.empty() || output.messages.back().role != "user" ||
-          output.messages.back().content != input)) {
+                              output.messages.back().content != input)) {
         output.messages.push_back({ .role = "user", .content = input });
       }
     }
@@ -751,7 +755,7 @@ private:
 
   [[nodiscard]] bool buffers_output(reasoning_mode mode) const noexcept {
     return mode == reasoning_mode::reflect_and_retry ||
-      (options_.guardrail_pipeline && options_.buffer_guarded_output);
+           (options_.guardrail_pipeline && options_.buffer_guarded_output);
   }
 
   void emit_guardrail_event(
@@ -1202,7 +1206,7 @@ private:
     }
     if (!state->effects.allow_tool_calls && mode == reasoning_mode::reflect_and_retry) {
       callbacks.prepare_model_request = [prepare = std::move(callbacks.prepare_model_request)](
-          llm_request request) -> std::optional<llm_request> {
+                                          llm_request request) -> std::optional<llm_request> {
         request.tools.clear();
         return prepare ? prepare(std::move(request)) : std::move(request);
       };

@@ -439,8 +439,10 @@ public:
 
       if (options_.require_catalog_assignment) {
         for (const auto& source : step.input_from_steps) {
-          if (std::find(step.depends_on.begin(), step.depends_on.end(), source) == step.depends_on.end()) {
-            add_error("missing_input_dependency", "input source must be a dependency: " + source, step.id);
+          if (std::find(step.depends_on.begin(), step.depends_on.end(), source) ==
+              step.depends_on.end()) {
+            add_error(
+              "missing_input_dependency", "input source must be a dependency: " + source, step.id);
           }
         }
       }
@@ -448,13 +450,15 @@ public:
           step.assigned_tool.has_value() == step.assigned_agent.has_value()) {
         add_error("invalid_assignment", "step must assign exactly one tool or agent", step.id);
       }
-      if (step.assigned_tool && (options_.require_catalog_assignment ||
+      if (step.assigned_tool &&
+          (options_.require_catalog_assignment ||
             (options_.require_known_tools && !options_.available_tools.empty())) &&
           !detail::contains_tool(options_.available_tools, *step.assigned_tool)) {
         add_error("unknown_tool", "step assigned unknown tool: " + *step.assigned_tool, step.id);
       }
 
-      if (step.assigned_agent && (options_.require_catalog_assignment ||
+      if (step.assigned_agent &&
+          (options_.require_catalog_assignment ||
             (options_.require_known_agents && !options_.available_agents.empty())) &&
           !detail::contains_agent(options_.available_agents, *step.assigned_agent)) {
         add_error("unknown_agent", "step assigned unknown agent: " + *step.assigned_agent, step.id);

@@ -315,7 +315,8 @@ public:
       request.max_steps = options_.policy.max_steps;
     }
 
-    if (options_.stop_token.stop_possible()) request.stop_token = options_.stop_token;
+    if (options_.stop_token.stop_possible())
+      request.stop_token = options_.stop_token;
     plan current = options_.planner->create_plan(request);
     validate_or_throw(current, validation_for(request));
     notify({ .type = plan_event_type::plan_created, .current_plan = &current });
@@ -1132,7 +1133,8 @@ private:
 
   plan_validation_options validation_for(const planning_request& request) const {
     auto options = options_.validation;
-    options.require_catalog_assignment = options.require_catalog_assignment || request.require_catalog_assignment;
+    options.require_catalog_assignment =
+      options.require_catalog_assignment || request.require_catalog_assignment;
     if (options.max_steps == 0) {
       options.max_steps = request.max_steps;
     }

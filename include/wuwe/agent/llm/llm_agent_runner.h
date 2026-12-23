@@ -113,15 +113,17 @@ struct llm_agent_callbacks {
   std::function<std::optional<llm_request>(llm_request)> prepare_model_request;
   std::function<void(const llm_request&, const llm_response&)> on_model_result;
   std::function<std::optional<llm_agent_model_continuation>(
-    const llm_request&, const llm_response&, std::size_t)> continue_after_model_response;
+    const llm_request&, const llm_response&, std::size_t)>
+    continue_after_model_response;
   std::function<std::optional<llm_agent_terminal_finalization>(
     const llm_request&, const llm_response&, std::size_t, std::size_t)>
     finalize_after_model_continuation_budget;
   std::function<std::optional<llm_agent_tool_budget_finalization>(
     const llm_request&, const llm_response&, std::size_t, std::size_t)>
     finalize_after_tool_round_budget;
-  std::function<bool(const llm_request&, const llm_response&, std::size_t,
-    std::size_t, std::size_t)> continue_after_tool_round_window;
+  std::function<bool(
+    const llm_request&, const llm_response&, std::size_t, std::size_t, std::size_t)>
+    continue_after_tool_round_window;
   std::function<void(const agent::llm::context_budget_report&)> on_context_budget;
   std::function<llm_tool_authorization(const agent::tools::tool_invocation&)> authorize_tool_call;
   std::function<void(const llm_tool_call&, const agent::llm::tool_output_projection_report&)>
@@ -139,180 +141,214 @@ inline llm_agent_callbacks compose_llm_agent_callbacks(
 
   if (first.on_model_start || second.on_model_start) {
     result.on_model_start = [first = std::move(first.on_model_start),
-                              second = std::move(second.on_model_start)](const llm_request& request) {
+                              second = std::move(second.on_model_start)](
+                              const llm_request& request) {
       return (!first || first(request)) && (!second || second(request));
     };
   }
   if (first.allow_tool_call || second.allow_tool_call) {
-    result.allow_tool_call = [first = std::move(first.allow_tool_call),
-                               second = std::move(second.allow_tool_call)](const llm_tool_call& call) {
-      return (!first || first(call)) && (!second || second(call));
-    };
+    result.allow_tool_call =
+      [first = std::move(first.allow_tool_call), second = std::move(second.allow_tool_call)](
+        const llm_tool_call& call) { return (!first || first(call)) && (!second || second(call)); };
   }
   if (first.on_event || second.on_event) {
     result.on_event = [first = std::move(first.on_event), second = std::move(second.on_event)](
                         const llm_agent_event& event) {
-      if (first) first(event);
-      if (second) second(event);
+      if (first)
+        first(event);
+      if (second)
+        second(event);
     };
   }
   if (first.on_delta || second.on_delta) {
     result.on_delta = [first = std::move(first.on_delta), second = std::move(second.on_delta)](
                         std::string_view delta) {
-      if (first) first(delta);
-      if (second) second(delta);
+      if (first)
+        first(delta);
+      if (second)
+        second(delta);
     };
   }
   if (first.on_reasoning_delta || second.on_reasoning_delta) {
     result.on_reasoning_delta = [first = std::move(first.on_reasoning_delta),
                                   second = std::move(second.on_reasoning_delta)](
-                                   std::string_view delta) {
-      if (first) first(delta);
-      if (second) second(delta);
+                                  std::string_view delta) {
+      if (first)
+        first(delta);
+      if (second)
+        second(delta);
     };
   }
   if (first.on_reasoning_done || second.on_reasoning_done) {
     result.on_reasoning_done = [first = std::move(first.on_reasoning_done),
                                  second = std::move(second.on_reasoning_done)](
-                                  std::string_view summary) {
-      if (first) first(summary);
-      if (second) second(summary);
+                                 std::string_view summary) {
+      if (first)
+        first(summary);
+      if (second)
+        second(summary);
     };
   }
   if (first.on_stream_event || second.on_stream_event) {
     result.on_stream_event = [first = std::move(first.on_stream_event),
-                              second = std::move(second.on_stream_event)](
+                               second = std::move(second.on_stream_event)](
                                const llm_stream_event& event) {
-      if (first) first(event);
-      if (second) second(event);
+      if (first)
+        first(event);
+      if (second)
+        second(event);
     };
   }
   if (first.on_tool_start || second.on_tool_start) {
     result.on_tool_start = [first = std::move(first.on_tool_start),
                              second = std::move(second.on_tool_start)](const llm_tool_call& call) {
-      if (first) first(call);
-      if (second) second(call);
+      if (first)
+        first(call);
+      if (second)
+        second(call);
     };
   }
   if (first.on_tool_heartbeat || second.on_tool_heartbeat) {
-    result.on_tool_heartbeat = [first = std::move(first.on_tool_heartbeat),
-                                 second = std::move(second.on_tool_heartbeat)](
-                                  const llm_tool_call& call,
-                                  const agent::tools::tool_heartbeat& heartbeat) {
-      if (first) first(call, heartbeat);
-      if (second) second(call, heartbeat);
-    };
+    result.on_tool_heartbeat =
+      [first = std::move(first.on_tool_heartbeat), second = std::move(second.on_tool_heartbeat)](
+        const llm_tool_call& call, const agent::tools::tool_heartbeat& heartbeat) {
+        if (first)
+          first(call, heartbeat);
+        if (second)
+          second(call, heartbeat);
+      };
   }
   if (first.on_tool_result || second.on_tool_result) {
     result.on_tool_result = [first = std::move(first.on_tool_result),
                               second = std::move(second.on_tool_result)](
-                               const llm_tool_call& call, const llm_tool_result& outcome) {
-      if (first) first(call, outcome);
-      if (second) second(call, outcome);
+                              const llm_tool_call& call, const llm_tool_result& outcome) {
+      if (first)
+        first(call, outcome);
+      if (second)
+        second(call, outcome);
     };
   }
   if (first.on_done || second.on_done) {
     result.on_done = [first = std::move(first.on_done), second = std::move(second.on_done)](
                        const llm_response& response) {
-      if (first) first(response);
-      if (second) second(response);
+      if (first)
+        first(response);
+      if (second)
+        second(response);
     };
   }
   if (first.on_error || second.on_error) {
     result.on_error = [first = std::move(first.on_error), second = std::move(second.on_error)](
                         std::error_code error, std::string_view message) {
-      if (first) first(error, message);
-      if (second) second(error, message);
+      if (first)
+        first(error, message);
+      if (second)
+        second(error, message);
     };
   }
   if (first.on_cancelled || second.on_cancelled) {
-    result.on_cancelled = [first = std::move(first.on_cancelled), second = std::move(second.on_cancelled)] {
-      if (first) first();
-      if (second) second();
+    result.on_cancelled = [first = std::move(first.on_cancelled),
+                            second = std::move(second.on_cancelled)] {
+      if (first)
+        first();
+      if (second)
+        second();
     };
   }
   if (first.prepare_tool_call || second.prepare_tool_call) {
     result.prepare_tool_call = [first = std::move(first.prepare_tool_call),
-                                second = std::move(second.prepare_tool_call)](
+                                 second = std::move(second.prepare_tool_call)](
                                  const llm_tool_call& call) -> std::optional<llm_tool_call> {
       auto prepared = first ? first(call) : std::optional<llm_tool_call>(call);
-      if (!prepared || !second) return prepared;
+      if (!prepared || !second)
+        return prepared;
       return second(*prepared);
     };
   }
   if (first.prepare_tool_result || second.prepare_tool_result) {
     result.prepare_tool_result = [first = std::move(first.prepare_tool_result),
-                                  second = std::move(second.prepare_tool_result)](
+                                   second = std::move(second.prepare_tool_result)](
                                    const llm_tool_call& call,
                                    llm_tool_result outcome) -> std::optional<llm_tool_result> {
       auto prepared = first ? first(call, std::move(outcome))
                             : std::optional<llm_tool_result>(std::move(outcome));
-      if (!prepared || !second) return prepared;
+      if (!prepared || !second)
+        return prepared;
       return second(call, std::move(*prepared));
     };
   }
   if (first.prepare_model_request || second.prepare_model_request) {
     result.prepare_model_request = [first = std::move(first.prepare_model_request),
-                                    second = std::move(second.prepare_model_request)](
+                                     second = std::move(second.prepare_model_request)](
                                      llm_request request) -> std::optional<llm_request> {
-      auto prepared = first ? first(std::move(request))
-                            : std::optional<llm_request>(std::move(request));
-      if (!prepared || !second) return prepared;
+      auto prepared =
+        first ? first(std::move(request)) : std::optional<llm_request>(std::move(request));
+      if (!prepared || !second)
+        return prepared;
       return second(std::move(*prepared));
     };
   }
   if (first.on_model_result || second.on_model_result) {
     result.on_model_result = [first = std::move(first.on_model_result),
-                              second = std::move(second.on_model_result)](
+                               second = std::move(second.on_model_result)](
                                const llm_request& request, const llm_response& response) {
-      if (first) first(request, response);
-      if (second) second(request, response);
+      if (first)
+        first(request, response);
+      if (second)
+        second(request, response);
     };
   }
   if (first.on_context_budget || second.on_context_budget) {
     result.on_context_budget = [first = std::move(first.on_context_budget),
-                                second = std::move(second.on_context_budget)](
+                                 second = std::move(second.on_context_budget)](
                                  const agent::llm::context_budget_report& report) {
-      if (first) first(report);
-      if (second) second(report);
+      if (first)
+        first(report);
+      if (second)
+        second(report);
     };
   }
   if (first.authorize_tool_call || second.authorize_tool_call) {
     result.authorize_tool_call = [first = std::move(first.authorize_tool_call),
-                                  second = std::move(second.authorize_tool_call)](
+                                   second = std::move(second.authorize_tool_call)](
                                    const agent::tools::tool_invocation& invocation) {
       const auto decision = first ? first(invocation) : llm_tool_authorization {};
-      if (decision.kind != llm_tool_authorization_kind::allow || !second) return decision;
+      if (decision.kind != llm_tool_authorization_kind::allow || !second)
+        return decision;
       return second(invocation);
     };
   }
   if (first.on_tool_output_projection || second.on_tool_output_projection) {
     result.on_tool_output_projection = [first = std::move(first.on_tool_output_projection),
-                                        second = std::move(second.on_tool_output_projection)](
+                                         second = std::move(second.on_tool_output_projection)](
                                          const llm_tool_call& call,
                                          const agent::llm::tool_output_projection_report& report) {
-      if (first) first(call, report);
-      if (second) second(call, report);
+      if (first)
+        first(call, report);
+      if (second)
+        second(call, report);
     };
   }
 
   // These callbacks represent alternative policies rather than middleware stages. The first
   // callback that produces a policy result owns the decision; an empty result delegates.
   if (first.continue_after_model_response || second.continue_after_model_response) {
-    result.continue_after_model_response = [first = std::move(first.continue_after_model_response),
-                                            second = std::move(second.continue_after_model_response)](
-                                             const llm_request& request,
-                                             const llm_response& response,
-                                             std::size_t count) {
-      auto value = first ? first(request, response, count) : std::nullopt;
-      return value || !second ? value : second(request, response, count);
-    };
+    result.continue_after_model_response =
+      [first = std::move(first.continue_after_model_response),
+        second = std::move(second.continue_after_model_response)](
+        const llm_request& request, const llm_response& response, std::size_t count) {
+        auto value = first ? first(request, response, count) : std::nullopt;
+        return value || !second ? value : second(request, response, count);
+      };
   }
-  if (first.finalize_after_model_continuation_budget || second.finalize_after_model_continuation_budget) {
+  if (first.finalize_after_model_continuation_budget ||
+      second.finalize_after_model_continuation_budget) {
     result.finalize_after_model_continuation_budget =
       [first = std::move(first.finalize_after_model_continuation_budget),
         second = std::move(second.finalize_after_model_continuation_budget)](
-        const llm_request& request, const llm_response& response, std::size_t used,
+        const llm_request& request,
+        const llm_response& response,
+        std::size_t used,
         std::size_t maximum) {
         auto value = first ? first(request, response, used, maximum) : std::nullopt;
         return value || !second ? value : second(request, response, used, maximum);
@@ -321,8 +357,9 @@ inline llm_agent_callbacks compose_llm_agent_callbacks(
   if (first.finalize_after_tool_round_budget || second.finalize_after_tool_round_budget) {
     result.finalize_after_tool_round_budget =
       [first = std::move(first.finalize_after_tool_round_budget),
-        second = std::move(second.finalize_after_tool_round_budget)](
-        const llm_request& request, const llm_response& response, std::size_t used,
+        second = std::move(second.finalize_after_tool_round_budget)](const llm_request& request,
+        const llm_response& response,
+        std::size_t used,
         std::size_t maximum) {
         auto value = first ? first(request, response, used, maximum) : std::nullopt;
         return value || !second ? value : second(request, response, used, maximum);
@@ -331,9 +368,11 @@ inline llm_agent_callbacks compose_llm_agent_callbacks(
   if (first.continue_after_tool_round_window || second.continue_after_tool_round_window) {
     result.continue_after_tool_round_window =
       [first = std::move(first.continue_after_tool_round_window),
-        second = std::move(second.continue_after_tool_round_window)](
-        const llm_request& request, const llm_response& response, std::size_t used,
-        std::size_t maximum, std::size_t window) {
+        second = std::move(second.continue_after_tool_round_window)](const llm_request& request,
+        const llm_response& response,
+        std::size_t used,
+        std::size_t maximum,
+        std::size_t window) {
         return (!first || first(request, response, used, maximum, window)) &&
                (!second || second(request, response, used, maximum, window));
       };
@@ -833,28 +872,25 @@ private:
       }
       if (response.tool_calls.empty()) {
         const auto continuation = options.callbacks.continue_after_model_response
-          ? options.callbacks.continue_after_model_response(
-              request, response, used_model_continuations)
-          : std::optional<llm_agent_model_continuation> {};
+                                    ? options.callbacks.continue_after_model_response(
+                                        request, response, used_model_continuations)
+                                    : std::optional<llm_agent_model_continuation> {};
         if (continuation) {
           if (continuation->instruction.empty()) {
             response.usage = accumulated_usage;
-            response.error_code =
-              agent::make_error_code(agent::llm_error_code::invalid_request);
+            response.error_code = agent::make_error_code(agent::llm_error_code::invalid_request);
             response.stop_reason = "empty_model_continuation_instruction";
             response.metadata["stop_reason"] = response.stop_reason;
-            response.content =
-              "Agent model continuation callback returned an empty instruction.";
+            response.content = "Agent model continuation callback returned an empty instruction.";
             emit_error(options.callbacks, response);
             return finalize_durable_run(std::move(response), durable);
           }
           if (used_model_continuations >= options.max_model_continuations) {
-            const auto finalization = options.callbacks.finalize_after_model_continuation_budget
-              ? options.callbacks.finalize_after_model_continuation_budget(request,
-                  response,
-                  used_model_continuations,
-                  options.max_model_continuations)
-              : std::optional<llm_agent_terminal_finalization> {};
+            const auto finalization =
+              options.callbacks.finalize_after_model_continuation_budget
+                ? options.callbacks.finalize_after_model_continuation_budget(
+                    request, response, used_model_continuations, options.max_model_continuations)
+                : std::optional<llm_agent_terminal_finalization> {};
             if (finalization && !finalization->instruction.empty()) {
               request.messages.push_back({
                 .role = "assistant",
@@ -869,11 +905,9 @@ private:
               request.tools.clear();
               request.tool_choice.reset();
               auto final_options = options;
-              const auto prepare_final_request =
-                final_options.callbacks.prepare_model_request;
+              const auto prepare_final_request = final_options.callbacks.prepare_model_request;
               final_options.callbacks.prepare_model_request =
-                [prepare_final_request](llm_request final_request)
-                  -> std::optional<llm_request> {
+                [prepare_final_request](llm_request final_request) -> std::optional<llm_request> {
                 if (prepare_final_request) {
                   auto prepared = prepare_final_request(std::move(final_request));
                   if (!prepared) {
@@ -885,8 +919,8 @@ private:
                 final_request.tool_choice.reset();
                 return final_request;
               };
-              auto final_response = complete_model(
-                request, final_options, client_stop_token, use_streaming);
+              auto final_response =
+                complete_model(request, final_options, client_stop_token, use_streaming);
               agent::llm::accumulate_llm_usage(accumulated_usage, final_response.usage);
               final_response.usage = accumulated_usage;
               final_response.metadata["used_model_continuations"] =
@@ -894,8 +928,7 @@ private:
               final_response.metadata["max_model_continuations"] =
                 std::to_string(options.max_model_continuations);
               final_response.metadata["model_continuation_budget_finalization"] = "true";
-              if (is_cancelled() ||
-                  final_response.error_code == agent::llm_error_code::cancelled) {
+              if (is_cancelled() || final_response.error_code == agent::llm_error_code::cancelled) {
                 auto cancelled = cancelled_response(options.callbacks);
                 cancelled.usage = accumulated_usage;
                 return finalize_durable_run(std::move(cancelled), durable);
@@ -907,8 +940,7 @@ private:
               if (!final_response.tool_calls.empty()) {
                 final_response.error_code =
                   agent::make_error_code(agent::llm_error_code::invalid_response);
-                final_response.stop_reason =
-                  "model_continuation_finalization_requested_tool";
+                final_response.stop_reason = "model_continuation_finalization_requested_tool";
                 final_response.content =
                   "Model-continuation finalization returned a tool call after tools were disabled.";
                 emit_error(options.callbacks, final_response);
@@ -978,10 +1010,10 @@ private:
         return finalize_durable_run(std::move(response), durable);
       }
       if (tool_rounds_in_window >= static_cast<std::size_t>(max_tool_rounds_)) {
-        const bool continue_window = completed_tool_round_windows + 1
-            < options.max_tool_round_windows
-          && options.callbacks.continue_after_tool_round_window
-          && options.callbacks.continue_after_tool_round_window(request,
+        const bool continue_window =
+          completed_tool_round_windows + 1 < options.max_tool_round_windows &&
+          options.callbacks.continue_after_tool_round_window &&
+          options.callbacks.continue_after_tool_round_window(request,
             response,
             tool_rounds_in_window,
             static_cast<std::size_t>(max_tool_rounds_),
@@ -989,79 +1021,75 @@ private:
         if (continue_window) {
           tool_rounds_in_window = 0;
           ++completed_tool_round_windows;
-        } else {
+        }
+        else {
           const auto finalization = options.callbacks.finalize_after_tool_round_budget
-            ? options.callbacks.finalize_after_tool_round_budget(request,
-                response,
-                static_cast<std::size_t>(used_tool_rounds),
-                static_cast<std::size_t>(max_tool_rounds_))
-            : std::optional<llm_agent_tool_budget_finalization> {};
+                                      ? options.callbacks.finalize_after_tool_round_budget(request,
+                                          response,
+                                          static_cast<std::size_t>(used_tool_rounds),
+                                          static_cast<std::size_t>(max_tool_rounds_))
+                                      : std::optional<llm_agent_tool_budget_finalization> {};
           if (finalization && !finalization->instruction.empty()) {
-          // The response that crossed the boundary contains unexecuted tool
-          // calls and therefore cannot be replayed as an assistant message.
-          // Continue from the last complete tool-result turn and remove tools
-          // so the recovery call must synthesize a terminal answer.
-          request.messages.push_back({
-            .role = "user",
-            .content = finalization->instruction,
-          });
-          request.tools.clear();
-          request.tool_choice.reset();
-          auto final_options = options;
-          const auto prepare_final_request =
-            final_options.callbacks.prepare_model_request;
-          final_options.callbacks.prepare_model_request =
-            [prepare_final_request](llm_request final_request)
-              -> std::optional<llm_request> {
-            if (prepare_final_request) {
-              auto prepared = prepare_final_request(std::move(final_request));
-              if (!prepared) {
-                return std::nullopt;
+            // The response that crossed the boundary contains unexecuted tool
+            // calls and therefore cannot be replayed as an assistant message.
+            // Continue from the last complete tool-result turn and remove tools
+            // so the recovery call must synthesize a terminal answer.
+            request.messages.push_back({
+              .role = "user",
+              .content = finalization->instruction,
+            });
+            request.tools.clear();
+            request.tool_choice.reset();
+            auto final_options = options;
+            const auto prepare_final_request = final_options.callbacks.prepare_model_request;
+            final_options.callbacks.prepare_model_request =
+              [prepare_final_request](llm_request final_request) -> std::optional<llm_request> {
+              if (prepare_final_request) {
+                auto prepared = prepare_final_request(std::move(final_request));
+                if (!prepared) {
+                  return std::nullopt;
+                }
+                final_request = std::move(*prepared);
               }
-              final_request = std::move(*prepared);
+              final_request.tools.clear();
+              final_request.tool_choice.reset();
+              return final_request;
+            };
+            auto final_response =
+              complete_model(request, final_options, client_stop_token, use_streaming);
+            agent::llm::accumulate_llm_usage(accumulated_usage, final_response.usage);
+            final_response.usage = accumulated_usage;
+            final_response.metadata["used_tool_rounds"] = std::to_string(used_tool_rounds);
+            final_response.metadata["max_tool_rounds"] = std::to_string(max_tool_rounds_);
+            final_response.metadata["completed_tool_round_windows"] =
+              std::to_string(completed_tool_round_windows);
+            final_response.metadata["max_tool_round_windows"] =
+              std::to_string(options.max_tool_round_windows);
+            final_response.metadata["tool_round_budget_finalization"] = "true";
+            if (is_cancelled() || final_response.error_code == agent::llm_error_code::cancelled) {
+              auto cancelled = cancelled_response(options.callbacks);
+              cancelled.usage = accumulated_usage;
+              return finalize_durable_run(std::move(cancelled), durable);
             }
-            final_request.tools.clear();
-            final_request.tool_choice.reset();
-            return final_request;
-          };
-          auto final_response =
-            complete_model(request, final_options, client_stop_token, use_streaming);
-          agent::llm::accumulate_llm_usage(accumulated_usage, final_response.usage);
-          final_response.usage = accumulated_usage;
-          final_response.metadata["used_tool_rounds"] =
-            std::to_string(used_tool_rounds);
-          final_response.metadata["max_tool_rounds"] =
-            std::to_string(max_tool_rounds_);
-          final_response.metadata["completed_tool_round_windows"] =
-            std::to_string(completed_tool_round_windows);
-          final_response.metadata["max_tool_round_windows"] =
-            std::to_string(options.max_tool_round_windows);
-          final_response.metadata["tool_round_budget_finalization"] = "true";
-          if (is_cancelled() ||
-              final_response.error_code == agent::llm_error_code::cancelled) {
-            auto cancelled = cancelled_response(options.callbacks);
-            cancelled.usage = accumulated_usage;
-            return finalize_durable_run(std::move(cancelled), durable);
-          }
-          if (final_response.error_code) {
-            emit_error(options.callbacks, final_response);
+            if (final_response.error_code) {
+              emit_error(options.callbacks, final_response);
+              return finalize_durable_run(std::move(final_response), durable);
+            }
+            if (!final_response.tool_calls.empty()) {
+              final_response.error_code =
+                agent::make_error_code(agent::llm_error_code::invalid_response);
+              final_response.stop_reason = "tool_budget_finalization_requested_tool";
+              final_response.content =
+                "Tool-budget finalization returned a tool call after tools were disabled.";
+              emit_error(options.callbacks, final_response);
+              return finalize_durable_run(std::move(final_response), durable);
+            }
+            emit_nonstreaming_content(options.callbacks, final_response, use_streaming);
+            if (options.persist_assistant_messages) {
+              observe_assistant_response(final_response, nullptr, options.context);
+            }
+            emit_done(options.callbacks, final_response);
             return finalize_durable_run(std::move(final_response), durable);
-          }
-          if (!final_response.tool_calls.empty()) {
-            final_response.error_code =
-              agent::make_error_code(agent::llm_error_code::invalid_response);
-            final_response.stop_reason = "tool_budget_finalization_requested_tool";
-            final_response.content =
-              "Tool-budget finalization returned a tool call after tools were disabled.";
-            emit_error(options.callbacks, final_response);
-            return finalize_durable_run(std::move(final_response), durable);
-          }
-          emit_nonstreaming_content(options.callbacks, final_response, use_streaming);
-          if (options.persist_assistant_messages) {
-            observe_assistant_response(final_response, nullptr, options.context);
-          }
-          emit_done(options.callbacks, final_response);
-          return finalize_durable_run(std::move(final_response), durable);
           }
           response.usage = accumulated_usage;
           response.error_code =
@@ -1188,8 +1216,7 @@ private:
     const std::vector<llm_tool_call>& calls, int used_tool_rounds,
     const std::string& assistant_content, const std::string& assistant_reasoning_content,
     const std::optional<llm_provider_state>& assistant_provider_state,
-    bool assistant_already_in_request,
-    bool assistant_persisted, const llm_usage& accumulated_usage,
+    bool assistant_already_in_request, bool assistant_persisted, const llm_usage& accumulated_usage,
     const std::vector<std::string>& approved_tool_call_ids, const llm_agent_run_options& options,
     std::stop_token client_stop_token, const std::function<bool()>& is_cancelled,
     durable_run_state& durable, llm_tool_call* last_tool_call = nullptr,
@@ -2080,8 +2107,7 @@ private:
         "agent run max in-flight tool invocations must be greater than zero");
     }
     if (options.max_tool_round_windows == 0) {
-      throw std::invalid_argument(
-        "agent run max tool-round windows must be greater than zero");
+      throw std::invalid_argument("agent run max tool-round windows must be greater than zero");
     }
     if (options.pricing && !agent::llm::valid_llm_pricing(*options.pricing)) {
       throw std::invalid_argument("agent run pricing is invalid");
@@ -2338,22 +2364,18 @@ private:
           std::to_string(fitted.report.before.input_total());
         response.metadata["reserved_output_tokens"] =
           std::to_string(fitted.report.before.reserved_output);
-        response.metadata["context_system_tokens"] =
-          std::to_string(fitted.report.before.system);
+        response.metadata["context_system_tokens"] = std::to_string(fitted.report.before.system);
         response.metadata["context_conversation_tokens"] =
           std::to_string(fitted.report.before.conversation);
-        response.metadata["context_memory_tokens"] =
-          std::to_string(fitted.report.before.memory);
+        response.metadata["context_memory_tokens"] = std::to_string(fitted.report.before.memory);
         response.metadata["context_knowledge_tokens"] =
           std::to_string(fitted.report.before.knowledge);
-        response.metadata["context_skill_tokens"] =
-          std::to_string(fitted.report.before.skills);
+        response.metadata["context_skill_tokens"] = std::to_string(fitted.report.before.skills);
         response.metadata["context_tool_schema_tokens"] =
           std::to_string(fitted.report.before.tool_schemas);
         response.metadata["context_tool_result_tokens"] =
           std::to_string(fitted.report.before.tool_results);
-        response.metadata["context_other_tokens"] =
-          std::to_string(fitted.report.before.other);
+        response.metadata["context_other_tokens"] = std::to_string(fitted.report.before.other);
         return response;
       }
       if (callbacks.on_context_budget) {

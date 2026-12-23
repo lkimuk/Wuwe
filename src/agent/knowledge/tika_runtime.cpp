@@ -230,7 +230,8 @@ struct tika_runtime_process::impl {
   ~impl() {
     if (config.stop_on_destroy) {
       stop_process();
-    } else {
+    }
+    else {
       release_process();
     }
   }
@@ -262,10 +263,10 @@ struct tika_runtime_process::impl {
       job = CreateJobObjectA(nullptr, nullptr);
       JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits {};
       limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-      if (!job
-        || !SetInformationJobObject(
-          job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))
-        || !AssignProcessToJobObject(job, process)) {
+      if (!job ||
+          !SetInformationJobObject(
+            job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
+          !AssignProcessToJobObject(job, process)) {
         const DWORD error = GetLastError();
         (void)TerminateProcess(process, 1);
         (void)WaitForSingleObject(process, 2000);
@@ -338,7 +339,8 @@ struct tika_runtime_process::impl {
 #ifdef _WIN32
     if (job) {
       (void)TerminateJobObject(job, 1);
-    } else if (process) {
+    }
+    else if (process) {
       (void)TerminateProcess(process, 1);
     }
     if (process) {
@@ -400,9 +402,7 @@ struct tika_runtime_process::impl {
 #else
     if (pid > 0) {
       const pid_t child = pid;
-      std::thread([child] {
-        (void)waitpid(child, nullptr, 0);
-      }).detach();
+      std::thread([child] { (void)waitpid(child, nullptr, 0); }).detach();
       pid = -1;
     }
 #endif
@@ -462,13 +462,13 @@ struct tika_runtime_process::impl {
     const auto interval = std::chrono::milliseconds(config.poll_interval_ms);
     while (std::chrono::steady_clock::now() - started < timeout) {
       if (!running()) {
-        throw runtime_process_exit_error("Tika runtime exited before becoming available at "
-          + config.base_url + exit_description());
+        throw runtime_process_exit_error("Tika runtime exited before becoming available at " +
+                                         config.base_url + exit_description());
       }
       if (tika_runtime_process::service_available(config.base_url, 1000)) {
         if (!running()) {
-          throw runtime_process_exit_error("Tika runtime exited during startup at " + config.base_url
-            + exit_description());
+          throw runtime_process_exit_error(
+            "Tika runtime exited during startup at " + config.base_url + exit_description());
         }
         return;
       }
@@ -610,8 +610,8 @@ void tika_runtime_process::start(tika_runtime_config config) {
       throw;
     }
   }
-  throw std::runtime_error("Tika runtime failed to start on an automatically selected port after "
-    + std::to_string(automatic_port_attempts) + " attempts: " + last_error);
+  throw std::runtime_error("Tika runtime failed to start on an automatically selected port after " +
+                           std::to_string(automatic_port_attempts) + " attempts: " + last_error);
 }
 
 void tika_runtime_process::stop() {
