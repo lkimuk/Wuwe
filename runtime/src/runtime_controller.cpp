@@ -148,7 +148,7 @@ bool controller::openWorkspace(const QUrl& folder, bool execution) {
     if (!info.isDir() || root.isEmpty() || info.isRoot()) throw std::invalid_argument("Invalid folder");
     auto connection = factory_(root, execution);
     if (!connection) throw std::runtime_error("Workspace unavailable");
-    const auto id = sessions_->createWorkspace(QFileInfo(root).fileName(), root, execution);
+    const auto id = sessions_->createWorkspace({}, root, execution);
     connections_.insert(id, std::move(connection));
     restore();
     return true;

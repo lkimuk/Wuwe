@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QTemporaryDir>
+#include <QUrl>
 #include <QFile>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -93,6 +94,22 @@ void file_store_round_trips_and_manager_switches() {
   require(manager->activeSessionId() == second,
     "removing the active session should select the remaining session");
   require(store->lastActiveSessionId() == second, "active session selection should be persisted");
+
+  const auto project = directory.filePath("demo #1");
+  const auto projectChat = manager->createWorkspace({}, project, false);
+  require(manager->sessions().first().toMap()["title"] == "New chat", "Untitled project chat missing");
+  manager->updateActive([](auto& session) { session.messages.push_back({"user", "Review the build"}); });
+  manager->createWorkspace("Custom title", project, false);
+  wuwe::runtime::session_manager restored(store);
+  const auto matches = restored.search("demo #1");
+  require(matches.size() == 2, "Folder search lost project chats after restart");
+  for (const auto& match : matches) {
+    const auto row = match.toMap();
+    require(row["folder"] == "demo #1" && row["workspace"] == project &&
+      row["workspaceUrl"].toUrl().toLocalFile() == project, "Project identity or local URL lost");
+    require(row["title"] == (row["id"] == projectChat ? "Review the build" : "Custom title"),
+      "Project chat title should use the first prompt unless manually named");
+  }
 }
 
 } // namespace

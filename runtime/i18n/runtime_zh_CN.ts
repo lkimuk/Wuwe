@@ -1523,6 +1523,10 @@
 <context>
     <name>wuwe::runtime::session_manager</name>
     <message>
+        <source>New chat</source>
+        <translation>新建会话</translation>
+    </message>
+    <message>
         <source>Image</source>
         <translation>图片</translation>
     </message>

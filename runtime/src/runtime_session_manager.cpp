@@ -2,6 +2,7 @@
 
 #include <QUuid>
 #include <QFileInfo>
+#include <QUrl>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -34,11 +35,15 @@ QVariantMap session_manager::toVariant(const session_record& session) {
     if (first != session.messages.end()) {
       title = first->content.left(128).simplified();
       if (title.isEmpty() && !first->image_ids.isEmpty()) title = tr("Image");
+    } else if (!session.workspace.isEmpty()) {
+      title = tr("New chat");
     }
   }
   return {
     { QStringLiteral("id"), session.id },
     { QStringLiteral("folder"), QFileInfo(session.workspace).fileName() },
+    { QStringLiteral("workspace"), session.workspace },
+    { QStringLiteral("workspaceUrl"), QUrl::fromLocalFile(session.workspace) },
     { QStringLiteral("pending"), !session.active_run_id.isEmpty() },
     { QStringLiteral("title"), title },
     { QStringLiteral("conversationId"), session.conversation_id },
