@@ -9,6 +9,8 @@ Rectangle {
     required property bool dark
     property bool collapsed: false
     property string initialState: ""
+    readonly property var projects: sidebarModel.projectList.filter(group => !sidebarModel.hidden.includes(group.path))
+    readonly property var currentProject: sidebarModel.catalog.projects.get(agent.workspace)
     signal saveState(string state)
     signal configure()
     signal newChat()

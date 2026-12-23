@@ -94,10 +94,12 @@ ApplicationWindow {
     FolderDialog {
         id: folderDialog
         title: qsTr("Choose a workspace folder")
-        onAccepted: window.confirmProject(selectedFolder)
+        property bool fromComposer: false
+        onAccepted: window.confirmProject(selectedFolder, fromComposer)
     }
-    function confirmProject(folder) {
+    function confirmProject(folder, fromComposer = false) {
         if (!configured) { configure(); return }
+        permission.fromComposer = fromComposer
         permission.folder = folder
         permission.reconnecting = false
         execution.checked = false
@@ -107,11 +109,14 @@ ApplicationWindow {
         id: permission
         objectName: "workspacePermission"
         property url folder
+        property bool fromComposer: false
         property bool reconnecting: false
-        title: reconnecting ? qsTr("Reconnect workspace") : qsTr("Open in a new session")
+        title: reconnecting ? qsTr("Reconnect workspace")
+            : fromComposer && !window.hasMessages && !runtime.workspace ? qsTr("Use project in this chat")
+            : qsTr("Open in a new session")
         onAccepted: {
             if (reconnecting) runtime.reconnectWorkspace()
-            else if (runtime.openWorkspace(folder, execution.checked)) composer.focusPrompt()
+            else if (runtime.openWorkspace(folder, execution.checked, fromComposer)) composer.focusPrompt()
         }
         ColumnLayout {
             width: parent.width
@@ -178,10 +183,12 @@ ApplicationWindow {
     function toggleTheme() { themeMode = dark ? "light" : "dark" }
     function showGuide() { guide.open() }
     function showAbout() { about.open() }
-    function chooseFolder() {
-        if (configured) folderDialog.open()
-        else configure()
+    function chooseFolder(fromComposer = false) {
+        if (!configured) { configure(); return }
+        folderDialog.fromComposer = fromComposer
+        folderDialog.open()
     }
+    onActiveChanged: if (active && runtime.workspace && runtime.workspaceConnected) runtime.refreshGitBranch()
     function changeConnection() {
         if (runtime.workspaceConnected) runtime.disconnectWorkspace()
         else if (!configured) configure()
@@ -207,7 +214,7 @@ ApplicationWindow {
             }
             Label {
                 Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: qsTr("Use + to open a trusted folder. Commands are not sandboxed. Review each request before approving it.")
+                text: qsTr("Choose a trusted project folder below the prompt. Commands are not sandboxed. Review each request before approving it.")
             }
             AgentButton { Layout.alignment: Qt.AlignRight; text: qsTr("Close"); filled: true; onClicked: guide.close() }
         }
@@ -250,15 +257,6 @@ ApplicationWindow {
             anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: 12 }
             width: main.columnWidth
             spacing: 8
-            RowLayout {
-                visible: !!runtime.workspace
-                Layout.fillWidth: true
-                Label {
-                    Layout.fillWidth: true; text: runtime.workspace; textFormat: Text.PlainText
-                    elide: Text.ElideMiddle; color: palette.placeholderText
-                }
-                Label { text: !runtime.workspaceConnected ? qsTr("Disconnected") : runtime.executionEnabled ? qsTr("Files + commands") : qsTr("Files only") }
-            }
             RowLayout {
                 visible: typeof extensionPanels !== "undefined" && extensionPanels.length > 0
                 Repeater {
@@ -360,16 +358,32 @@ ApplicationWindow {
             width: main.columnWidth
             height: (window.hasMessages ? 124 : 130) + extraHeight
             anchors.horizontalCenter: parent.horizontalCenter
-            y: window.hasMessages || reviewBox.visible ? main.height - height - 34 : Math.min(main.height / 2 + 17 - extraHeight / 2, main.height - height - 18)
+            readonly property real bottomSpace: workspaceBar.height + 12
+            y: window.hasMessages || reviewBox.visible ? main.height - height - bottomSpace
+                : Math.min(main.height / 2 + 6 - extraHeight / 2, main.height - height - bottomSpace)
             agent: runtime
             configured: window.configured
+            dark: window.dark
+            onOpenFolder: window.chooseFolder(true)
+            Component.onCompleted: focusPrompt()
+        }
+        WorkspaceBar {
+            id: workspaceBar
+            objectName: "workspaceBar"
+            anchors { top: composer.bottom; topMargin: 4; horizontalCenter: composer.horizontalCenter }
+            width: composer.width - 10
+            agent: runtime
+            projects: history.projects
+            currentProject: history.currentProject
             settings: window.settings
             modelName: window.modelLabel
             dark: window.dark
+            onChooseFolder: window.chooseFolder(true)
+            onUseProject: folder => window.confirmProject(folder, true)
+            onLeaveProject: if (runtime.createSession("", true)) composer.focusPrompt()
+            onChangeConnection: window.changeConnection()
             onConfigure: window.configure()
-            onOpenFolder: window.chooseFolder()
-            onReconnect: window.changeConnection()
-            Component.onCompleted: focusPrompt()
+            onSelected: composer.focusPrompt()
         }
     }
     footer: Rectangle {

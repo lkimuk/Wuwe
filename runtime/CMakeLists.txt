@@ -14,6 +14,7 @@ add_library(wuwe_runtime_core STATIC
     src/runtime_services.cpp src/runtime_services.hpp src/runtime_mcp.cpp src/runtime_knowledge.cpp
     src/service_settings.cpp src/service_settings.hpp
     src/runtime_backend.cpp src/runtime_session.cpp src/runtime_session_manager.cpp
+    src/workspace_git.cpp src/workspace_git.hpp
     src/runtime_controller.cpp src/runtime_agent_host_service.cpp src/runtime_desktop.cpp src/runtime_workspace.cpp src/runtime_extension.cpp src/runtime_session_migration.cpp
 )
 target_compile_features(wuwe_runtime_core PUBLIC cxx_std_20)
@@ -71,6 +72,7 @@ qt_add_qml_module(wuwe_runtime
         qml/HistoryModel.qml
         qml/ChatModelSelector.qml
         qml/Composer.qml
+        qml/WorkspaceBar.qml
         qml/ImageStrip.qml
         qml/ConversationSearchWindow.qml
         qml/AgentMessageList.qml

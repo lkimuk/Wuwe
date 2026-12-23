@@ -3,6 +3,7 @@
 
 #include "runtime_backend.hpp"
 #include "runtime_session_manager.hpp"
+#include "workspace_git.hpp"
 
 #include <QObject>
 #include <QString>
@@ -19,6 +20,7 @@ namespace wuwe::runtime {
 class controller final : public QObject {
   Q_OBJECT
   Q_PROPERTY(QString workspace READ workspace NOTIFY statusChanged)
+  Q_PROPERTY(QString gitBranch READ gitBranch NOTIFY gitBranchChanged)
   Q_PROPERTY(bool executionEnabled READ executionEnabled NOTIFY statusChanged)
   Q_PROPERTY(bool workspaceConnected READ workspaceConnected NOTIFY statusChanged)
   Q_PROPERTY(QString draftPrompt READ draftPrompt WRITE setDraftPrompt NOTIFY draftPromptChanged)
@@ -62,7 +64,9 @@ public:
   QString workspace() const { return workspace_; }
   bool executionEnabled() const { return execution_enabled_; }
   bool workspaceConnected() const { return workspace_.isEmpty() || backend_ != nullptr; }
-  Q_INVOKABLE bool openWorkspace(const QUrl& folder, bool execution);
+  QString gitBranch() const { return git_.branch(); }
+  Q_INVOKABLE void refreshGitBranch() { git_.refresh(); }
+  Q_INVOKABLE bool openWorkspace(const QUrl& folder, bool execution, bool fromComposer = false);
   Q_INVOKABLE bool reconnectWorkspace();
   Q_INVOKABLE void disconnectWorkspace();
   bool savePending() const { return save_pending_; }
@@ -78,11 +82,12 @@ public:
   Q_INVOKABLE void submit();
   Q_INVOKABLE bool editUserMessage(int row, const QString& text);
   Q_INVOKABLE void cancel();
-  Q_INVOKABLE QString createSession(const QString& title = {});
+  Q_INVOKABLE QString createSession(const QString& title = {}, bool keepDraft = false);
   Q_INVOKABLE bool selectSession(const QString& id);
   Q_INVOKABLE bool removeSession(const QString& id);
 
 signals:
+  void gitBranchChanged();
   void draftPromptChanged();
   void draftImagesChanged();
   void messagesChanged();
@@ -105,6 +110,7 @@ private:
   void applySnapshot(run_snapshot snapshot);
   void schedulePoll();
 
+  workspace_git git_;
   workspace_factory factory_;
   std::shared_ptr<backend> default_backend_;
   QHash<QString, std::shared_ptr<backend>> connections_;

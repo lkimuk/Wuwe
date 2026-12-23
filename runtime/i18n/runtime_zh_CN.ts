@@ -134,14 +134,69 @@
     </message>
 </context>
 <context>
+    <name>WorkspaceBar</name>
+    <message>
+        <source>Choose project</source>
+        <translation>选择项目</translation>
+    </message>
+    <message>
+        <source>Choose a local project folder</source>
+        <translation>选择本地项目文件夹</translation>
+    </message>
+    <message>
+        <source>Open folder…</source>
+        <translation>打开文件夹…</translation>
+    </message>
+    <message>
+        <source>New chat without a project</source>
+        <translation>新建不关联项目的会话</translation>
+    </message>
+    <message>
+        <source>Projects</source>
+        <translation>项目</translation>
+    </message>
+    <message>
+        <source>Local</source>
+        <translation>本地</translation>
+    </message>
+    <message>
+        <source>Local + commands</source>
+        <translation>本地 + 命令</translation>
+    </message>
+    <message>
+        <source>Git branch: %1</source>
+        <translation>Git 分支：%1</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>断开连接</translation>
+    </message>
+    <message>
+        <source>Reconnect</source>
+        <translation>重新连接</translation>
+    </message>
+    <message>
+        <source>Disconnected</source>
+        <translation>已断开</translation>
+    </message>
+    <message>
+        <source>Files + commands</source>
+        <translation>文件和命令</translation>
+    </message>
+    <message>
+        <source>Files only</source>
+        <translation>仅文件</translation>
+    </message>
+</context>
+<context>
     <name>Composer</name>
     <message>
         <source>Ask anything</source>
         <translation>问点什么吧</translation>
     </message>
     <message>
-        <source>Open folder in a new chat</source>
-        <translation>在新会话中打开文件夹</translation>
+        <source>Choose project folder…</source>
+        <translation>选择项目文件夹…</translation>
     </message>
     <message>
         <source>Add images</source>
@@ -154,14 +209,6 @@
     <message>
         <source>%1 images</source>
         <translation>%1 张图片</translation>
-    </message>
-    <message>
-        <source>Disconnect</source>
-        <translation>断开连接</translation>
-    </message>
-    <message>
-        <source>Reconnect</source>
-        <translation>重新连接</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -582,6 +629,10 @@
         <translation>重新连接工作区</translation>
     </message>
     <message>
+        <source>Use project in this chat</source>
+        <translation>在当前会话中使用项目</translation>
+    </message>
+    <message>
         <source>Open in a new session</source>
         <translation>在新会话中打开</translation>
     </message>
@@ -622,8 +673,8 @@
         <translation>按 Enter 发送，Shift+Enter 换行。Ctrl+N 新建会话，Ctrl+K 搜索会话。</translation>
     </message>
     <message>
-        <source>Use + to open a trusted folder. Commands are not sandboxed. Review each request before approving it.</source>
-        <translation>点击 + 打开可信的文件夹。命令不在沙箱中运行，请在批准前仔细检查每次请求。</translation>
+        <source>Choose a trusted project folder below the prompt. Commands are not sandboxed. Review each request before approving it.</source>
+        <translation>在输入框下方选择可信的项目文件夹。命令不在沙箱中运行，请在批准前仔细检查每次请求。</translation>
     </message>
     <message>
         <source>About Wuwe Runtime</source>
@@ -632,18 +683,6 @@
     <message>
         <source>Desktop agent built on the Wuwe framework.</source>
         <translation>基于 Wuwe 框架的桌面智能体。</translation>
-    </message>
-    <message>
-        <source>Disconnected</source>
-        <translation>已断开</translation>
-    </message>
-    <message>
-        <source>Files + commands</source>
-        <translation>文件和命令</translation>
-    </message>
-    <message>
-        <source>Files only</source>
-        <translation>仅文件</translation>
     </message>
     <message>
         <source>Unable to load extension panel</source>

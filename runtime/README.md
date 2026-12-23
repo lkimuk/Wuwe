@@ -169,7 +169,20 @@ The index and run database contain private data.
 
 ## Workspaces and general tools
 
-Opening a workspace creates a session scoped to the canonical directory. Files-only
+Use **Choose project** below the prompt to select a folder or pick a project
+from the sidebar list. Confirmation is required each time. An unused regular
+chat takes on the new workspace directly. Changing projects from an existing
+conversation starts a separate chat with the unsent prompt and draft images,
+not the message history. **New chat without a project** keeps the draft too.
+The folder tooltip shows the full path. Click **Local** to inspect permissions
+or disconnect. After restarting, explicitly reconnect before using the folder.
+
+With Git on PATH, the desktop reads the branch of the connected worktree in
+the background and refreshes it when HEAD changes or the window regains focus.
+Detached HEAD shows a short commit ID; non-repositories and disconnected chats
+show no branch. This is a local, read-only indicator, not a checkout control.
+
+Each workspace is scoped to the canonical directory. Files-only
 mode exposes `read_file`, `file_info`, `list_directory`, `glob_files`, `search_text`,
 `write_file`, `replace_text` and `create_directory`. Writes are always approval-gated;
 new writes cannot silently overwrite an existing file, and edits require the revision

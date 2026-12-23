@@ -7,12 +7,8 @@ Rectangle {
     id: box
     required property var agent
     required property bool configured
-    required property var settings
-    required property string modelName
     required property bool dark
-    signal configure()
     signal openFolder()
-    signal reconnect()
     function focusPrompt() { prompt.forceActiveFocus() }
     readonly property var attachments: typeof imageAttachments === "undefined" ? null : imageAttachments
     readonly property int extraHeight: (images.visible ? images.height + 10 : 0) + (notice.visible ? 24 : 0)
@@ -115,7 +111,7 @@ Rectangle {
                 MenuItem {
                     id: folderItem
                     objectName: "openWorkspace"
-                    text: qsTr("Open folder in a new chat")
+                    text: qsTr("Choose project folder…")
                     onTriggered: box.openFolder()
                 }
             }
@@ -126,24 +122,7 @@ Rectangle {
             font.pixelSize: 12
             color: palette.placeholderText
         }
-        AgentButton {
-            visible: !!box.agent.workspace
-            enabled: !box.agent.running
-            padding: 4
-            text: box.agent.workspaceConnected ? qsTr("Disconnect") : qsTr("Reconnect")
-            onClicked: box.reconnect()
-        }
         Item { Layout.fillWidth: true }
-        ChatModelSelector {
-            objectName: "chatModelSelector"
-            Layout.maximumWidth: tools.width * 0.5
-            settings: box.settings
-            modelName: box.modelName
-            darkTheme: box.dark
-            active: !!box.settings && !box.agent.running
-            onConfigure: box.configure()
-            onSelected: box.focusPrompt()
-        }
         AgentButton {
             id: send
             objectName: "sendMessage"

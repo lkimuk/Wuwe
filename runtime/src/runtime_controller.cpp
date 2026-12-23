@@ -28,6 +28,10 @@ controller::controller(
     &session_manager::activeSessionChanged,
     this,
     &controller::activeSessionChanged);
+  connect(&git_, &workspace_git::branchChanged, this, &controller::gitBranchChanged);
+  connect(this, &controller::statusChanged, this, [this] {
+    git_.setFolder(workspaceConnected() ? workspace_ : QString{});
+  });
   poll_timer_.setSingleShot(true);
   connect(&poll_timer_, &QTimer::timeout, this, &controller::schedulePoll);
   restore();
@@ -140,7 +144,7 @@ bool controller::approved() const {
   return approval_ && approval_->resolution == agent::runtime::approval_resolution::approved;
 }
 
-bool controller::openWorkspace(const QUrl& folder, bool execution) {
+bool controller::openWorkspace(const QUrl& folder, bool execution, bool fromComposer) {
   if (save_pending_ || running_ || !factory_ || !folder.isLocalFile() || !folder.host().isEmpty()) return false;
   const QFileInfo info(folder.toLocalFile());
   try {
@@ -148,9 +152,20 @@ bool controller::openWorkspace(const QUrl& folder, bool execution) {
     if (!info.isDir() || root.isEmpty() || info.isRoot()) throw std::invalid_argument("Invalid folder");
     auto connection = factory_(root, execution);
     if (!connection) throw std::runtime_error("Workspace unavailable");
-    const auto id = sessions_->createWorkspace({}, root, execution);
+    // Only an unused ordinary chat can acquire its first scope in place.
+    // Never transfer history, pending runs or permissions across projects.
+    QString id;
+    if (fromComposer && workspace_.isEmpty() && messages_.empty() && active_run_id_.isEmpty()) {
+      id = activeSessionId();
+      sessions_->updateActive([&](session_record& session) {
+        session.workspace = root;
+        session.execution_enabled = execution;
+      });
+    } else {
+      id = sessions_->createWorkspace({}, root, execution);
+    }
     connections_.insert(id, std::move(connection));
-    restore();
+    restore(fromComposer);
     return true;
   } catch (...) {
     setOperationError(tr("Cannot open workspace. Check the folder, provider and program configuration."));
@@ -286,7 +301,7 @@ void controller::retryRead() {
   present();
 }
 
-QString controller::createSession(const QString& title) {
+QString controller::createSession(const QString& title, bool keepDraft) {
   try {
     if (save_pending_ || running_)
       return {};
@@ -300,7 +315,7 @@ QString controller::createSession(const QString& title) {
       }
     }
     const auto id = sessions_->create(title);
-    restore();
+    restore(keepDraft);
     return id;
   } catch (...) {
     setOperationError(tr("Cannot create the chat. Check storage and permissions."));

@@ -13,6 +13,8 @@
 #include <QGuiApplication>
 #include <QPointer>
 #include <QProcess>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QTcpServer>
@@ -399,7 +401,22 @@ int main(int argc, char** argv) {
     const auto projectUrl = QUrl::fromLocalFile(QFileInfo(folder).canonicalFilePath());
     check(visible("openProject"), "Project picker missing");
     const auto regularRows = sidebar->property("count").toInt() - 1; // Exclude the empty-state shortcut.
-    check(ui->openWorkspace(projectUrl, false), "Cannot open first project");
+    auto projectButton = window->findChild<QQuickItem*>("composerProject");
+    auto branchLabel = window->findChild<QQuickItem*>("composerGitBranch");
+    auto connection = window->findChild<QQuickItem*>("composerConnection");
+    check(projectButton && projectButton->isVisible() && connection && !connection->isVisible() &&
+      branchLabel && !branchLabel->isVisible(), "Ordinary chat shows a stale workspace");
+    const auto emptyId = ui->activeSessionId();
+    ui->setDraftPrompt("unfinished draft");
+    check(attachments.addFile(QUrl::fromLocalFile(path)).isEmpty(), "Cannot stage a project attachment");
+    const auto draft = ui->draftImages();
+    check(!ui->openWorkspace(QUrl::fromLocalFile(projects.filePath("missing")), false, true) &&
+      ui->activeSessionId() == emptyId && ui->workspace().isEmpty() && ui->draftImages() == draft,
+      "Failed project selection changed the draft");
+    check(ui->openWorkspace(projectUrl, false, true) && ui->activeSessionId() == emptyId &&
+      ui->draftPrompt() == "unfinished draft" && ui->draftImages() == draft && connection->isVisible() &&
+      projectButton->property("text") == "demo #1", "Composer project selection lost the empty chat or draft");
+    ui->discardImage(0);
     const auto firstChat = ui->activeSessionId();
     check(ui->renameSession(firstChat, "First project chat"), "Cannot name project chat");
     focusRow("projectRow");
@@ -440,7 +457,8 @@ int main(int argc, char** argv) {
     check(name->setProperty("text", "Sample project") && QMetaObject::invokeMethod(name, "accepted"), "Cannot rename project");
     until([&] { return visible("projectRow") && visible("projectRow")->property("text") == "Sample project"; },
       "Project alias missing");
-    check(ui->workspace() == projectUrl.toLocalFile() && QDir(folder).exists(), "Sidebar rename changed workspace");
+    check(ui->workspace() == projectUrl.toLocalFile() && QDir(folder).exists() &&
+      projectButton->property("text") == "Sample project", "Project alias and composer diverged");
     menuAction(chatRow, false, "pinChat");
     until([&] { return visible(chatRow) && visible(chatRow)->property("pinned").toBool(); }, "Pinned chat missing");
     check(sidebar->property("count").toInt() == regularRows + 8, "Pinned chat duplicated in project");
@@ -490,6 +508,60 @@ int main(int argc, char** argv) {
     query = search->findChild<QObject*>("queryField");
     check(query && query->setProperty("text", "sample PROJECT") && QMetaObject::invokeMethod(query, "accepted") &&
       !search->isVisible() && ui->workspace() == projectUrl.toLocalFile(), "Project alias search failed");
+
+    // The composer changes scope without moving history or reusing approvals.
+    ui->setDraftPrompt("carry only this draft");
+    click("composerProject");
+    click("leaveProject");
+    const auto ordinary = ui->activeSessionId();
+    check(ui->workspace().isEmpty() && ui->draftPrompt() == "carry only this draft", "Leaving project lost draft");
+    click("composerProject");
+    auto options = window->findChild<QQuickItem*>("composerProjects");
+    until([&] { return options && findVisible(findVisible, options, "composerProjectOption_0"); }, "Project menu empty");
+    auto option = findVisible(findVisible, options, "composerProjectOption_0");
+    check(option->property("text") == "Sample project" && QMetaObject::invokeMethod(option, "clicked"),
+      "Composer failed to reuse the sidebar alias");
+    permission = window->findChild<QObject*>("workspacePermission");
+    check(permission->property("visible").toBool() && ui->workspace().isEmpty() &&
+      QMetaObject::invokeMethod(permission, "accept") && ui->activeSessionId() == ordinary &&
+      ui->workspace() == projectUrl.toLocalFile() && ui->draftPrompt() == "carry only this draft",
+      "Composer did not apply selected folder with explicit confirmation");
+    check(ui->selectSession(original) && !ui->messages().isEmpty(), "Previous chat missing");
+    ui->setDraftPrompt("new project question");
+    check(ui->openWorkspace(projectUrl, false, true) && ui->activeSessionId() != original && ui->messages().isEmpty() &&
+      ui->draftPrompt() == "new project question", "Existing chat was silently reassigned or history leaked");
+
+    if (!QStandardPaths::findExecutable("git").isEmpty()) {
+      // Only touch the temporary fixture. Git resolves a worktree pointer from a nested folder.
+      const auto gitDir = projects.filePath("metadata");
+      check(QDir().mkpath(gitDir + "/objects") && QDir().mkpath(gitDir + "/refs"), "Cannot create Git fixture");
+      const auto write = [](const QString& fileName, const QByteArray& contents) {
+        QSaveFile file(fileName);
+        check(file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size() && file.commit(),
+          "Cannot update Git fixture");
+      };
+      write(gitDir + "/HEAD", "ref: refs/heads/feature/runtime\n");
+      write(projects.filePath("first/.git"), "gitdir: ../metadata\n");
+      ui->refreshGitBranch();
+      branchLabel = window->findChild<QQuickItem*>("composerGitBranch");
+      until([&] { return branchLabel->isVisible() && branchLabel->property("text") == "feature/runtime"; },
+        "Git branch missing in composer");
+      write(gitDir + "/HEAD", "ref: refs/heads/feature/changed\n");
+      until([&] { return ui->gitBranch() == "feature/changed"; }, "Atomic checkout did not refresh Git branch");
+      write(gitDir + "/HEAD", "0123456789abcdef0123456789abcdef01234567\n");
+      until([&] { return ui->gitBranch().endsWith("0123456789"); }, "Detached HEAD missing");
+      click("composerConnection");
+      click("disconnectProject");
+      check(!ui->workspaceConnected() && !branchLabel->isVisible() && ui->gitBranch().isEmpty(),
+        "Stale branch shown after disconnect");
+      click("composerConnection");
+      check(permission->property("visible").toBool() && QMetaObject::invokeMethod(permission, "accept"),
+        "Reconnect did not require confirmation");
+      check(ui->openWorkspace(QUrl::fromLocalFile(otherFolder), false, true), "Cannot select non-Git project");
+      QThreadPool::globalInstance()->waitForDone();
+      QCoreApplication::processEvents();
+      check(ui->gitBranch().isEmpty() && !branchLabel->isVisible(), "Late Git response crossed projects");
+    }
     return 0;
   }
   catch (const std::exception& error) {

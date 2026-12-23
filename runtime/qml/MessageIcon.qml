@@ -22,6 +22,17 @@ Canvas {
             c.moveTo(5.5, 3); c.lineTo(10.5, 8); c.lineTo(5.5, 13)
         } else if (name === "plus") {
             c.moveTo(2, 8); c.lineTo(14, 8); c.moveTo(8, 2); c.lineTo(8, 14)
+        } else if (name === "branch") {
+            c.lineWidth = 1.45
+            for (const [x, y] of [[4, 3], [4, 13], [12, 3]]) {
+                c.moveTo(x + 1.8, y); c.arc(x, y, 1.8, 0, Math.PI * 2)
+            }
+            c.moveTo(4, 5); c.lineTo(4, 11)
+            c.moveTo(12, 5); c.bezierCurveTo(12, 9, 4, 6.5, 4, 11)
+        } else if (name === "local") {
+            c.lineWidth = 1.35
+            c.roundedRect(2.5, 2.5, 11, 8, 1.3, 1.3)
+            c.moveTo(2.5, 10.5); c.lineTo(1, 13); c.lineTo(15, 13); c.lineTo(13.5, 10.5)
         } else if (name === "settings") {
             c.lineWidth = 1.3
             c.arc(8, 8, 2.3, 0, Math.PI * 2)
