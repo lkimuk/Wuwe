@@ -1,0 +1,660 @@
+#include "runtime_controller.hpp"
+#include "prompt_suggestion.hpp"
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QPointer>
+#include <QFileInfo>
+#include <QSaveFile>
+#include <QRegularExpression>
+#include <QDir>
+#include <QUuid>
+#include <QVariantMap>
+#include <QtConcurrent/QtConcurrentRun>
+
+#include <algorithm>
+#include <chrono>
+#include <stdexcept>
+#include <utility>
+
+namespace wuwe::runtime {
+
+controller::controller(
+  std::shared_ptr<backend> backend, std::shared_ptr<session_manager> sessions, QObject* parent)
+    : QObject(parent), default_backend_(std::move(backend)), sessions_(std::move(sessions)) {
+  if (!sessions_)
+    throw std::invalid_argument("controller requires a session manager");
+  connect(sessions_.get(), &session_manager::sessionsChanged, this, &controller::sessionsChanged);
+  connect(sessions_.get(),
+    &session_manager::activeSessionChanged,
+    this,
+    &controller::activeSessionChanged);
+  connect(&git_, &workspace_git::branchChanged, this, &controller::gitBranchChanged);
+  connect(this, &controller::statusChanged, this, [this] {
+    git_.setFolder(workspaceConnected() ? workspace_ : QString{});
+  });
+  poll_timer_.setSingleShot(true);
+  connect(&poll_timer_, &QTimer::timeout, this, &controller::schedulePoll);
+  restore();
+}
+
+QString controller::draftPrompt() const {
+  return draft_prompt_;
+}
+
+void controller::setPromptSuggestionsEnabled(bool enabled) {
+  if (suggestions_enabled_ == enabled) return;
+  suggestions_enabled_ = enabled;
+  dismissPromptSuggestion();
+}
+
+void controller::suggestion_state::receive(const agent::host::host_event& event) {
+  pending = !run_id.empty() && run_id == event.run_id ? prompt_suggestion_from_event(event) : std::nullopt;
+}
+
+bool controller::suggestion_state::finish(const QString& question) {
+  run_id.clear();
+  auto hint = std::exchange(pending, std::nullopt);
+  if (!hint) return false;
+  auto text = QString::fromStdString(*hint);
+  if (text == question) return false;
+  visible = std::move(text);
+  return true;
+}
+
+void controller::dismissPromptSuggestion() {
+  const bool changed = !suggestion_.visible.isEmpty();
+  suggestion_ = {};
+  if (changed) emit promptSuggestionChanged();
+}
+
+void controller::setDraftPrompt(const QString& value) {
+  if (draft_prompt_ == value)
+    return;
+  draft_prompt_ = value;
+  if (!value.isEmpty()) dismissPromptSuggestion();
+  emit draftPromptChanged();
+}
+
+namespace {
+constexpr qint64 maxImageBytes = 20 * 1024 * 1024;
+}
+
+void controller::setImageDirectory(const QString& directory) {
+  if (!image_directory_.isEmpty() || directory.isEmpty()) return;
+  image_directory_ = directory;
+  connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this] { clearImages(true); });
+  emit messagesChanged();
+}
+
+QUrl controller::imageUrl(const QString& id) const {
+  static const QRegularExpression valid(QStringLiteral("^[a-f0-9]{32}$"));
+  if (image_directory_.isEmpty() || id.size() != 32 || !valid.match(id).hasMatch()) return {};
+  const QFileInfo file(QDir(image_directory_).filePath(id + ".png"));
+  if (file.isSymLink()) return {};
+  return QUrl::fromLocalFile(file.absoluteFilePath());
+}
+
+bool controller::stageImage(const QByteArray& png) {
+  if (running_ || save_pending_ || !active_run_id_.isEmpty() || image_directory_.isEmpty() ||
+      draft_images_.size() >= 8 || png.isEmpty() || !QDir().mkpath(image_directory_)) return false;
+  qint64 total = png.size();
+  for (const auto& id : draft_images_) total += QFileInfo(imageUrl(id).toLocalFile()).size();
+  if (total > maxImageBytes) return false;
+  const auto id = QUuid::createUuid().toString(QUuid::Id128);
+  QSaveFile file(imageUrl(id).toLocalFile());
+  if (!file.open(QIODevice::WriteOnly) || file.write(png) != png.size() || !file.commit()) return false;
+  draft_images_.append(id);
+  dismissPromptSuggestion();
+  emit draftImagesChanged();
+  return true;
+}
+
+void controller::removeImages(const QStringList& ids) {
+  for (const auto& id : ids) {
+    const auto path = imageUrl(id).toLocalFile();
+    if (!path.isEmpty()) QFile::remove(path);
+  }
+}
+
+void controller::clearImages(bool discard) {
+  if (draft_images_.isEmpty()) return;
+  if (discard) removeImages(draft_images_);
+  draft_images_.clear();
+  emit draftImagesChanged();
+}
+
+void controller::discardImage(int index) {
+  if (index < 0 || index >= draft_images_.size()) return;
+  removeImages({draft_images_.takeAt(index)});
+  emit draftImagesChanged();
+}
+
+QVariantList controller::messages() const {
+  QVariantList result;
+  for (const auto& m : messages_)
+    result.append(QVariantMap { { "role", m.role }, { "content", m.content }, { "imageIds", m.image_ids }, { "timestamp", m.timestamp },
+      { "state", m.state }, { "toolName", m.tool_name }, { "startedAt", m.started_at } });
+  if (!partial_.isEmpty() && status_ != "cancelled")
+    result.append(QVariantMap { { "role", "assistant" }, { "content", partial_ }, { "streaming", running_ } });
+  return result;
+}
+
+bool controller::running() const noexcept {
+  return running_;
+}
+
+QString controller::status() const {
+  return status_;
+}
+
+void controller::setOperationError(const QString& message) {
+  if (operation_error_ == message) return;
+  operation_error_ = message;
+  emit operationErrorChanged();
+}
+
+QVariantList controller::sessions() const {
+  return sessions_->sessions();
+}
+
+QString controller::activeSessionId() const {
+  return sessions_->activeSessionId();
+}
+
+QString controller::approvalText() const {
+  if (!approval_)
+    return {};
+  const auto prefix = workspace_.isEmpty() ? QString{} : workspace_ + "\n";
+  return prefix + QString::fromStdString(approval_->tool_name + " — " + approval_->reason);
+}
+
+bool controller::approved() const {
+  return approval_ && approval_->resolution == agent::runtime::approval_resolution::approved;
+}
+
+QString controller::workspaceDisplayPath(const QUrl& folder) const {
+  return QDir::toNativeSeparators(folder.isEmpty() ? workspace_ : folder.toLocalFile());
+}
+
+bool controller::openWorkspace(const QUrl& folder, bool execution, bool fromComposer) {
+  if (save_pending_ || running_ || !factory_ || !folder.isLocalFile() || !folder.host().isEmpty()) return false;
+  const QFileInfo info(folder.toLocalFile());
+  try {
+    const auto root = info.canonicalFilePath();
+    if (!info.isDir() || root.isEmpty() || info.isRoot()) throw std::invalid_argument("Invalid folder");
+    auto connection = factory_(root, execution);
+    if (!connection) throw std::runtime_error("Workspace unavailable");
+    // Only an unused ordinary chat can acquire its first scope in place.
+    // Never transfer history, pending runs or permissions across projects.
+    QString id;
+    if (fromComposer && workspace_.isEmpty() && messages_.empty() && active_run_id_.isEmpty()) {
+      id = activeSessionId();
+      sessions_->updateActive([&](session_record& session) {
+        session.workspace = root;
+        session.execution_enabled = execution;
+      });
+    } else {
+      id = sessions_->createWorkspace({}, root, execution);
+    }
+    connections_.insert(id, std::move(connection));
+    restore(fromComposer);
+    return true;
+  } catch (...) {
+    setOperationError(tr("Cannot open workspace. Check the folder, provider and program configuration."));
+    return false;
+  }
+}
+
+bool controller::reconnectWorkspace() {
+  if (save_pending_ || running_ || !factory_ || workspace_.isEmpty() || backend_) return false;
+  try {
+    auto connection = factory_(workspace_, execution_enabled_);
+    if (!connection) throw std::runtime_error("Workspace unavailable");
+    connections_.insert(activeSessionId(), std::move(connection));
+    restore(true);
+    return true;
+  } catch (...) {
+    setOperationError(tr("Cannot reconnect. Check folder and configuration."));
+    return false;
+  }
+}
+
+void controller::disconnectWorkspace() {
+  if (save_pending_ || running_ || workspace_.isEmpty()) return;
+  connections_.remove(activeSessionId());
+  restore(true);
+}
+
+void controller::reloadModel() {
+  dismissPromptSuggestion();
+  if (!factory_) return;
+  // A run and its approvals belong to one Host through the final durable write.
+  model_change_pending_ = running_ || save_pending_;
+  if (model_change_pending_) return;
+  const bool reconnect = !workspace_.isEmpty() && workspaceConnected();
+  connections_.clear();
+  default_backend_.reset();
+  try {
+    default_backend_ = factory_({}, false);
+    refresh_services_ = false;
+    if (reconnect && default_backend_)
+      connections_.insert(activeSessionId(), factory_(workspace_, execution_enabled_));
+  } catch (...) {
+    // Never silently keep submitting to the previous endpoint on failure.
+    refresh_services_ = true;
+    backend_.reset();
+    setOperationError(tr("Cannot load the model connection. Check settings and try again."));
+    present();
+    return;
+  }
+  restore(true);
+}
+
+void controller::restore(bool keepDraft) {
+  dismissPromptSuggestion();
+  ++generation_;
+  poll_timer_.stop();
+  const auto record = sessions_->active();
+  workspace_ = record->workspace;
+  execution_enabled_ = record->execution_enabled;
+  backend_ = workspace_.isEmpty() ? default_backend_ : connections_.value(record->id);
+  messages_ = record->messages;
+  active_run_id_ = record->active_run_id;
+  status_ = record->status;
+  revision_ = record->revision;
+  event_sequence_ = 0; // A fresh host rebuilds the presentation journal from durable events.
+  partial_.clear();
+  approval_.reset();
+  cancel_requested_ = poll_in_flight_ = false;
+  read_pending_ = false;
+  recovering_ = running_ = !active_run_id_.isEmpty();
+  // History belongs to the chat. Only unfinished runs need their original Host.
+  const bool wrongHost = recovering_ && (!backend_ || record->host_identity != QString::fromStdString(backend_->identity()));
+  QString connectionError;
+  if (!workspaceConnected()) {
+    running_ = recovering_ = false;
+    connectionError = tr("Workspace disconnected");
+  } else if (wrongHost) {
+    running_ = recovering_ = false;
+    connectionError = tr("Restore the original provider, model and credentials to recover this run.");
+  } else if (recovering_) {
+    if (status_ != "cancelled") status_ = "recovering";
+    poll_timer_.start(0);
+  }
+  else if (status_ == "submitting" || status_ == "running" || status_ == "waiting_for_approval") {
+    status_ = "interrupted";
+    messages_.push_back({ "system", tr("Run interrupted."), 0, status_ });
+    save();
+  }
+  setOperationError(connectionError);
+  if (!keepDraft) { setDraftPrompt({}); clearImages(true); }
+  present();
+}
+
+void controller::present() {
+  emit messagesChanged();
+  emit statusChanged();
+  emit runningChanged();
+}
+
+void controller::save() try {
+  sessions_->updateActive([&](session_record& session) {
+    session.messages = messages_;
+    session.active_run_id = active_run_id_;
+    session.status = status_;
+    session.revision = revision_;
+    session.event_sequence = event_sequence_;
+  });
+  if (save_pending_) {
+    save_pending_ = false;
+    emit savePendingChanged();
+    emit statusChanged();
+  }
+} catch (...) {
+  // The Host may already have performed an external operation. Retry only the local write.
+  if (!save_pending_) {
+    save_pending_ = true;
+    emit savePendingChanged();
+    emit statusChanged();
+  }
+}
+
+void controller::retrySave() {
+  if (!save_pending_) return;
+  save();
+  if (!save_pending_ && !running_ && model_change_pending_) reloadModel();
+}
+
+void controller::retryRead() {
+  if (!read_pending_ || save_pending_ || running_ || !backend_ || active_run_id_.isEmpty()) return;
+  setOperationError({});
+  read_pending_ = false;
+  running_ = true;
+  if (status_ != "cancelled") status_ = "recovering";
+  schedulePoll();
+  present();
+}
+
+QString controller::createSession(const QString& title, bool keepDraft) {
+  try {
+    if (save_pending_ || running_)
+      return {};
+    if (factory_ && refresh_services_) {
+      try {
+        default_backend_ = factory_({}, false);
+        refresh_services_ = false;
+      } catch (...) {
+        setOperationError(tr("Cannot load service configuration."));
+        return {};
+      }
+    }
+    const auto id = sessions_->create(title);
+    restore(keepDraft);
+    return id;
+  } catch (...) {
+    setOperationError(tr("Cannot create the chat. Check storage and permissions."));
+    return {};
+  }
+}
+
+bool controller::selectSession(const QString& id) {
+  try {
+    if (!id.isEmpty() && id == activeSessionId()) return true;
+    if (save_pending_ || running_ || !sessions_->select(id))
+      return false;
+    restore();
+    return true;
+  } catch (...) {
+    setOperationError(tr("Cannot switch chats. Check storage and permissions."));
+    return false;
+  }
+}
+
+bool controller::renameSession(const QString& id, const QString& title) {
+  if (save_pending_ || running_) return false;
+  try {
+    return sessions_->rename(id, title);
+  } catch (...) {
+    setOperationError(tr("Cannot rename the chat. Check storage and try again."));
+    return false;
+  }
+}
+
+bool controller::removeSession(const QString& id) {
+  try {
+    const bool wasActive = id == activeSessionId();
+    const auto images = sessions_->imageIds(id);
+    if (save_pending_ || running_ || !sessions_->remove(id))
+      return false;
+    connections_.remove(id);
+    if (wasActive) restore();
+    else if (active_run_id_.isEmpty() && workspaceConnected()) setOperationError({});
+    removeImages(images);
+    return true;
+  } catch (...) {
+    setOperationError(tr("Cannot delete the chat. Check file access and try again."));
+    return false;
+  }
+}
+
+void controller::dispatch(std::function<void(backend&, run_callback)> operation) {
+  poll_timer_.stop();
+  poll_in_flight_ = true;
+  const auto generation = ++generation_;
+  const QPointer<controller> guard(this);
+  auto deliver = [guard, generation](run_snapshot snapshot) {
+    QMetaObject::invokeMethod(
+      QCoreApplication::instance(),
+      [guard, generation, snapshot = std::move(snapshot)]() mutable {
+        if (!guard || guard->generation_ != generation || !guard->poll_in_flight_)
+          return;
+        guard->poll_in_flight_ = false;
+        guard->applySnapshot(std::move(snapshot));
+      },
+      Qt::QueuedConnection);
+  };
+  (void)QtConcurrent::run([service = backend_, operation = std::move(operation), deliver] {
+    try {
+      operation(*service, deliver);
+    }
+    catch (...) {
+      deliver({ .status = "offline",
+        .error = "Host error. Reopen this session to retry.",
+        .preserve_run = true });
+    }
+  });
+}
+
+void controller::submit() {
+  const auto prompt = draft_prompt_.trimmed();
+  if ((prompt.isEmpty() && draft_images_.isEmpty()) || !canSubmit())
+    return;
+  submitPrompt(prompt, messages_.size(), true);
+}
+
+bool controller::editUserMessage(int row, const QString& text) {
+  const auto prompt = text.trimmed();
+  if (!canSubmit() || prompt.isEmpty() || row < 0 || static_cast<size_t>(row) >= messages_.size() ||
+      messages_[row].role != "user") return false;
+  return submitPrompt(prompt, row, false);
+}
+
+bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clearDraft) {
+  const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+  run_request request { prompt.toStdString(), sessions_->active()->conversation_id.toStdString(),
+    id.toStdString() };
+  request.prompt_suggestions = suggestions_enabled_;
+  auto candidate = messages_;
+  candidate.resize(keep);
+  // Only completed user/assistant pairs enter model history. Tool labels,
+  // interrupted prompts and system diagnostics are presentation-only.
+  QString user;
+  for (const auto& message : candidate) {
+    if (message.role == "user") {
+      user = message.content;
+      if (user.isEmpty() && !message.image_ids.isEmpty()) user = "[Image omitted from history]";
+    }
+    if (message.role == "assistant" && !user.isEmpty()) {
+      request.history.push_back({ { "role", "user" }, { "content", user.toStdString() } });
+      request.history.push_back(
+        { { "role", "assistant" }, { "content", message.content.toStdString() } });
+      user.clear();
+    }
+  }
+  // Attach only this turn. Old images never follow a text-only turn or a provider switch.
+  const auto ids = clearDraft ? draft_images_ : messages_[keep].image_ids;
+  qint64 remaining = maxImageBytes;
+  for (const auto& image : ids) {
+    QFile file(imageUrl(image).toLocalFile());
+    const auto bytes = file.open(QIODevice::ReadOnly) ? file.read(remaining + 1) : QByteArray{};
+    if (bytes.isEmpty() || bytes.size() > remaining || !bytes.startsWith("\x89PNG\r\n\x1a\n")) {
+      setOperationError(tr("Cannot read the attached image. Nothing was sent."));
+      return false;
+    }
+    remaining -= bytes.size();
+    request.png_images.emplace_back(bytes.begin(), bytes.end());
+  }
+  candidate.push_back({ "user", prompt, QDateTime::currentMSecsSinceEpoch(), {}, {}, 0, ids });
+  try {
+    sessions_->updateActive([&](session_record& session) {
+      session.messages = candidate;
+      session.host_identity = QString::fromStdString(backend_->identity());
+      session.active_run_id = id;
+      session.status = "submitting";
+      session.revision = session.event_sequence = 0;
+    });
+  } catch (...) {
+    setOperationError(tr("Cannot save the message. Nothing was sent. Check storage and try again."));
+    return false;
+  }
+  if (!clearDraft) {
+    for (auto i = keep + 1; i < messages_.size(); ++i) removeImages(messages_[i].image_ids);
+  }
+  dismissPromptSuggestion();
+  if (request.prompt_suggestions) suggestion_.run_id = request.run_id;
+  messages_ = std::move(candidate);
+  active_run_id_ = id;
+  revision_ = event_sequence_ = 0;
+  running_ = true;
+  status_ = "submitting";
+  setOperationError({});
+  if (clearDraft) { setDraftPrompt({}); clearImages(false); }
+  dispatch([request = std::move(request)](backend& host, run_callback cb) mutable {
+    host.submit(std::move(request), std::move(cb));
+  });
+  present();
+  return true;
+}
+
+void controller::cancel() {
+  if (!running_ || !backend_ || status_ == "cancelled")
+    return;
+  dismissPromptSuggestion();
+  if (poll_in_flight_) {
+    cancel_requested_ = true;
+    return;
+  }
+  cancel_requested_ = false;
+  approval_.reset();
+  status_ = "cancelling";
+  dispatch([id = active_run_id_.toStdString(), revision = revision_](
+             backend& host, run_callback cb) { host.cancel(id, revision, std::move(cb)); });
+  emit statusChanged();
+}
+
+void controller::decide(bool allow) {
+  if (!approval_ || !running_ || poll_in_flight_ || (!allow && approved()))
+    return;
+  auto approval = std::move(*approval_);
+  approval_.reset();
+  status_ = allow ? "resuming" : "denying";
+  dispatch([id = active_run_id_.toStdString(), revision = revision_, approval, allow](backend& host,
+             run_callback cb) { host.decide(id, revision, approval, allow, std::move(cb)); });
+  emit statusChanged();
+}
+
+void controller::schedulePoll() {
+  if (!running_ || !backend_ || poll_in_flight_ || approval_)
+    return;
+  dispatch([id = active_run_id_.toStdString(), cursor = event_sequence_](
+             backend& host, run_callback cb) { host.poll(id, cursor, std::move(cb)); });
+}
+
+void controller::applySnapshot(run_snapshot snapshot) {
+  if (!snapshot.run_id.empty())
+    active_run_id_ = QString::fromStdString(snapshot.run_id);
+  const auto previous = revision_;
+  revision_ = (std::max)(revision_, snapshot.revision);
+  const auto before = messages_.size();
+  const auto oldPartial = partial_;
+  const auto oldStatus = status_;
+  // Cancellation is final even while we drain its presentation events. A read
+  // failure pauses the cursor; retry only polls, never replays the operation.
+  const bool cancelled = status_ == "cancelled" || snapshot.status == "cancelled";
+  if (snapshot.preserve_run || (cancelled && snapshot.status == "failed")) {
+    running_ = cancel_requested_ = false;
+    read_pending_ = !active_run_id_.isEmpty();
+    if (cancelled) {
+      partial_.clear();
+      status_ = "cancelled";
+      save();
+    }
+    // The readPending banner offers a safe retry without exposing raw Host errors.
+    if (!save_pending_ && model_change_pending_) reloadModel();
+    else present();
+    return;
+  }
+  if (recovering_) {
+    // Reconstruct this turn's presentation only, never repeat a tool invocation.
+    while (!messages_.empty() && messages_.back().role != "user")
+      messages_.pop_back();
+    recovering_ = false;
+  }
+  qint64 finished = 0;
+  for (const auto& event : snapshot.events) {
+    if (event.sequence <= event_sequence_)
+      continue;
+    event_sequence_ = event.sequence;
+    const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(
+      event.timestamp.time_since_epoch()).count();
+    const auto time = millis > 0 ? millis : QDateTime::currentMSecsSinceEpoch();
+    if (agent::runtime::terminal(event.status)) finished = time;
+    if (event.type == "model_started")
+      partial_.clear();
+    if (event.type == "model_content_delta")
+      partial_ += QString::fromStdString(event.data.value("delta", ""));
+    if (event.type == "assistant_message") {
+      partial_.clear();
+      // The final snapshot and the terminal event may be on different pages.
+      suggestion_.receive(event);
+      messages_.push_back({ "assistant", QString::fromStdString(event.data.value("content", "")), time, "completed" });
+    }
+    if (!workspace_.isEmpty() && (event.type == "approval_required" || event.type == "approval_granted" || event.type == "approval_denied")) {
+      const auto label = event.type == "approval_required" ? tr("Review: ") + QString::fromStdString(event.data.value("tool_name", "tool")) :
+        (event.type == "approval_granted" ? tr("Approved once") : tr("Denied"));
+      messages_.push_back({"tool", label, time, QString::fromStdString(event.type),
+        QString::fromStdString(event.data.value("tool_name", ""))});
+    }
+    if (event.type == "tool_started" || event.type == "tool_completed" ||
+        event.type == "tool_result_admitted") {
+      partial_.clear();
+      const auto name = QString::fromStdString(event.data.value("tool_name", "tool"));
+      const bool started = event.type == "tool_started";
+      const bool success = event.data.value("succeeded", true);
+      const auto state = started ? "started" : success ? "completed" : "failed";
+      auto label = (started ? tr("Started: ") : success ? tr("Completed: ") : tr("Failed: ")) + name;
+      if (event.data.contains("exit_code"))
+        label += tr(" (exit %1)").arg(QString::fromStdString(event.data.at("exit_code").get<std::string>()));
+      const bool paired = !messages_.empty() && messages_.back().role == "tool" &&
+        messages_.back().state == "started" && messages_.back().tool_name == name;
+      if (event.type != "tool_completed" || paired || messages_.empty() || messages_.back().role != "tool")
+        messages_.push_back({ "tool", label, time, state, name, !started && paired ? messages_.back().timestamp : 0 });
+    }
+  }
+  event_sequence_ = (std::max)(event_sequence_, snapshot.next_sequence);
+  const bool draining = snapshot.has_more || snapshot.drain_events;
+  status_ = cancelled ? QStringLiteral("cancelled") : draining ? QStringLiteral("running")
+    : QString::fromStdString(snapshot.status);
+  running_ = draining || status_ == "created" || status_ == "running" || status_ == "waiting_for_approval";
+  if (cancelled) cancel_requested_ = false;
+  if (status_ == "waiting_for_approval") approval_ = snapshot.approval;
+  if (!running_) {
+    partial_.clear();
+    cancel_requested_ = false;
+    if (suggestion_.run_id != active_run_id_.toStdString()) dismissPromptSuggestion();
+    active_run_id_.clear();
+    if (!finished) finished = QDateTime::currentMSecsSinceEpoch();
+    const auto lastUser = std::find_if(messages_.rbegin(), messages_.rend(),
+      [](const auto& m) { return m.role == "user"; });
+    const auto start = lastUser == messages_.rend() ? 0 : lastUser->timestamp;
+    if (status_ == "completed" && !messages_.empty() && messages_.back().role == "assistant") {
+      messages_.back().started_at = start;
+      if (draft_prompt_.isEmpty() && draft_images_.isEmpty() && lastUser != messages_.rend()) {
+        if (suggestion_.finish(lastUser->content)) emit promptSuggestionChanged();
+      } else dismissPromptSuggestion();
+    } else {
+      dismissPromptSuggestion();
+      auto text = QString::fromStdString(snapshot.error);
+      if (cancelled) text = tr("Run cancelled.");
+      else if (text.isEmpty() && status_ != "completed") text = tr("Run failed.");
+      messages_.push_back({ "system", text, finished, status_, {}, start });
+    }
+  }
+  if (!running_ || approval_ || previous != revision_ || before != messages_.size() ||
+      (cancelled && oldStatus != status_))
+    save();
+  if (!running_ && !save_pending_ && model_change_pending_) {
+    reloadModel();
+    return;
+  }
+  if (running_ && cancel_requested_)
+    cancel();
+  else if (running_ && !approval_)
+    poll_timer_.start(draining ? 0 : 120);
+  if (!running_ || before != messages_.size() || oldPartial != partial_ || oldStatus != status_ ||
+      approval_)
+    present();
+}
+
+} // namespace wuwe::runtime

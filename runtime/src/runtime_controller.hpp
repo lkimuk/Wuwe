@@ -1,0 +1,162 @@
+#ifndef WUWE_RUNTIME_CONTROLLER_HPP
+#define WUWE_RUNTIME_CONTROLLER_HPP
+
+#include "runtime_backend.hpp"
+#include "runtime_session_manager.hpp"
+#include "workspace_git.hpp"
+
+#include <QObject>
+#include <QString>
+#include <QTimer>
+#include <QUrl>
+#include <QHash>
+#include <QVariantList>
+#include <cstdint>
+#include <functional>
+#include <memory>
+
+namespace wuwe::runtime {
+
+class controller final : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(QString workspace READ workspace NOTIFY statusChanged)
+  Q_PROPERTY(QString gitBranch READ gitBranch NOTIFY gitBranchChanged)
+  Q_PROPERTY(bool executionEnabled READ executionEnabled NOTIFY statusChanged)
+  Q_PROPERTY(bool workspaceConnected READ workspaceConnected NOTIFY statusChanged)
+  Q_PROPERTY(QString draftPrompt READ draftPrompt WRITE setDraftPrompt NOTIFY draftPromptChanged)
+  Q_PROPERTY(QString promptSuggestion READ promptSuggestion NOTIFY promptSuggestionChanged)
+  Q_PROPERTY(QStringList draftImages READ draftImages NOTIFY draftImagesChanged)
+  Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)
+  Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+  Q_PROPERTY(bool savePending READ savePending NOTIFY savePendingChanged)
+  Q_PROPERTY(bool readPending READ readPending NOTIFY statusChanged)
+  Q_PROPERTY(bool canSubmit READ canSubmit NOTIFY statusChanged)
+  Q_PROPERTY(QString approvalText READ approvalText NOTIFY statusChanged)
+  Q_PROPERTY(bool approved READ approved NOTIFY statusChanged)
+  Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+  Q_PROPERTY(QString operationError READ operationError NOTIFY operationErrorChanged)
+  Q_PROPERTY(QVariantList sessions READ sessions NOTIFY sessionsChanged)
+  Q_PROPERTY(QString activeSessionId READ activeSessionId NOTIFY activeSessionChanged)
+
+public:
+  explicit controller(std::shared_ptr<backend> backend, std::shared_ptr<session_manager> sessions,
+    QObject* parent = nullptr);
+
+  [[nodiscard]] QString draftPrompt() const;
+  void setDraftPrompt(const QString& value);
+  QString promptSuggestion() const { return suggestion_.visible; }
+  void setPromptSuggestionsEnabled(bool enabled);
+  Q_INVOKABLE void dismissPromptSuggestion();
+  void setImageDirectory(const QString& directory);
+  QStringList draftImages() const { return draft_images_; }
+  bool stageImage(const QByteArray& png);
+  Q_INVOKABLE void discardImage(int index);
+  Q_INVOKABLE QUrl imageUrl(const QString& id) const;
+  Q_INVOKABLE QVariantList searchChats(const QString& query) const { return sessions_->search(query); }
+  Q_INVOKABLE bool renameSession(const QString& id, const QString& title);
+  [[nodiscard]] QVariantList messages() const;
+  [[nodiscard]] bool running() const noexcept;
+  [[nodiscard]] QString status() const;
+  [[nodiscard]] QString operationError() const { return operation_error_; }
+  [[nodiscard]] QVariantList sessions() const;
+  [[nodiscard]] QString activeSessionId() const;
+
+  using workspace_factory = std::function<std::shared_ptr<backend>(const QString&, bool)>;
+  void reloadModel();
+  void invalidateServices() { refresh_services_ = true; }
+  void setWorkspaceFactory(workspace_factory factory) { factory_ = std::move(factory); }
+  QString workspace() const { return workspace_; }
+  bool executionEnabled() const { return execution_enabled_; }
+  bool workspaceConnected() const { return workspace_.isEmpty() || backend_ != nullptr; }
+  QString gitBranch() const { return git_.branch(); }
+  Q_INVOKABLE void refreshGitBranch() { git_.refresh(); }
+  Q_INVOKABLE QString workspaceDisplayPath(const QUrl& folder) const;
+  Q_INVOKABLE bool openWorkspace(const QUrl& folder, bool execution, bool fromComposer = false);
+  Q_INVOKABLE bool reconnectWorkspace();
+  Q_INVOKABLE void disconnectWorkspace();
+  bool savePending() const { return save_pending_; }
+  Q_INVOKABLE void retrySave();
+  bool readPending() const { return read_pending_; }
+  Q_INVOKABLE void retryRead();
+  bool canSubmit() const {
+    return !save_pending_ && backend_ && !running_ && active_run_id_.isEmpty();
+  }
+  QString approvalText() const;
+  bool approved() const;
+  Q_INVOKABLE void decide(bool allow);
+  Q_INVOKABLE void submit();
+  Q_INVOKABLE bool editUserMessage(int row, const QString& text);
+  Q_INVOKABLE void cancel();
+  Q_INVOKABLE QString createSession(const QString& title = {}, bool keepDraft = false);
+  Q_INVOKABLE bool selectSession(const QString& id);
+  Q_INVOKABLE bool removeSession(const QString& id);
+
+signals:
+  void gitBranchChanged();
+  void draftPromptChanged();
+  void draftImagesChanged();
+  void promptSuggestionChanged();
+  void messagesChanged();
+  void runningChanged();
+  void savePendingChanged();
+  void statusChanged();
+  void operationErrorChanged();
+  void sessionsChanged();
+  void activeSessionChanged();
+
+private:
+  void restore(bool keepDraft = false);
+  void present();
+  void setOperationError(const QString& message);
+  void save();
+  bool submitPrompt(const QString& prompt, std::size_t keep, bool clearDraft);
+  bool save_pending_ {};
+  bool read_pending_ {};
+  void dispatch(std::function<void(backend&, run_callback)> operation);
+  void applySnapshot(run_snapshot snapshot);
+  void schedulePoll();
+
+  workspace_git git_;
+  workspace_factory factory_;
+  std::shared_ptr<backend> default_backend_;
+  QHash<QString, std::shared_ptr<backend>> connections_;
+  QString workspace_;
+  bool execution_enabled_ {};
+  bool refresh_services_ {};
+  bool model_change_pending_ {};
+  std::shared_ptr<backend> backend_;
+  std::shared_ptr<session_manager> sessions_;
+  QString image_directory_;
+  QStringList draft_images_;
+  void clearImages(bool discard);
+  void removeImages(const QStringList& ids);
+  QString draft_prompt_;
+  bool suggestions_enabled_ = false;
+  struct suggestion_state {
+    std::string run_id;
+    std::optional<std::string> pending;
+    QString visible;
+
+    void receive(const agent::host::host_event& event);
+    bool finish(const QString& question);
+  } suggestion_;
+  std::vector<session_message> messages_;
+  QString partial_;
+  std::optional<agent::host::approval_view> approval_;
+  std::uint64_t generation_ {};
+  bool cancel_requested_ {};
+  bool recovering_ {};
+  QString active_run_id_;
+  // Local errors must never overwrite the durable run status.
+  QString operation_error_;
+  QString status_ { QStringLiteral("ready") };
+  std::uint64_t revision_ { 0 };
+  std::uint64_t event_sequence_ { 0 };
+  QTimer poll_timer_;
+  bool poll_in_flight_ { false };
+  bool running_ { false };
+};
+
+} // namespace wuwe::runtime
+
+#endif // WUWE_RUNTIME_CONTROLLER_HPP

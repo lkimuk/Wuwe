@@ -1,0 +1,70 @@
+#ifndef WUWE_RUNTIME_SESSION_HPP
+#define WUWE_RUNTIME_SESSION_HPP
+
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace wuwe::runtime {
+
+struct session_message {
+  QString role;
+  QString content;
+  qint64 timestamp {};
+  // Public presentation only. Never persist raw tool arguments, outputs or continuation data.
+  QString state;
+  QString tool_name;
+  qint64 started_at {};
+  QStringList image_ids; // Opaque local attachment IDs, never source paths or bytes.
+};
+
+struct session_record {
+  QString id;
+  QString title;
+  QString conversation_id;
+  QString active_run_id;
+  QString status { QStringLiteral("ready") };
+  std::uint64_t revision { 0 };
+  std::uint64_t event_sequence { 0 };
+  std::vector<session_message> messages;
+  QString host_identity;
+  QString workspace;
+  bool execution_enabled {false};
+};
+
+class session_store {
+public:
+  virtual ~session_store() = default;
+  [[nodiscard]] virtual std::vector<session_record> list() const = 0;
+  [[nodiscard]] virtual std::shared_ptr<session_record> load(const QString& id) const = 0;
+  [[nodiscard]] virtual QString lastActiveSessionId() const = 0;
+  virtual void setLastActiveSessionId(const QString& id) = 0;
+  virtual void save(const session_record& session) = 0;
+  virtual void remove(const QString& id) = 0;
+};
+
+class file_session_store final : public session_store {
+public:
+  explicit file_session_store(QString root_directory);
+
+  [[nodiscard]] std::vector<session_record> list() const override;
+  [[nodiscard]] std::shared_ptr<session_record> load(const QString& id) const override;
+  [[nodiscard]] QString lastActiveSessionId() const override;
+  void setLastActiveSessionId(const QString& id) override;
+  void save(const session_record& session) override;
+  void remove(const QString& id) override;
+
+private:
+  QString pathFor(const QString& id) const;
+  static void validateId(const QString& id);
+
+  QString root_directory_;
+};
+
+} // namespace wuwe::runtime
+
+#endif // WUWE_RUNTIME_SESSION_HPP

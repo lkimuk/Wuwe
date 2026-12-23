@@ -1,0 +1,640 @@
+#include "runtime_controller.hpp"
+#include "markdown_renderer.hpp"
+#include "runtime_desktop.hpp"
+#include "runtime_settings.hpp"
+#include "image_attachments.hpp"
+#include <QQuickWindow>
+#include <QQuickItem>
+#include <QKeyEvent>
+#include <QInputMethodEvent>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QPointer>
+#include <QProcess>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QThreadPool>
+#include <cstdlib>
+#include <iostream>
+
+using namespace wuwe::runtime;
+using json = nlohmann::json;
+
+static void check(bool condition, const char* message) {
+  if (!condition)
+    throw std::runtime_error(message);
+}
+
+template<class Predicate>
+void until(Predicate predicate, const char* message) {
+  QElapsedTimer timer;
+  timer.start();
+  while (!predicate()) {
+    check(timer.elapsed() < 12000, message);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    QThread::msleep(2);
+  }
+}
+
+// Exercise the production provider, HTTP transport and streaming parser, not a mock llm_client.
+class endpoint : public QTcpServer {
+public:
+  std::vector<json> requests;
+  QPointer<QTcpSocket> stream;
+  endpoint() {
+    check(listen(QHostAddress::LocalHost), "Cannot bind loopback fixture");
+    connect(this, &QTcpServer::newConnection, this, [this] {
+      auto socket = nextPendingConnection();
+      connect(socket, &QTcpSocket::readyRead, this, [this, socket, input = QByteArray()]() mutable {
+        input += socket->readAll();
+        const auto split = input.indexOf("\r\n\r\n");
+        if (split < 0)
+          return;
+        int size = -1;
+        for (auto header : input.left(split).split('\n'))
+          if (header.toLower().startsWith("content-length:"))
+            size = header.mid(15).trimmed().toInt();
+        if (size < 0 || input.size() < split + 4 + size)
+          return;
+        requests.push_back(json::parse(input.mid(split + 4, size).toStdString()));
+        stream = socket;
+        socket->write(
+          "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n");
+        if (requests.size() == 2) {
+          socket->write(
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"part\"},\"done\":false}\n");
+          return;
+        }
+        if (requests.back()["messages"][0]["role"] == "system" &&
+            requests.back()["messages"][0]["content"].get<std::string>().find("<wuwe-next>") != std::string::npos) {
+          socket->write(R"({"message":{"role":"assistant","content":"Done\n<wuw"},"done":false})" "\n");
+          socket->write(R"({"message":{"role":"assistant","content":"e-next>Check the trace</wuwe-next>"},"done":true})" "\n");
+        } else if (requests.size() == 3 || requests.size() >= 5)
+          socket->write(
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"second\"},\"done\":true}\n");
+        else
+          socket->write(
+            R"({"message":{"role":"assistant","content":"","tool_calls":[{"id":"t1","function":{"name":"local_time","arguments":{}}}]},"done":true})"
+            "\n");
+        socket->disconnectFromHost();
+      });
+    });
+  }
+};
+
+int main(int argc, char** argv) {
+  QGuiApplication app(argc, argv);
+  try {
+    QTemporaryDir temp;
+    check(temp.isValid(), "Missing temporary directory");
+    // Explicit opt-in only. Normal CTest never uses the operator's provider.
+    if (argc == 2 && QByteArray(argv[1]) == "--live") {
+      auto host = desktop_backend(temp.path());
+      auto sessions = std::make_shared<session_manager>(
+        std::make_shared<file_session_store>(temp.path() + "/sessions"));
+      controller ui(host, sessions);
+      for (const auto& prompt : { "Reply only with the word ORCHID. Do not use tools.",
+             "Repeat the word from your previous answer in uppercase. Do not use tools." }) {
+        ui.setDraftPrompt(prompt);
+        ui.submit();
+        QElapsedTimer timer;
+        timer.start();
+        while (ui.running() && timer.elapsed() < 90000) {
+          QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+          QThread::msleep(5);
+        }
+        check(ui.status() == "completed", "Live provider did not complete");
+        const auto message = ui.messages().last().toMap();
+        check(message["role"] == "assistant" && message["content"].toString().contains("ORCHID"),
+          "Live context check failed");
+        std::cout << "Live turn verified: ORCHID\n";
+      }
+      return 0;
+    }
+    if (argc == 3 && QByteArray(argv[1]) == "--interrupt") {
+      const auto root = QString::fromLocal8Bit(argv[2]);
+      auto sessions =
+        std::make_shared<session_manager>(std::make_shared<file_session_store>(root + "/sessions"));
+      controller child(desktop_backend(root), sessions);
+      child.setDraftPrompt("first");
+      child.submit();
+      until([&] { return !child.approvalText().isEmpty(); }, "Child did not suspend");
+      check(child.createSession().isEmpty(), "Switched while suspended");
+      std::_Exit(0); // No destructors: verify recovery from the committed state alone.
+    }
+    endpoint server;
+    qputenv("WUWE_RUNTIME_PROVIDER", "Ollama");
+    qputenv("WUWE_RUNTIME_MODEL", "runtime-test");
+    qputenv("WUWE_RUNTIME_BASE_URL", "http://127.0.0.1:" + QByteArray::number(server.serverPort()));
+    qputenv("NO_PROXY", "127.0.0.1");
+    const auto directory = temp.path() + "/sessions";
+    const auto open = [&] {
+      return std::make_unique<controller>(desktop_backend(temp.path()),
+        std::make_shared<session_manager>(std::make_shared<file_session_store>(directory)));
+    };
+    QProcess child;
+    child.setProcessChannelMode(QProcess::ForwardedChannels);
+    child.start(app.applicationFilePath(), { "--interrupt", temp.path() });
+    until([&] { return child.state() == QProcess::NotRunning; }, "Child failed to exit");
+    check(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0, "Child failed");
+    qputenv("WUWE_RUNTIME_MODEL", "different-model");
+    auto ui = open();
+    check(!ui->canSubmit() && !ui->running(), "Mismatched configuration lost pending run");
+    ui.reset();
+    qputenv("WUWE_RUNTIME_MODEL", "runtime-test");
+    ui = open();
+    until([&] { return !ui->approvalText().isEmpty(); }, "Restart lost approval");
+    check(ui->approvalText().contains("local_time"), "Missing local_time approval");
+    check(server.requests.size() == 1 && server.requests[0].at("tools").size() == 3 &&
+            server.requests[0].at("stream") == true,
+      "Default tool catalog or streaming missing");
+    check(ui->createSession().isEmpty(), "Switched while suspended");
+    QFile session(directory + "/" + ui->activeSessionId() + ".json");
+    check(session.open(QIODevice::ReadOnly) && !session.readAll().contains("continuation"),
+      "Unsafe session data");
+    session.close();
+    MarkdownRenderer markdown;
+    const auto blocks = markdown.renderBlocks(
+      "## Title\n\n```python\nx = 1  # keep comment\n```\n\n| A | B |\n| --- | --- |\n| one | two |", true);
+    check(blocks.size() == 3 && blocks[0].toMap()["type"] == "html" &&
+            blocks[1].toMap()["type"] == "code" &&
+            blocks[1].toMap()["code"] == "x = 1  # keep comment" && blocks[2].toMap()["type"] == "table",
+      "Missing structured Markdown blocks");
+    const auto paragraph = markdown.renderBlocks("Normal **bold** and `code` ~~removed~~ www.example.org", true)
+      .first().toMap()["html"].toString();
+    check(paragraph.contains("font-size: 13px") && paragraph.contains("<code>code</code>") &&
+      paragraph.contains("<del>removed</del>") && paragraph.contains("href=\"http://www.example.org\""),
+      "Missing cmark-gfm styling, strikethrough or autolink");
+    const auto tasks = markdown.renderBlocks("- [x] done\n- [ ] pending", false).first().toMap()["html"].toString();
+    check(tasks.contains(QChar(0x2611)) && tasks.contains(QChar(0x2610)), "Task state lost in Qt rich text");
+    const auto images = markdown.renderBlocks(
+      "![a](file:///test.png) ![b](https://example.invalid/test.png) <img src='test.png'> "
+      "[![nested](https://example.invalid/nested.png)](https://example.org) `x < y`", false);
+    const auto safeHtml = images.first().toMap()["html"].toString();
+    check(!safeHtml.contains("<img", Qt::CaseInsensitive) && safeHtml.count("[image]") == 3 &&
+      !safeHtml.contains("test.png") && safeHtml.contains("<code>x &lt; y</code>"),
+      "Markdown exposed an image resource or lost escaped code");
+    ui->setImageDirectory(temp.filePath("images"));
+    ImageAttachments attachments(*ui);
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("imageAttachments", &attachments);
+    engine.rootContext()->setContextProperty("markdownRenderer", &markdown);
+    engine.rootContext()->setContextProperty("desktopLayoutUrl", QUrl::fromLocalFile(temp.filePath("desktop.ini")));
+    engine.rootContext()->setContextProperty("runtime", ui.get());
+    engine.rootContext()->setContextProperty("extensionPanels", QVariantList{});
+    engine.load(QUrl::fromLocalFile(QString::fromLocal8Bit(argv[1])));
+    check(!engine.rootObjects().isEmpty(), "QML failed to load");
+    auto click = [&](const char* name) {
+      auto button = engine.rootObjects().first()->findChild<QObject*>(name);
+      check(button && button->property("visible").toBool() &&
+              QMetaObject::invokeMethod(button, "clicked"),
+        "Approval button not usable");
+    };
+    auto list = engine.rootObjects().first()->findChild<QObject*>("agentChatList");
+    check(list && !ui->editUserMessage(0, "blocked"), "Allowed editing during approval");
+    click("approveTool");
+    until(
+      [&] { return ui->messages().last().toMap()["content"] == "part"; }, "No incremental output");
+    check(ui->running() && server.requests.at(1).at("messages").back().at("role") == "tool",
+      "Missing tool result");
+    server.stream->write(
+      "{\"message\":{\"role\":\"assistant\",\"content\":\"ial\"},\"done\":true}\n");
+    server.stream->disconnectFromHost();
+    until([&] { return !ui->running(); }, "No final answer");
+    check(ui->messages().size() == 4 && ui->messages().last().toMap()["content"] == "partial",
+      "Duplicate or missing transcript");
+    ui->setDraftPrompt("next");
+    ui->submit();
+    until([&] { return !ui->running(); }, "Second turn incomplete");
+    const auto& history = server.requests.at(2).at("messages");
+    check(history.size() == 3 && history[0]["content"] == "first" &&
+            history[1]["content"] == "partial" && history[2]["content"] == "next",
+      "Invalid multi-turn request");
+    const auto original = ui->activeSessionId();
+    ui->createSession();
+    ui->setDraftPrompt("other");
+    ui->submit();
+    until([&] { return !ui->approvalText().isEmpty(); }, "Missing second review");
+    check(server.requests.at(3).at("messages").size() == 1, "Session history leaked");
+    click("denyTool");
+    until([&] { return !ui->running(); }, "Denial did not finish");
+    check(ui->status() == "failed" && server.requests.size() == 4, "Denied call resumed");
+    check(ui->selectSession(original) && ui->messages().last().toMap()["content"] == "second",
+      "Session switch lost answer");
+    check(list->property("count").toInt() == 4 && !ui->editUserMessage(1, "tool") &&
+            !ui->editUserMessage(3, "answer") && !ui->editUserMessage(0, " "),
+      "Invalid grouped transcript or message editing guards");
+    ui->setDraftPrompt("unsent");
+    check(QMetaObject::invokeMethod(list, "beginEditMessage", Q_ARG(QVariant, 2), Q_ARG(QVariant, "next")) &&
+            list->setProperty("editingMessageText", "replacement") &&
+            QMetaObject::invokeMethod(list, "saveEditedMessage"), "Inline edit unavailable");
+    until([&] { return !ui->running(); }, "Edit did not finish");
+    check(server.requests.size() == 5 && server.requests.back()["messages"].size() == 3 &&
+            server.requests.back()["messages"].back()["content"] == "replacement" &&
+            ui->draftPrompt() == "unsent", "Edited prompt leaked stale history or discarded draft");
+    const auto restored = open()->messages();
+    check(restored.size() == 6 && restored[4].toMap()["content"] == "replacement" &&
+            restored[5].toMap()["timestamp"].toLongLong() > 0, "Edited turn or time lost on reopen");
+    qputenv("WUWE_RUNTIME_MODEL", "another-model");
+    auto other = open();
+    check(other->canSubmit() && other->activeSessionId() == ui->activeSessionId(),
+      "Reopened conversation locked after model change");
+    auto profile = provider_settings::environment();
+    profile.profileId = "saved";
+    ui->setWorkspaceFactory([&](const QString& folder, bool execution) {
+      return configured_backend(profile, temp.path(), folder, execution, nullptr, nullptr);
+    });
+    ui->reloadModel();
+    auto send = engine.rootObjects().first()->findChild<QObject*>("sendMessage");
+    check(send && send->property("enabled").toBool() && ui->draftPrompt() == "unsent" &&
+      ui->operationError().isEmpty(), "Model change blocked sending or lost draft");
+    click("sendMessage");
+    until([&] { return !ui->running(); }, "Continuation incomplete");
+    check(server.requests.size() == 6 && server.requests.back()["model"] == "another-model" &&
+      server.requests.back()["messages"].size() == 5, "Direct continuation lost context");
+    ui->setDraftPrompt("same profile");
+    profile.model = "third-model";
+    ui->reloadModel();
+    check(send->property("enabled").toBool(), "Switch disabled send");
+    click("sendMessage");
+    until([&] { return !ui->running(); }, "Switched chat did not finish");
+    check(server.requests.size() == 7 && server.requests.back()["model"] == "third-model" &&
+      server.requests.back()["messages"].size() == 7, "Send button did not continue on new model");
+    auto legacy = std::make_shared<session_manager>(
+      std::make_shared<file_session_store>(temp.filePath("legacy")));
+    legacy->updateActive([](session_record& record) {
+      record.messages = {{"user", "private"}, {"assistant", "answer"}};
+    });
+    controller legacyChat(desktop_backend(temp.path()), legacy);
+    legacyChat.setDraftPrompt("follow up");
+    legacyChat.submit();
+    until([&] { return !legacyChat.running(); }, "Legacy chat did not finish");
+    check(server.requests.size() == 8 && server.requests.back()["messages"].size() == 3 &&
+      server.requests.back()["messages"][0]["content"] == "private", "Legacy conversation lost history");
+    check(attachments.filters().first().contains("*.png") && attachments.filters().first().contains("*.jpg"),
+      "Missing supported image filters");
+    const auto imageChat = ui->createSession();
+    QImage picture(120, 90, QImage::Format_RGB32);
+    picture.fill(QColor("#3279c2"));
+    picture.setText("Comment", "private image metadata");
+    const auto path = temp.filePath("source.png");
+    check(picture.save(path) && !attachments.addFile(QUrl("https://example.invalid/remote.png")).isEmpty() &&
+      !attachments.addFile(QUrl::fromLocalFile(session.fileName())).isEmpty(), "Accepted invalid or remote image");
+    check(attachments.addFile(QUrl::fromLocalFile(path)).isEmpty(), "Cannot attach local PNG");
+    const auto removed = ui->imageUrl(ui->draftImages().first()).toLocalFile();
+    ui->discardImage(0);
+    check(!QFile::exists(removed) && ui->draftImages().isEmpty(), "Discarded draft image remains");
+    if (QGuiApplication::platformName() == "offscreen") {
+      // Only touch the isolated platform clipboard, never the user's clipboard.
+      QGuiApplication::clipboard()->setImage(picture);
+      auto input = engine.rootObjects().first()->findChild<QQuickItem*>("agentPrompt");
+      check(input && attachments.hasClipboardImage(), "Test clipboard unavailable");
+      input->forceActiveFocus();
+      QKeyEvent paste(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
+      QCoreApplication::sendEvent(input, &paste);
+      check(ui->draftImages().size() == 1, "Ctrl+V did not attach clipboard image");
+      ui->discardImage(0);
+    }
+    for (int i = 0; i < 8; ++i)
+      check(attachments.addFile(QUrl::fromLocalFile(path)).isEmpty(), "Cannot stage image");
+    check(!attachments.addFile(QUrl::fromLocalFile(path)).isEmpty(), "Image count limit not enforced");
+    while (ui->draftImages().size() > 1) ui->discardImage(1);
+    const auto staged = ui->imageUrl(ui->draftImages().first()).toLocalFile();
+    ui->reloadModel();
+    check(ui->draftImages().size() == 1 && send->property("enabled").toBool(), "Image-only send disabled");
+    click("sendMessage");
+    until([&] { return !ui->running(); }, "Image submission incomplete");
+    check(ui->status() == "completed" && ui->draftImages().isEmpty() && server.requests.size() == 9,
+      "Image submission failed");
+    const auto& sent = server.requests.back().at("messages").back();
+    const auto png = QByteArray::fromBase64(QByteArray::fromStdString(sent.at("images").at(0).get<std::string>()));
+    const auto decoded = QImage::fromData(png);
+    check(decoded.size() == picture.size() && decoded.pixelColor(0, 0) == picture.pixelColor(0, 0) &&
+      !png.contains("private image metadata"), "Wrong image pixels or leaked metadata");
+    QFile saved(directory + "/" + imageChat + ".json");
+    check(saved.open(QIODevice::ReadOnly), "Image session missing");
+    const auto stored = saved.readAll();
+    saved.close();
+    check(stored.contains("imageIds") && !stored.contains("source.png") && !stored.contains("iVBOR"), "Unsafe image history");
+    auto window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+    auto findVisible = [](auto&& self, QQuickItem* item, const QString& name) -> QQuickItem* {
+      if (item->objectName() == name && item->isVisible() && item->opacity() > 0) return item;
+      for (auto child : item->childItems())
+        if (auto match = self(self, child, name)) return match;
+      return nullptr;
+    };
+    auto outline = window->findChild<QQuickItem*>("agentConversationOutline");
+    auto rail = window->findChild<QQuickItem*>("conversationOutlineRail");
+    check(outline && rail && outline->isVisible() && rail->property("count").toInt() == 1,
+      "Single image turn missing from conversation outline");
+    auto sidebar = window->findChild<QQuickItem*>("chatHistoryList");
+    check(sidebar, "Missing chat history");
+    auto visible = [&](const QString& name) { return findVisible(findVisible, sidebar, name); };
+    auto focusRow = [&](const QString& name) {
+      window->requestActivate();
+      QCoreApplication::processEvents();
+      until([&] { return visible(name); }, "Sidebar row missing");
+      auto row = visible(name);
+      row->forceActiveFocus(Qt::TabFocusReason);
+      check(row->hasActiveFocus(), "Sidebar keyboard focus lost");
+    };
+    focusRow("historyChat-" + imageChat);
+    auto more = visible("chatActions");
+    check(more && QMetaObject::invokeMethod(more, "clicked"), "Conversation actions missing");
+    auto menu = more->findChild<QObject*>("chatActionsMenu");
+    check(menu && menu->property("visible").toBool(), "Action menu did not open");
+    auto rename = menu->findChild<QObject*>("renameChat");
+    check(rename && QMetaObject::invokeMethod(rename, "clicked"), "Cannot trigger rename");
+    until([&]{ return findVisible(findVisible, window->contentItem(), "chatTitleEditor"); }, "Rename editor did not open");
+    auto editor = findVisible(findVisible, window->contentItem(), "chatTitleEditor");
+    editor->setProperty("text", "Screenshot");
+    QMetaObject::invokeMethod(editor, "accepted");
+    check(ui->activeSessionId() == imageChat && ui->searchChats("screenshot").size() == 1 &&
+      !ui->searchChats("replacement").isEmpty(), "Rename or message search failed");
+    auto reopened = open();
+    check(reopened->messages().first().toMap()["imageIds"].toStringList().size() == 1, "Image lost on reopen");
+    click("searchChats");
+    auto search = engine.rootObjects().first()->findChild<QQuickWindow*>("agentConversationSearchWindow");
+    check(search && search->isVisible(), "Search window did not open");
+    auto query = search->findChild<QObject*>("queryField");
+    check(query && query->setProperty("text", "screenshot") && QMetaObject::invokeMethod(query, "accepted") &&
+      !search->isVisible() && ui->activeSessionId() == imageChat, "Search result did not open");
+    ui->setDraftPrompt("text after image");
+    click("sendMessage");
+    until([&] { return !ui->running(); }, "Follow-up incomplete");
+    check(server.requests.size() == 10 && server.requests.back()["messages"].size() == 3 &&
+      server.requests.back().dump().find("iVBOR") == std::string::npos,
+      "Historical image sent again");
+    check(rail->property("count").toInt() == 2, "Short conversation outline missing turns");
+    const auto jump = [&](int index) {
+      auto tick = findVisible(findVisible, rail, "conversationOutlineTurn" + QString::number(index));
+      check(tick && QMetaObject::invokeMethod(tick, "clicked"), "Cannot click outline turn");
+      check(outline->property("activeIndex").toInt() == index, "Outline selection not updated");
+    };
+    jump(1);
+    for (int i = 0; i < 4; ++i) {
+      ui->setDraftPrompt(QStringLiteral("Turn %1").arg(i));
+      ui->submit();
+      until([&] { return !ui->running(); }, "Long conversation did not finish");
+    }
+    until([&] { return rail->property("count").toInt() == 6 && !list->property("layoutPending").toBool() &&
+      list->property("contentY").toReal() > 0; }, "Long conversation missing navigation marks");
+    jump(0);
+    check(list->property("contentY").toReal() <= 11 && !list->property("followingTail").toBool(),
+      "Jump to first turn did not stop tail tracking");
+    jump(3);
+    check(list->property("navigationRow").toInt() == 6 && list->property("contentY").toReal() > 100,
+      "Jump to a middle turn did not scroll");
+    check(QMetaObject::invokeMethod(list, "cancelJump") && list->property("navigationRow").toInt() == -1,
+      "Manual scrolling did not release navigation");
+    check(ui->removeSession(imageChat) && !QFile::exists(staged), "Image not removed with chat");
+    check(!ui->createSession().isEmpty() && !outline->isVisible(), "Empty chat retained an old outline");
+
+    // ReArk's composer contract: ghost text is separate from the draft and never submits.
+    ui->setPromptSuggestionsEnabled(true);
+    auto input = window->findChild<QQuickItem*>("agentPrompt");
+    auto hint = window->findChild<QQuickItem*>("agentPromptHint");
+    check(input && hint, "Suggestion controls missing");
+    const auto askForHint = [&] {
+      const auto previous = server.requests.size();
+      ui->setDraftPrompt("Inspect this");
+      ui->submit();
+      until([&] { return !ui->running(); }, "Suggestion turn stalled");
+      check(server.requests.size() == previous + 1 && hint->isVisible() &&
+        hint->property("text") == "Check the trace" && !send->property("enabled").toBool() &&
+        ui->draftPrompt().isEmpty() && ui->messages().last().toMap()["content"] == "Done",
+        "Suggestion caused another call, became a draft, or leaked into the transcript");
+      for (const auto& message : server.requests.back()["messages"])
+        if (message["role"] == "assistant") check(message["content"] == "Done", "Hint entered history");
+    };
+    auto press = [&](int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+      QKeyEvent event(QEvent::KeyPress, key, modifiers);
+      QCoreApplication::sendEvent(input, &event);
+      QCoreApplication::processEvents();
+    };
+    askForHint();
+    input->forceActiveFocus();
+    press(Qt::Key_Right, Qt::ShiftModifier);
+    check(ui->draftPrompt().isEmpty(), "Modified arrow accepted hint");
+    QInputMethodEvent composition(QStringLiteral("ni"), {});
+    QCoreApplication::sendEvent(input, &composition);
+    press(Qt::Key_Right);
+    check(!hint->isVisible() && ui->draftPrompt().isEmpty(), "IME arrow accepted hint");
+    QInputMethodEvent clearComposition;
+    QCoreApplication::sendEvent(input, &clearComposition);
+    press(Qt::Key_Right);
+    check(ui->draftPrompt() == "Check the trace" && !ui->running() && !hint->isVisible() &&
+      input->property("cursorPosition").toInt() == ui->draftPrompt().size(), "Right did not just insert");
+    check(QMetaObject::invokeMethod(input, "undo") && ui->draftPrompt().isEmpty() && !hint->isVisible(),
+      "Suggestion acceptance was not undoable");
+    askForHint();
+    press(Qt::Key_Escape);
+    check(ui->promptSuggestion().isEmpty() && ui->draftPrompt().isEmpty(), "Escape did not dismiss");
+    askForHint();
+    check(attachments.addFile(QUrl::fromLocalFile(path)).isEmpty() && ui->promptSuggestion().isEmpty(),
+      "Attachment did not dismiss suggestion");
+    ui->discardImage(0);
+    askForHint();
+    check(!ui->createSession().isEmpty() && ui->promptSuggestion().isEmpty(), "Hint crossed chats");
+    ui->setPromptSuggestionsEnabled(false);
+
+    QTemporaryDir projects;
+    const auto folder = projects.filePath("first/demo #1");
+    const auto otherFolder = projects.filePath("second/demo #1");
+    check(QDir().mkpath(folder) && QDir().mkpath(otherFolder), "Cannot create project fixtures");
+    const auto projectUrl = QUrl::fromLocalFile(QFileInfo(folder).canonicalFilePath());
+    check(visible("openProject"), "Project picker missing");
+    const auto regularRows = sidebar->property("count").toInt() - 1; // Exclude the empty-state shortcut.
+    auto projectButton = window->findChild<QQuickItem*>("composerProject");
+    auto branchLabel = window->findChild<QQuickItem*>("composerGitBranch");
+    auto connection = window->findChild<QQuickItem*>("composerConnection");
+    check(projectButton && projectButton->isVisible() && connection && !connection->isVisible() &&
+      branchLabel && !branchLabel->isVisible(), "Ordinary chat shows a stale workspace");
+    const auto emptyId = ui->activeSessionId();
+    ui->setDraftPrompt("unfinished draft");
+    check(attachments.addFile(QUrl::fromLocalFile(path)).isEmpty(), "Cannot stage a project attachment");
+    const auto draft = ui->draftImages();
+    check(!ui->openWorkspace(QUrl::fromLocalFile(projects.filePath("missing")), false, true) &&
+      ui->activeSessionId() == emptyId && ui->workspace().isEmpty() && ui->draftImages() == draft,
+      "Failed project selection changed the draft");
+    check(ui->openWorkspace(projectUrl, false, true) && ui->activeSessionId() == emptyId &&
+      ui->draftPrompt() == "unfinished draft" && ui->draftImages() == draft && connection->isVisible() &&
+      projectButton->property("text") == "demo #1", "Composer project selection lost the empty chat or draft");
+    ui->discardImage(0);
+    const auto firstChat = ui->activeSessionId();
+    check(ui->renameSession(firstChat, "First project chat"), "Cannot name project chat");
+    focusRow("projectRow");
+    check(visible("newProjectChat") && visible("projectActions"), "Keyboard focus did not reveal project actions");
+    check(QMetaObject::invokeMethod(visible("newProjectChat"), "clicked"), "Project add failed");
+    auto permission = window->findChild<QObject*>("workspacePermission");
+    check(permission && permission->property("visible").toBool() &&
+      permission->property("folder").toUrl() == projectUrl && ui->activeSessionId() == firstChat,
+      "Project chat bypassed confirmation or targeted another directory");
+    auto execution = permission->findChild<QQuickItem*>("workspaceExecution");
+    auto warning = permission->findChild<QQuickItem*>("workspaceCommandWarning");
+    check(execution && warning && !execution->property("checked").toBool() && !warning->isVisible() &&
+      permission->property("folderName") == "demo #1" &&
+      permission->property("displayPath").toString() == QDir::toNativeSeparators(projectUrl.toLocalFile()),
+      "Project consent should show the decoded local path and default to files only");
+    check(execution->setProperty("checked", true) && warning->isVisible() &&
+      QMetaObject::invokeMethod(permission->findChild<QObject*>("cancelWorkspace"), "clicked") &&
+      ui->activeSessionId() == firstChat && !ui->executionEnabled(), "Cancel granted access or switched projects");
+    focusRow("projectRow");
+    check(QMetaObject::invokeMethod(visible("newProjectChat"), "clicked") && !execution->property("checked").toBool() &&
+      !warning->isVisible(), "Command consent leaked into the next project dialog");
+    check(QMetaObject::invokeMethod(permission->findChild<QObject*>("confirmWorkspace"), "clicked") &&
+      ui->workspace() == projectUrl.toLocalFile() &&
+      !ui->executionEnabled() && ui->activeSessionId() != firstChat && ui->messages().isEmpty(),
+      "Project chat did not open independently");
+    check(sidebar->property("count").toInt() == regularRows + 3, "Two chats should share one project row");
+    for (int i = 0; i < 4; ++i) check(ui->openWorkspace(projectUrl, false), "Cannot add chat to project");
+    until([&] { return visible("projectShowMore"); }, "Long project was not shortened");
+    check(!visible("historyChat-" + firstChat) && QMetaObject::invokeMethod(visible("projectShowMore"), "clicked"),
+      "Cannot expand long project");
+    until([&] { return visible("historyChat-" + firstChat); }, "Show more lost older chat");
+    check(QMetaObject::invokeMethod(visible("projectRow"), "clicked") &&
+      sidebar->property("count").toInt() == regularRows + 1, "Project collapse hid ordinary chats or left children");
+    click("searchChats");
+    check(query->setProperty("text", "First project chat") && QMetaObject::invokeMethod(query, "accepted") &&
+      ui->activeSessionId() == firstChat, "Search cannot open collapsed project chat");
+    until([&] { return visible("historyChat-" + firstChat); }, "Search did not reveal the project chat");
+    auto menuAction = [&](const QString& rowName, bool project, const QString& action) {
+      focusRow(rowName);
+      auto trigger = visible(project ? "projectActions" : "chatActions");
+      check(trigger && QMetaObject::invokeMethod(trigger, "clicked"), "Cannot open history menu");
+      auto item = trigger->findChild<QObject*>(action);
+      check(item && item->property("visible").toBool() && QMetaObject::invokeMethod(item, "clicked"),
+        "Missing history action");
+      QCoreApplication::processEvents();
+    };
+    const auto chatRow = "historyChat-" + firstChat;
+    menuAction("projectRow", true, "renameProject");
+    until([&] { return visible("projectTitleEditor"); }, "Project rename editor missing");
+    auto name = visible("projectTitleEditor");
+    check(name->setProperty("text", "Sample project") && QMetaObject::invokeMethod(name, "accepted"), "Cannot rename project");
+    until([&] { return visible("projectRow") && visible("projectRow")->property("text") == "Sample project"; },
+      "Project alias missing");
+    check(ui->workspace() == projectUrl.toLocalFile() && QDir(folder).exists() &&
+      projectButton->property("text") == "Sample project", "Project alias and composer diverged");
+    menuAction(chatRow, false, "pinChat");
+    until([&] { return visible(chatRow) && visible(chatRow)->property("pinned").toBool(); }, "Pinned chat missing");
+    check(sidebar->property("count").toInt() == regularRows + 8, "Pinned chat duplicated in project");
+    menuAction(chatRow, false, "pinChat");
+    menuAction("projectRow", true, "hideProject");
+    check(!visible("projectRow") && visible("showHiddenProjects") && ui->searchChats("First project chat").size() == 1,
+      "Hiding a project lost history or left the row visible");
+    check(QMetaObject::invokeMethod(visible("showHiddenProjects"), "clicked"), "Cannot show hidden projects");
+    menuAction("projectRow", true, "hideProject");
+    check(ui->openWorkspace(QUrl::fromLocalFile(otherFolder), false) &&
+      sidebar->property("count").toInt() == regularRows + 10, "Same-name folders merged");
+    const auto lastChat = ui->activeSessionId();
+    menuAction(chatRow, false, "toggleUnread");
+    check(visible(chatRow) && visible(chatRow)->property("unread").toBool(), "Unread marker missing");
+    check(QMetaObject::invokeMethod(visible(chatRow), "clicked") && ui->activeSessionId() == firstChat,
+      "Cannot select unread chat");
+    until([&] { return visible(chatRow) && !visible(chatRow)->property("unread").toBool(); },
+      "Opening a conversation did not clear its unread mark");
+    check(ui->selectSession(lastChat), "Cannot return to second project");
+    menuAction("projectRow", true, "pinProject");
+    until([&] { return visible("projectRow") && visible("projectRow")->property("pinned").toBool(); },
+      "Cannot pin project");
+    auto restarted = open();
+    check(restarted->activeSessionId() == lastChat && !restarted->workspaceConnected(),
+      "Project access was silently restored on restart");
+    click("newChat");
+    check(ui->workspace().isEmpty() && ui->removeSession(lastChat) &&
+      sidebar->property("count").toInt() == regularRows + 8, "Removed project lingered or global chat inherited a workspace");
+    menuAction("projectRow", true, "pinProject");
+    menuAction(chatRow, false, "pinChat");
+    menuAction(chatRow, false, "toggleUnread");
+    check(visible("projectRow") && QMetaObject::invokeMethod(visible("projectRow"), "clicked"), "Cannot fold pinned project");
+    delete window; // Flush QtCore.Settings to the isolated desktop.ini before recreating the UI.
+    engine.load(QUrl::fromLocalFile(QString::fromLocal8Bit(argv[1])));
+    check(!engine.rootObjects().isEmpty(), "Cannot reopen the desktop");
+    window = qobject_cast<QQuickWindow*>(engine.rootObjects().last());
+    sidebar = window->findChild<QQuickItem*>("chatHistoryList");
+    until([&] { return visible("projectRow") && visible(chatRow); }, "Pinned rows not restored");
+    check(visible("projectRow")->property("text") == "Sample project" &&
+      visible("projectRow")->property("pinned").toBool() && !visible("projectRow")->property("open").toBool() &&
+      visible(chatRow)->property("pinned").toBool() && visible(chatRow)->property("unread").toBool(),
+      "Project and conversation preferences did not survive a desktop restart");
+    auto searchButton = window->findChild<QQuickItem*>("searchChats");
+    check(searchButton && QMetaObject::invokeMethod(searchButton, "clicked"), "Search missing after restart");
+    search = window->findChild<QQuickWindow*>("agentConversationSearchWindow");
+    check(search && search->isVisible(), "Search window missing after restart");
+    query = search->findChild<QObject*>("queryField");
+    check(query && query->setProperty("text", "sample PROJECT") && QMetaObject::invokeMethod(query, "accepted") &&
+      !search->isVisible() && ui->workspace() == projectUrl.toLocalFile(), "Project alias search failed");
+
+    // The composer changes scope without moving history or reusing approvals.
+    ui->setDraftPrompt("carry only this draft");
+    click("composerProject");
+    click("leaveProject");
+    const auto ordinary = ui->activeSessionId();
+    check(ui->workspace().isEmpty() && ui->draftPrompt() == "carry only this draft", "Leaving project lost draft");
+    click("composerProject");
+    auto options = window->findChild<QQuickItem*>("composerProjects");
+    until([&] { return options && findVisible(findVisible, options, "composerProjectOption_0"); }, "Project menu empty");
+    auto option = findVisible(findVisible, options, "composerProjectOption_0");
+    check(option->property("text") == "Sample project" && QMetaObject::invokeMethod(option, "clicked"),
+      "Composer failed to reuse the sidebar alias");
+    permission = window->findChild<QObject*>("workspacePermission");
+    check(permission->property("visible").toBool() && ui->workspace().isEmpty() &&
+      QMetaObject::invokeMethod(permission, "accept") && ui->activeSessionId() == ordinary &&
+      ui->workspace() == projectUrl.toLocalFile() && ui->draftPrompt() == "carry only this draft",
+      "Composer did not apply selected folder with explicit confirmation");
+    check(ui->selectSession(original) && !ui->messages().isEmpty(), "Previous chat missing");
+    ui->setDraftPrompt("new project question");
+    check(ui->openWorkspace(projectUrl, false, true) && ui->activeSessionId() != original && ui->messages().isEmpty() &&
+      ui->draftPrompt() == "new project question", "Existing chat was silently reassigned or history leaked");
+
+    if (!QStandardPaths::findExecutable("git").isEmpty()) {
+      // Only touch the temporary fixture. Git resolves a worktree pointer from a nested folder.
+      const auto gitDir = projects.filePath("metadata");
+      check(QDir().mkpath(gitDir + "/objects") && QDir().mkpath(gitDir + "/refs"), "Cannot create Git fixture");
+      const auto write = [](const QString& fileName, const QByteArray& contents) {
+        QSaveFile file(fileName);
+        check(file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size() && file.commit(),
+          "Cannot update Git fixture");
+      };
+      write(gitDir + "/HEAD", "ref: refs/heads/feature/runtime\n");
+      write(projects.filePath("first/.git"), "gitdir: ../metadata\n");
+      ui->refreshGitBranch();
+      branchLabel = window->findChild<QQuickItem*>("composerGitBranch");
+      until([&] { return branchLabel->isVisible() && branchLabel->property("text") == "feature/runtime"; },
+        "Git branch missing in composer");
+      write(gitDir + "/HEAD", "ref: refs/heads/feature/changed\n");
+      until([&] { return ui->gitBranch() == "feature/changed"; }, "Atomic checkout did not refresh Git branch");
+      write(gitDir + "/HEAD", "0123456789abcdef0123456789abcdef01234567\n");
+      until([&] { return ui->gitBranch().endsWith("0123456789"); }, "Detached HEAD missing");
+      click("composerConnection");
+      click("disconnectProject");
+      check(!ui->workspaceConnected() && !branchLabel->isVisible() && ui->gitBranch().isEmpty(),
+        "Stale branch shown after disconnect");
+      click("composerConnection");
+      execution = permission->findChild<QQuickItem*>("workspaceExecution");
+      check(permission->property("visible").toBool() && permission->property("reconnecting").toBool() &&
+        permission->property("displayPath").toString() == QDir::toNativeSeparators(ui->workspace()) &&
+        execution && !execution->isEnabled() && !execution->property("checked").toBool() &&
+        QMetaObject::invokeMethod(permission, "accept"), "Reconnect did not preserve the saved permissions");
+      check(ui->openWorkspace(QUrl::fromLocalFile(otherFolder), false, true), "Cannot select non-Git project");
+      QThreadPool::globalInstance()->waitForDone();
+      QCoreApplication::processEvents();
+      check(ui->gitBranch().isEmpty() && !branchLabel->isVisible(), "Late Git response crossed projects");
+    }
+    return 0;
+  }
+  catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}

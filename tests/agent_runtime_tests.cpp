@@ -499,6 +499,32 @@ public:
   }
 };
 
+class legacy_key_provider {
+public:
+  std::vector<agent::tools::tool_descriptor> descriptors() const {
+    agent::tools::tool_descriptor descriptor {
+      .name = "legacy_key_tool",
+      .description = "Legacy provider without idempotency-key support.",
+      .input_schema = { { "type", "object" } },
+      .output_schema = { { "type", "object" } },
+      .idempotency = agent::tools::tool_idempotency::idempotent_with_key,
+    };
+    descriptor.retry.max_attempts = 2;
+    descriptor.retry.initial_backoff = std::chrono::milliseconds::zero();
+    descriptor.retry.maximum_backoff = std::chrono::milliseconds::zero();
+    return { descriptor };
+  }
+
+  std::vector<llm_tool> tools() const {
+    return { descriptors().front().model_tool() };
+  }
+
+  llm_tool_result invoke(const std::string&, const std::string&) const {
+    return { .content = "unused" };
+  }
+};
+
+
 void test_public_tool_api_supports_names_schema_and_parse() {
   const auto tool = make_llm_tool<echo_text>();
   require(tool.name == "echo_text",
@@ -567,6 +593,92 @@ void test_composite_tool_provider_preserves_stop_token() {
     "composite provider should preserve stop_token for child providers");
 }
 
+void test_callback_composition_preserves_order_and_short_circuiting() {
+  std::vector<std::string> events;
+  llm_agent_callbacks first;
+  first.on_tool_start = [&](const llm_tool_call&) { events.push_back("first"); };
+  first.prepare_tool_call = [](const llm_tool_call& call) {
+    auto prepared = call;
+    prepared.name = "first_" + prepared.name;
+    return std::optional<llm_tool_call>(std::move(prepared));
+  };
+  first.authorize_tool_call = [](const agent::tools::tool_invocation&) {
+    return llm_tool_authorization {};
+  };
+
+  llm_agent_callbacks second;
+  second.on_tool_start = [&](const llm_tool_call&) { events.push_back("second"); };
+  second.prepare_tool_call = [](const llm_tool_call& call) {
+    auto prepared = call;
+    prepared.name = "second_" + prepared.name;
+    return std::optional<llm_tool_call>(std::move(prepared));
+  };
+  second.authorize_tool_call = [](const agent::tools::tool_invocation&) {
+    return llm_tool_authorization {
+      .kind = llm_tool_authorization_kind::deny,
+      .reason = "denied by second policy",
+    };
+  };
+
+  auto composed = compose_llm_agent_callbacks(std::move(first), std::move(second));
+  const llm_tool_call call { .id = "call-1", .name = "echo_text" };
+  composed.on_tool_start(call);
+  const auto prepared = composed.prepare_tool_call(call);
+  require(prepared && prepared->name == "second_first_echo_text",
+    "composed transforms must run in deterministic order");
+
+  agent::tools::tool_invocation invocation {
+    .call_id = call.id,
+    .name = call.name,
+  };
+  const auto authorization = composed.authorize_tool_call(invocation);
+  require(authorization.kind == llm_tool_authorization_kind::deny &&
+            authorization.reason == "denied by second policy",
+    "composed authorization must preserve the first non-allow decision");
+  require(events == std::vector<std::string> { "first", "second" },
+    "composed lifecycle callbacks must run in deterministic order");
+}
+
+void test_tool_catalog_digest_is_stable_and_changes_with_contract() {
+  tool_provider<echo_text> provider;
+  const auto first = agent::tools::tool_descriptor_digest_set(provider.descriptors());
+  const auto second = agent::tools::tool_descriptor_digest_set(provider.descriptors());
+  require(first.size() == 64 && first == second,
+    "tool catalog digest must be a stable canonical SHA-256 value");
+
+  auto descriptors = provider.descriptors();
+  const auto original_descriptors = descriptors;
+  descriptors.front().description = "changed contract";
+  const auto changed = agent::tools::tool_descriptor_digest_set(descriptors);
+  require(changed != first, "tool catalog digest must change when the contract changes");
+
+  auto reordered = original_descriptors;
+  std::reverse(reordered.begin(), reordered.end());
+  require(agent::tools::tool_descriptor_digest_set(reordered) == first,
+    "tool catalog digest must not depend on provider ordering");
+
+  tool_call_client client;
+  llm_agent_runner runner(client, std::make_shared<tool_provider<echo_text>>());
+  require(runner.tool_catalog_digest() == first,
+    "runner catalog digest must match its bound provider contract");
+  const auto snapshot = runner.tool_catalog_snapshot();
+  require(snapshot.digest == first && snapshot.descriptors.size() == 1 &&
+            snapshot.descriptors.front().name == "echo_text",
+    "runner catalog snapshot must bind descriptors and digest from one read");
+
+  const auto contract_issues = std::make_shared<composite_tool_provider>(
+    std::make_shared<duplicate_echo_provider>());
+  require(contract_issues->validate_contract().empty(),
+    "valid legacy provider contract should have no validation issues");
+}
+
+void test_provider_contract_validation_reports_unsupported_features() {
+  auto provider = std::make_shared<legacy_key_provider>();
+  auto composite = std::make_shared<composite_tool_provider>(provider);
+  const auto issues = composite->validate_contract();
+  require(!issues.empty() && issues.front().tool_name == "legacy_key_tool",
+    "contract validation must report unsupported idempotency-key retries");
+}
 void test_runner_callbacks_and_stop_token_reach_provider() {
   tool_call_client client;
   auto provider = std::make_shared<stop_aware_provider>();
@@ -1801,6 +1913,12 @@ int main() {
       test_composite_tool_provider_routes_tools_in_order);
     run("composite tool provider preserves stop token",
       test_composite_tool_provider_preserves_stop_token);
+    run("callback composition preserves order and short-circuiting",
+      test_callback_composition_preserves_order_and_short_circuiting);
+    run("tool catalog digest is stable and contract-sensitive",
+      test_tool_catalog_digest_is_stable_and_changes_with_contract);
+    run("provider contract validation reports unsupported features",
+      test_provider_contract_validation_reports_unsupported_features);
     run("runner callbacks and stop token reach provider",
       test_runner_callbacks_and_stop_token_reach_provider);
     run("runner prepares model requests and observes results",

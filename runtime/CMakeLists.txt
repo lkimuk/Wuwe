@@ -1,0 +1,223 @@
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Concurrent)
+
+qt_standard_project_setup(REQUIRES 6.5)
+if(Qt6_VERSION VERSION_GREATER_EQUAL 6.8)
+    qt_policy(SET QTP0004 NEW)
+endif()
+
+if(NOT WUWE_BUILT_WITH_SQLITE)
+    message(FATAL_ERROR "Wuwe Runtime requires SQLite3 for run recovery. Install SQLite3 and enable WUWE_SQLITE_MODE=on.")
+endif()
+
+add_library(wuwe_runtime_core STATIC
+    src/runtime_settings.cpp src/runtime_settings.hpp src/profile_secret.cpp src/profile_secret.hpp
+    src/runtime_services.cpp src/runtime_services.hpp src/runtime_mcp.cpp src/runtime_knowledge.cpp
+    src/service_settings.cpp src/service_settings.hpp
+    src/runtime_backend.cpp src/runtime_session.cpp src/runtime_session_manager.cpp
+    src/prompt_suggestion.cpp src/prompt_suggestion.hpp
+    src/prompt_suggestion_client.cpp src/prompt_suggestion_client.hpp
+    src/workspace_git.cpp src/workspace_git.hpp
+    src/runtime_controller.cpp src/runtime_agent_host_service.cpp src/runtime_desktop.cpp src/runtime_workspace.cpp src/runtime_extension.cpp src/runtime_session_migration.cpp
+)
+target_compile_features(wuwe_runtime_core PUBLIC cxx_std_20)
+target_include_directories(wuwe_runtime_core PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/wuwe/runtime>"
+)
+target_link_libraries(wuwe_runtime_core PUBLIC Qt6::Core Qt6::Concurrent wuwe)
+if(WIN32)
+    target_link_libraries(wuwe_runtime_core PRIVATE crypt32)
+endif()
+if(MSVC)
+    target_compile_options(wuwe_runtime_core PRIVATE /W4 /permissive- /utf-8 /bigobj)
+endif()
+
+# Markdown belongs to the desktop, not the installed Runtime SDK.
+find_package(cmark-gfm CONFIG REQUIRED)
+find_package(cmark-gfm-extensions CONFIG REQUIRED)
+set(markdown_libs libcmark-gfm-extensions libcmark-gfm)
+
+qt_add_executable(wuwe_runtime WIN32 src/main.cpp src/window_chrome.hpp src/image_attachments.hpp
+    src/markdown_renderer.cpp src/markdown_renderer.hpp)
+if(WIN32)
+    configure_file(packaging/windows.rc.in "${CMAKE_CURRENT_BINARY_DIR}/windows.rc" @ONLY)
+    target_sources(wuwe_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/windows.rc")
+endif()
+qt_add_qml_module(wuwe_runtime
+    URI Wuwe.Runtime
+    VERSION 1.0
+    QML_FILES
+        qml/Main.qml
+        qml/AppDialogWindow.qml
+        qml/AppPalette.qml
+        qml/ModelProfilesPage.qml
+        qml/ModelConnectionForm.qml
+        qml/ModelProfileWindow.qml
+        qml/ProfileRemovalDialog.qml
+        qml/ProfileTable.qml
+        qml/SettingRow.qml
+        qml/SettingsButton.qml
+        qml/SettingsComboBox.qml
+        qml/SettingsPage.qml
+        qml/SettingsCheckBox.qml
+        qml/KnowledgePage.qml
+        qml/McpPage.qml
+        qml/SettingsTextField.qml
+        qml/SettingsWindow.qml
+        qml/WindowTitleBar.qml
+        qml/WindowTitleButton.qml
+        qml/WindowResizeHandle.qml
+        qml/AppMenuBar.qml
+        qml/SidebarToggleIcon.qml
+        qml/AgentButton.qml
+        qml/HistoryPane.qml
+        qml/HistoryModel.qml
+        qml/ChatModelSelector.qml
+        qml/Composer.qml
+        qml/WorkspaceBar.qml
+        qml/WorkspacePermissionDialog.qml
+        qml/ImageStrip.qml
+        qml/ConversationSearchWindow.qml
+        qml/AgentMessageList.qml
+        qml/AgentConversationOutline.qml
+        qml/AgentRunTimeline.qml
+        qml/MarkdownMessage.qml
+        qml/MarkdownCodeBlock.qml
+        qml/MarkdownTableBlock.qml
+        qml/MessageIcon.qml
+        qml/Transcript.qml
+    RESOURCES
+        qml/icons/window-minimize.svg
+        qml/icons/window-maximize.svg
+        qml/icons/window-restore.svg
+        qml/icons/window-close.svg
+        qml/icons/flow.svg
+)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS LinguistTools)
+qt_add_translations(wuwe_runtime TS_FILES i18n/runtime_zh_CN.ts RESOURCE_PREFIX "/i18n")
+
+target_compile_definitions(wuwe_runtime PRIVATE WUWE_RUNTIME_VERSION="${PROJECT_VERSION}")
+target_compile_features(wuwe_runtime PRIVATE cxx_std_20)
+target_link_libraries(wuwe_runtime PRIVATE
+    ${markdown_libs}
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Qml
+    Qt6::Quick
+    Qt6::QuickControls2
+    wuwe_runtime_core
+)
+
+target_include_directories(wuwe_runtime PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+
+if(MSVC)
+    target_compile_options(wuwe_runtime PRIVATE /W4 /permissive- /utf-8)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(wuwe_runtime PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+set_target_properties(wuwe_runtime PROPERTIES
+    OUTPUT_NAME "wuwe-runtime"
+)
+
+option(WUWE_RUNTIME_BUILD_TESTS "Build Wuwe Runtime tests" ${WUWE_BUILD_TESTS})
+
+if(WIN32 AND SQLite3_LIBRARY)
+    get_filename_component(sqlite_lib_dir "${SQLite3_LIBRARY}" DIRECTORY)
+    find_file(WUWE_RUNTIME_SQLITE_DLL sqlite3.dll HINTS "${sqlite_lib_dir}/../bin" "${sqlite_lib_dir}" NO_DEFAULT_PATH)
+endif()
+
+if(WUWE_RUNTIME_BUILD_TESTS)
+    find_package(Qt6 REQUIRED COMPONENTS Network)
+    set(runtime_test_env "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+    if(WIN32 AND WUWE_RUNTIME_SQLITE_DLL)
+        get_filename_component(sqlite_bin "${WUWE_RUNTIME_SQLITE_DLL}" DIRECTORY)
+        list(APPEND runtime_test_env "PATH=path_list_prepend:${sqlite_bin}")
+    endif()
+    function(runtime_test name source)
+        set(target wuwe_runtime_${name}_tests)
+        qt_add_executable(${target} tests/${source}.cpp)
+        target_link_libraries(${target} PRIVATE wuwe_runtime_core ${ARGN})
+        add_test(NAME ${target} COMMAND ${target} "${CMAKE_CURRENT_SOURCE_DIR}/qml/Main.qml")
+        set_tests_properties(${target} PROPERTIES TIMEOUT 60
+            ENVIRONMENT_MODIFICATION "${runtime_test_env}")
+    endfunction()
+    runtime_test(desktop runtime_desktop_tests ${markdown_libs} Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network)
+    if(WIN32)
+        foreach(lib IN LISTS markdown_libs)
+            set_property(TEST wuwe_runtime_desktop_tests APPEND PROPERTY ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:${lib}>")
+        endforeach()
+    endif()
+    target_sources(wuwe_runtime_desktop_tests PRIVATE src/image_attachments.hpp src/markdown_renderer.cpp src/markdown_renderer.hpp)
+    runtime_test(settings runtime_settings_tests Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network)
+    set_tests_properties(wuwe_runtime_desktop_tests wuwe_runtime_settings_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
+    runtime_test(service_flow runtime_service_flow_tests Qt6::Network)
+    runtime_test(services runtime_services_tests Qt6::Network)
+    runtime_test(workspace runtime_workspace_tests)
+    set_tests_properties(wuwe_runtime_workspace_tests PROPERTIES SKIP_RETURN_CODE 77)
+    runtime_test(extension runtime_extension_tests)
+    runtime_test(prompt_suggestion runtime_prompt_suggestion_tests)
+    if(MSVC)
+        target_compile_options(wuwe_runtime_prompt_suggestion_tests PRIVATE /utf-8)
+    endif()
+    runtime_test(controller runtime_controller_tests)
+    runtime_test(backend runtime_backend_tests)
+    runtime_test(agent_host runtime_agent_host_service_tests)
+    runtime_test(session runtime_session_tests)
+    runtime_test(session_migration runtime_session_migration_tests)
+endif()
+
+include(GNUInstallDirs)
+if(WUWE_ENABLE_INSTALL)
+    if(WIN32)
+        foreach(lib IN LISTS markdown_libs)
+            get_target_property(lib_type ${lib} TYPE)
+            if(lib_type STREQUAL "SHARED_LIBRARY")
+                install(FILES "$<TARGET_FILE:${lib}>" DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT RuntimeDesktop)
+            endif()
+        endforeach()
+    endif()
+    install(TARGETS wuwe_runtime
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT RuntimeDesktop
+        BUNDLE DESTINATION .
+    )
+    install(FILES
+        src/prompt_suggestion.hpp
+        src/prompt_suggestion_client.hpp
+        src/runtime_backend.hpp
+        src/runtime_desktop.hpp
+        src/runtime_settings.hpp
+        src/service_settings.hpp
+        src/runtime_extension.hpp
+        src/runtime_session.hpp
+        src/runtime_session_manager.hpp
+        src/runtime_session_migration.hpp
+        src/runtime_agent_host_service.hpp
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/wuwe/runtime"
+    )
+    install(TARGETS wuwe_runtime_core
+        EXPORT wuwe-runtime-targets
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    )
+    install(EXPORT wuwe-runtime-targets
+        NAMESPACE wuwe::
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/wuwe"
+    )
+    include(CMakePackageConfigHelpers)
+    configure_package_config_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/wuwe-runtime-config.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/wuwe-runtime-config.cmake"
+        INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/wuwe"
+    )
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/wuwe-runtime-config.cmake"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/wuwe"
+    )
+endif()
+
+include(packaging/windows.cmake)

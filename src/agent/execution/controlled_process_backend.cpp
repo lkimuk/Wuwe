@@ -1237,9 +1237,9 @@ python_interpreter_probe_result probe_python_interpreter(
       return result;
     }
     const auto permissions = status.permissions();
-    const auto executable = (permissions & (std::filesystem::perms::owner_exec |
-                              std::filesystem::perms::group_exec |
-                              std::filesystem::perms::others_exec)) != std::filesystem::perms::none;
+    const auto executable =
+      (permissions & (std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec |
+                       std::filesystem::perms::others_exec)) != std::filesystem::perms::none;
     if (!executable) {
       result.status = python_interpreter_status::not_executable;
       result.metadata["error_code"] = stable_error_code_for_status(result.status);
@@ -1264,14 +1264,8 @@ python_interpreter_probe_result probe_python_interpreter(
     "import sys, json\n"
     "print(json.dumps({'version': sys.version, "
     "'version_info': list(sys.version_info[:3]), 'executable': sys.executable}))\n";
-  auto capture = run_python_portable(request.interpreter,
-    probe_code,
-    {},
-    workdir,
-    request.env,
-    request.timeout,
-    65536,
-    65536);
+  auto capture = run_python_portable(
+    request.interpreter, probe_code, {}, workdir, request.env, request.timeout, 65536, 65536);
   result.stdout_text = capture.stdout_text;
   result.stderr_text = capture.stderr_text;
   result.metadata["elapsed_ms"] = std::to_string(capture.elapsed.count());
@@ -1384,9 +1378,9 @@ std::optional<execution_result> controlled_process_backend::validate_python_inte
 
 sandbox::sandbox_backend_info controlled_process_backend::info() const {
 #ifdef _WIN32
-  const auto process_tree_enforcement =
-    config_.use_job_object ? sandbox::enforcement_level::enforced
-                           : sandbox::enforcement_level::not_enforced;
+  const auto process_tree_enforcement = config_.use_job_object
+                                          ? sandbox::enforcement_level::enforced
+                                          : sandbox::enforcement_level::not_enforced;
   const auto process_count_enforcement = process_tree_enforcement;
   const auto cpu_time_enforcement = process_tree_enforcement;
   const auto memory_enforcement = process_tree_enforcement;

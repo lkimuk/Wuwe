@@ -1,0 +1,354 @@
+# Wuwe Runtime
+
+Wuwe Runtime is the optional Qt desktop application built on Wuwe. `runtime_desktop.cpp`
+composes the provider, tools and SQLite store. Domain applications can supply another
+`agent::host::agent_host_service` through `host_backend`, or inject a composite tool
+provider and approval policy into the built-in Host. QML never receives the client, saved credential values or continuation tokens.
+
+## Windows desktop distribution
+
+See [Start here](packaging/START-HERE.md) for setup, upgrades and recovery. The desktop ZIP
+is separate from both the framework SDK and the installed Consumer targets. It uses
+`VERSION` from the project root and includes no model, default account or user data.
+
+Use CMake 3.21+, Visual Studio 2022 x64 with its redistributable files, a shared MSVC Qt kit
+with windeployqt (tested with 6.11.1), dynamic x64 SQLite and the bundled CPR/curl/zlib
+build. Configure as below with `WUWE_ENABLE_INSTALL=ON`; set `WUWE_RUNTIME_SQLITE_DLL`
+if the DLL is not beside the SQLite library or in the adjacent bin directory.
+
+```powershell
+cmake --build build-runtime --config Release --target wuwe_runtime_package
+```
+
+This builds the app, installs only `RuntimeDesktop` into a private staging directory,
+deploys dependencies and writes a versioned ZIP plus `.sha256` under
+`build-runtime/runtime/packages/`. The target replaces its own staging and verification
+folders. Do not keep files there. Extraction, version, required files, forbidden entries,
+embedded QML, a temporary session and SQLite are checked before promoting the archive.
+The offline smoke test runs without the development kit on PATH. It is not a clean-VM
+or live-provider test. Run the full Release test suite and the installed Consumer fixture
+before shipping. Verify the archive hash independently after transfer.
+
+This target produces an unsigned local build, not a public release. Before redistribution,
+review [third-party notices](packaging/THIRD_PARTY.md), supply the corresponding Qt sources,
+check the intended signing and update policy, and test on a clean target OS. Never publish
+an install prefix or an application data directory as a desktop distribution.
+
+## Build and test
+
+Use Qt 6.5+ (Quick Controls, Concurrent, Network, LinguistTools), SQLite3 and
+cmark-gfm with its core extensions (vcpkg package `cmark-gfm`; in manifest mode
+use `-DVCPKG_MANIFEST_FEATURES=runtime` with the vcpkg toolchain). The desktop
+uses cmark-gfm for Markdown; the SDK does not link it. Raw HTML and automatic
+image loading are disabled. On Windows, add Qt, SQLite and cmark-gfm DLLs to
+PATH for build-tree launches. Set CMAKE_PREFIX_PATH for Qt and cmark-gfm and,
+if necessary, SQLite3_INCLUDE_DIR and SQLite3_LIBRARY.
+The framework alone does not require Qt or SQLite.
+
+```powershell
+cmake -S . -B build-runtime -DWUWE_BUILD_RUNTIME=ON -DWUWE_RUNTIME_BUILD_TESTS=ON -DWUWE_BUILD_TESTS=OFF -DWUWE_BUILD_EXAMPLES=OFF -DWUWE_SQLITE_MODE=on -DWUWE_FETCH_CPR=ON
+cmake --build build-runtime --config Debug
+ctest --test-dir build-runtime -C Debug -R '^wuwe_runtime_' --output-on-failure
+```
+
+## Prompt suggestions
+
+After a reply, the empty composer may show a suggested follow-up. Press **→** to
+insert it as editable text, or **Esc** to dismiss it. Accepting never sends a
+message or approves a tool. Typing, adding an image or switching chats clears it.
+Turn it off under **Settings → Models → Suggest a follow-up prompt after replies**.
+The desktop defaults to on and saves the preference in `desktop.ini`.
+
+The model can append one optional final line, `<wuwe-next>…</wuwe-next>`, in the
+same response. This adds tokens, not a second request. The standard Host filters
+that line before streaming or saving the answer. Suggestions are transient: they
+are not restored from the run store or included in history unless you send them.
+SDK callers opt in per run with `run_request::prompt_suggestions` or
+`set_prompt_suggestions(request, true)` for a Host request. Read the optional
+UTF-8 string with `prompt_suggestion_from_event(event)` on the live
+`assistant_message` event. The wire keys remain `promptSuggestions` (input) and
+`promptSuggestion` (output).
+
+Custom executors can reuse the installed `<wuwe/runtime/prompt_suggestion_client.hpp>`
+without changing their own runner. Link `wuwe::wuwe_runtime_core`, create one
+adapter per run and keep the underlying provider shared. For an opted-in text
+request, prepare the provider-facing copy **before** context budgeting:
+
+```cpp
+wuwe::runtime::prompt_suggestion_client client(provider);
+wuwe::runtime::prepare_prompt_suggestions(request);
+auto response = client.complete(request, stop);
+// After checking the run succeeded, attach only to the matching final answer.
+auto hint = client.take(response.content);
+```
+
+Use `prompt_suggestions_requested(job)` to check opt-in. Return the hint in
+`agent_host_service::execution_result::prompt_suggestion`, never in `content`.
+The adapter does not add a second request, retry or modify a persisted prompt.
+Explicit response formats and JSON schemas bypass suggestion processing.
+
+For an existing prompt builder or retry loop, `<wuwe/runtime/prompt_suggestion.hpp>`
+provides `prompt_suggestion_instructions()` and `prompt_suggestion_decoder`.
+Use one decoder per attempt. Append `feed()` deltas and `finish().content` for the
+visible answer; the same `finish()` result carries `suggestion`. Discard failed
+attempts. `decode()` handles complete responses. Only a trailing group of reserved
+lines is hidden; repeated or oversized trailers yield no suggestion. The decoder
+buffers an ambiguous suffix until ordinary text follows, in which case it restores
+that suffix byte-for-byte. Fence literal examples at the very end of a reply.
+
+## Images and conversation history
+
+Use **+ → Add images**, paste a screenshot with Ctrl+V, or drop local images
+into the conversation. Send an image alone or add a prompt. The selected model
+must support images. The desktop accepts PNG, JPEG, GIF and BMP, plus WebP
+when the Qt WebP plugin is installed (first frame only). Attach up to eight
+images per message. Files are limited to 20 MiB and
+32 megapixels each. The desktop removes metadata, fits the longest side to
+2048 pixels and limits the resulting PNGs to 20 MiB combined.
+
+Images are stored locally under `images/` for previews. Session JSON references
+opaque IDs, not original paths or encoded pixels. Only images attached to the
+submitted turn are sent, including when editing and resending that turn. Later
+messages do not automatically re-upload earlier images. Removing a draft image
+or deleting its chat removes the corresponding local copies; do not treat
+this as secure erasure.
+
+Under **Projects**, open a trusted folder to start a workspace chat. Chats in
+that folder appear together, even after restart. Click the project name to
+collapse or expand it. Hover or focus the project for **+** (start a chat with a
+fresh permission prompt) and **…** (pin, rename or hide the project). Renaming
+only changes the sidebar label. Hiding never deletes a file or chat; use the eye
+beside **Projects** to show hidden projects and restore one from its menu.
+Each chat has its own history and connection. Projects are grouped by full
+folder path and disappear when their last chat is deleted. **New chat** (Ctrl+N)
+starts a regular conversation outside any project.
+
+The left edge of the transcript shows one mark per user turn. Hover or focus a
+mark to preview the question and answer, then click to jump to that turn.
+Scroll the marks independently in long conversations.
+
+Use Ctrl+K to search titles, folders, project aliases and message text. Use the conversation's
+**…** menu to pin it, mark it unread, rename or delete it. Pinned chats appear
+once, above projects; opening a chat clears its unread mark. Press F2 on a
+focused project or chat to rename it. Enter saves and Escape cancels.
+Sidebar preferences are local to `desktop.ini`.
+
+## Configure the desktop Host
+
+Open **File → Preferences → Settings → Models**. Choose **New** to save a named
+provider, model and optional endpoint. The first connection is selected by default;
+use the checkmark to change it. Deleting the selected connection does not select a
+replacement. A legacy single profile is imported on read and upgraded on the next
+save. **Test connection** explicitly requests the provider’s model list, not a chat;
+some services allow chat but do not expose this endpoint. Settings are saved
+atomically to `AppDataLocation/provider.json` and take effect immediately when idle, or after the active run finishes. On Windows, enter a key
+in the masked API Key field (protected with user-scoped DPAPI) or opt into the
+indicated environment variable. Saved keys are never displayed again. Changing
+provider or endpoint requires a new key. Leave Require API Key unchecked for
+an unauthenticated local gateway. After entering or pasting a key, pause for half a second to load the catalog
+without leaving the key field. OpenAI-compatible URLs may include `/v1`,
+`/v1/models` or `/v1/chat/completions`. Use Refresh for environment credentials. Manual model IDs are
+supported even if the catalog is unavailable. The optional analysis model takes
+over only after tool results in the current turn; otherwise chat uses the chat model. The model editor accepts HTTP and HTTPS without embedded credentials, queries or fragments.
+Prefer HTTPS: remote HTTP transmits the key and conversation in plaintext and cannot use environment credentials.
+
+Switching models or providers keeps the chat and draft. Switching alone sends no
+chat messages. The next send includes completed question/answer pairs from this
+chat, including older turns from other providers, without an extra prompt. Use
+**+** to start without history. Pending runs require their original Host.
+
+Setting any of `WUWE_RUNTIME_PROVIDER`, `WUWE_RUNTIME_MODEL` or `WUWE_RUNTIME_BASE_URL`
+selects a complete environment override, never a merge with disk. Unset all three to
+edit the saved settings again. For an override, set `WUWE_RUNTIME_PROVIDER`
+(case-sensitive Wuwe registry ID) and `WUWE_RUNTIME_MODEL`
+before startup. For example, with an already running local Ollama instance:
+
+```powershell
+$env:WUWE_RUNTIME_PROVIDER = 'Ollama'
+$env:WUWE_RUNTIME_MODEL = '<installed model name>'
+.\build-runtime\runtime\Debug\wuwe-runtime.exe
+```
+
+Ollama defaults to localhost:11434. Override `WUWE_RUNTIME_BASE_URL` only for Ollama
+or OpenAICompatible. The latter requires an explicit base URL and `WUWE_RUNTIME_API_KEY`
+for that endpoint. Other hosted providers use the first key variable in the Wuwe registry
+for the selected provider, not a fallback key from a different provider. Use only trusted
+endpoints. Missing configuration does not trigger automatic provider selection.
+
+Default tools are `utc_time`, `sha256_text` and `local_time`. Sharing the computer's
+local time and zone requires approval once per invocation. Denial ends the run.
+File access, shell commands and other workspace operations are not registered.
+Streaming text is a transient preview; only completed user/assistant pairs are sent
+as history within a conversation. Tool status labels are not model inputs.
+
+## Optional services
+
+Open **File → Preferences → Settings**. Service settings are local plaintext
+metadata (`knowledge.json` and `mcp.json`), separate from chat history.
+Use HTTPS or loopback HTTP. Never put secrets in URLs, commands or arguments.
+
+- **Knowledge**: save an OpenAI-compatible embedding base URL and model. If a
+  key is required, set `WUWE_RUNTIME_EMBEDDING_API_KEY` before launching.
+  Confirming a test sends a short sample, not your documents, and may cost money.
+  Choose **Import document** and confirm to send text to that endpoint. UTF-8
+  TXT/Markdown is read locally. PDF, DOCX, PPTX and XLSX require an external
+  Tika server and upload the original there first. Limit: 8 MiB binary input,
+  256 KiB extracted text. Each import snapshots the document; changed versions
+  coexist. **Clear index** removes the local index for the saved embedding URL
+  and model, not original files, other indexes, conversations or run records.
+- **MCP**: choose Streamable HTTP or STDIO. For STDIO, enter arguments separately,
+  an optional absolute working directory and environment variable names to
+  forward (not values). New and edited entries are disabled. Only enable trusted
+  servers. STDIO runs **without a sandbox** with your account permissions.
+  Enabling shares the server name with the model but does not start a process.
+
+Start a **new chat** after importing or changing enabled servers. Use a model
+with tool support. Ask it to search imported documents (`knowledge_search`),
+or to discover (`mcp_list_tools`) and call (`mcp_call_tool`) an enabled tool.
+Review each request before approval: searches send the query to the embedding
+service and matching passages to the model; MCP sends arguments to the server
+and returns its results to the model. Treat server output as untrusted. Each
+MCP operation uses a fresh session. Do not retry an interrupted external action
+without checking its effects first. Pending runs require their original tool scope.
+The index and run database contain private data.
+
+## Workspaces and general tools
+
+Use **Choose project** below the prompt to select a folder or pick a project
+from the sidebar list. Confirmation is required each time. An unused regular
+chat takes on the new workspace directly. Changing projects from an existing
+conversation starts a separate chat with the unsent prompt and draft images,
+not the message history. **New chat without a project** keeps the draft too.
+The folder tooltip shows the full path. Click **Local** to inspect permissions
+or disconnect. After restarting, explicitly reconnect before using the folder.
+
+With Git on PATH, the desktop reads the branch of the connected worktree in
+the background and refreshes it when HEAD changes or the window regains focus.
+Detached HEAD shows a short commit ID; non-repositories and disconnected chats
+show no branch. This is a local, read-only indicator, not a checkout control.
+
+Each workspace is scoped to the canonical directory. Files-only
+mode exposes `read_file`, `file_info`, `list_directory`, `glob_files`, `search_text`,
+`write_file`, `replace_text` and `create_directory`. Writes are always approval-gated;
+new writes cannot silently overwrite an existing file, and edits require the revision
+returned by a prior read. Workspace paths are root-scoped and reject absolute paths,
+parent traversal, Windows device names, symlinks, junctions and hard-linked files.
+The application data directory cannot overlap the workspace.
+
+The optional `Files + commands` mode additionally exposes `run_process`, `run_shell`
+and, when `WUWE_RUNTIME_PYTHON` names an approved interpreter, `run_python_snippet`.
+Executables are explicitly allowlisted with `WUWE_RUNTIME_PROGRAMS` (a conservative
+platform fallback is used when it is unset). Commands are not sandboxed: they can
+access other folders and the network, so the mode is opt-in and every invocation is
+approval-gated. Shell and Python execution use bounded input/output and timeout
+limits, isolated environment handling, workspace working-directory checks and
+cancellation. Execution output and exit metadata are recorded in the run journal.
+
+## Extension API
+
+Runtime is extensible without modifying its controller or desktop shell. An extension
+implements `runtime_extension`, declares a stable manifest, and registers its tools
+through `extension_context::tools()`. The context exposes only the application-data
+location, the selected workspace and the explicit execution flag; credentials and
+continuation tokens are not part of the extension API.
+
+Extensions may also contribute agent profiles, namespaced commands and QML panel
+metadata. Profiles and panels carry their originating extension ID. Extension IDs
+must be unique, command IDs are namespaced as `<extension>.<command>`, and the
+registry digest is included in the Host identity so changing the active extension
+catalog cannot resume a run under a different tool scope.
+
+Applications may additionally expose extension panel metadata to QML through the
+`extensionPanels` model. The generic shell only displays namespaced panel actions and
+keeps the selected panel identity; the extension owns the actual QML component and
+must explicitly register trusted QML resources with its host application.
+
+Extension manifests declare workspace read/write, execution and network permissions.
+Untrusted extensions are forced to read-only, non-execution, non-network mode. Each
+extension receives a separate `AppDataLocation/extensions/<extension-id>` directory;
+domain data must stay there or in an application-owned directory selected by the host.
+Runtime does not dynamically load arbitrary binaries or execute untrusted extension
+code.
+
+Skill packages use Wuwe's bounded, digest-verified directory loader and registry.
+Hosts may load an extension's declared `skill_root` with an explicit trust level;
+loaded resources remain immutable and untrusted by default unless the extension is
+application-trusted. Skill loading never puts resource contents into Runtime logs or
+session JSON.
+
+Runtime's built-in shell currently exposes panel metadata and a guarded Loader; a
+consumer may replace that shell area with a registered QML component after validating
+its resource URI. Panel loading failures are presentation-only and do not affect the
+Agent Host or durable runs.
+
+Domain products such as ReArk should register their extension at application startup,
+keep domain data under their own data boundary, and use Runtime's generic session,
+run and approval surfaces. Runtime does not dynamically load arbitrary binaries or
+execute untrusted extension code; applications choose and register trusted extension
+objects explicitly.
+
+## ReArk as a Runtime consumer
+
+Build with `WUWE_ENABLE_INSTALL=ON` and `WUWE_BUILD_RUNTIME=ON`. Build the full
+installable configuration (including dependency install artifacts), then install to
+an isolated prefix. Consumers need Qt Core/Concurrent and the same SQLite dependency
+and compiler configuration. When switching prefixes, use a fresh build tree or reset
+cached dependency paths. The standalone `runtime/tests/consumer` project tests the
+installed package without linking against the source tree.
+
+```cmake
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Concurrent)
+find_package(wuwe 1.0 CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE wuwe::wuwe_runtime_core)
+```
+
+Use the client constructor for a standard tool loop, or supply an `agent_host_service::executor`
+and a run store for an application-owned reasoning policy. The Host schedules the executor
+once per accepted run. It owns start, cancellation, revision checks and the terminal write.
+The executor must honor the stop token and join its work before returning. Keep domain
+approvals and retry decisions inside that one executor; do not start a second provider loop.
+Only publish UI-safe data through the event sink. Approval prompts are live interactions,
+not resumable continuations in this mode.
+
+`list_events` returns a per-Host presentation cursor, **not** a durable run revision.
+Drain pages in order. `assistant_message` is a final snapshot, not another delta.
+The Host retains up to 32 terminal journals shared between status-only consumers and
+fully drained runs. A status lookup alone does not rebuild historical journals. Active,
+suspended and partially read journals are not eviction candidates. Once subscribed,
+read through the terminal page to release the cursor. After eviction, start at cursor zero
+to rebuild the durable events; transient event numbers are not stable across rebuilds.
+Transient previews and product events are not written to the run store. After reopening,
+call `get_run` before replaying from cursor zero; restore committed results only, never
+repeat an interrupted execution. ReArk keeps its rich history and plan checkpoints in its
+own database and mirrors public conversation messages to Runtime sessions.
+
+One application instance owns the data directory. Sessions are atomically replaced JSON
+files in `AppDataLocation/sessions`; the framework stores runs in separate SQLite files
+scoped to provider, model and endpoint. The database contains sensitive conversation,
+tool and continuation state in plaintext. Protect it as private application data. Removing
+a session does not purge the separate run database.
+
+The desktop saves a new or edited turn before contacting the Host. If a later session write
+fails, **Retry save** writes only the local snapshot, never a second model or tool request.
+Save before switching chats. **Retry read** polls the existing run without resubmitting
+it. A confirmed cancellation remains cancelled even if the final event read fails.
+`controller::status()` tracks the run, not local UI failures. Read `operationError` for
+workspace or session errors. `session_manager::remove()` rejects any target with an
+active run ID, including inactive chats and cancelled runs awaiting their final events.
+Timeline state and timestamps belong to each turn; older
+messages without these fields remain readable without inventing dates or outcomes.
+
+On restart the desktop replays durable results, not transient deltas. Pending approvals
+can be decided again from the UI; already approved but unclaimed continuations require
+an explicit Resume. An interrupted in-flight run is closed without automatically repeating
+external operations. A pending run requires the original provider, model and credentials.
+Changing an environment API key selects a different run database, even for the same
+endpoint. Restore the original key before reopening the chat to resume. Older pending
+runs that did not distinguish environment keys from anonymous access cannot be safely
+resumed after upgrading. Completed chat history is unaffected.
+
+The desktop regression test uses a temporary directory, a loopback Ollama protocol fixture,
+the production HTTP client, a child process and offscreen QML. It needs no model or keys.
+For an explicit live two-turn check, configure a provider as above and run
+`wuwe_runtime_desktop_tests.exe --live`. This sends two synthetic prompts to the selected
+provider and may incur charges. It never loads your saved sessions.

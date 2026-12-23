@@ -1,0 +1,554 @@
+#include "runtime_agent_host_service.hpp"
+#include "prompt_suggestion_client.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+
+namespace wuwe::runtime {
+namespace {
+namespace host = agent::host;
+namespace ar = agent::runtime;
+
+host::host_error make_error(host::host_error_code code, std::string message) {
+  return { .code = code, .message = std::move(message) };
+}
+
+std::string event_type(llm_agent_event_type type) {
+  switch (type) {
+    case llm_agent_event_type::model_started:
+      return "model_started";
+    case llm_agent_event_type::model_first_event:
+      return "model_first_event";
+    case llm_agent_event_type::model_content_delta:
+      return "model_content_delta";
+    case llm_agent_event_type::model_reasoning_delta:
+      return "model_reasoning_delta";
+    case llm_agent_event_type::model_reasoning_completed:
+      return "model_reasoning_completed";
+    case llm_agent_event_type::tool_call_building:
+      return "tool_call_building";
+    case llm_agent_event_type::tool_call_ready:
+      return "tool_call_ready";
+    case llm_agent_event_type::tool_started:
+      return "tool_started";
+    case llm_agent_event_type::tool_heartbeat:
+      return "tool_heartbeat";
+    case llm_agent_event_type::tool_completed:
+      return "tool_completed";
+    case llm_agent_event_type::tool_approval_required:
+      return "tool_approval_required";
+    case llm_agent_event_type::agent_resumed:
+      return "agent_resumed";
+    case llm_agent_event_type::model_completed:
+      return "model_completed";
+    case llm_agent_event_type::agent_completed:
+      return "agent_completed";
+    case llm_agent_event_type::agent_failed:
+      return "agent_failed";
+    case llm_agent_event_type::agent_cancelled:
+      return "agent_cancelled";
+    case llm_agent_event_type::tool_output_truncated:
+      return "tool_output_truncated";
+  }
+  return "agent_event";
+}
+
+} // namespace
+
+agent_host_service::agent_host_service(std::shared_ptr<llm_client> client,
+  std::shared_ptr<composite_tool_provider> tools,
+  std::shared_ptr<agent::approval::approval_service> approvals, std::size_t max_tool_rounds,
+  std::shared_ptr<ar::agent_run_store> store, std::string analysis_model)
+    : client_(std::move(client)), tools_(std::move(tools)), approvals_(std::move(approvals)),
+      max_tool_rounds_(max_tool_rounds), analysis_model_(std::move(analysis_model)),
+      runtime_(std::make_shared<ar::agent_run_runtime>(
+        store ? std::move(store) : std::make_shared<ar::in_memory_agent_run_store>())) {
+  if (tools_ && !tools_->validate_contract().empty())
+    throw std::invalid_argument("Invalid tool contract");
+  if (max_tool_rounds > static_cast<std::size_t>((std::numeric_limits<int>::max)()))
+    throw std::invalid_argument("Invalid tool round limit");
+  if (!client_)
+    throw std::invalid_argument("runtime agent host requires an LLM client");
+}
+
+// Presentation events have their own cursor. Writing them to the run store
+// would invalidate the runner's optimistic revision during model/tool calls.
+struct agent_host_service::journal {
+  std::mutex mutex;
+  std::unique_ptr<prompt_suggestion_client> suggestions;
+  std::optional<std::string> executor_hint;
+  std::shared_ptr<const std::vector<llm_image_input>> turn_images;
+  bool reading {}; // Protected by the host mutex, not touched by workers.
+  bool persistence_failed {}; // Protected by the host mutex.
+  std::uint64_t revision {};
+  std::vector<host::host_event> events;
+
+  void collect(ar::agent_run_runtime& runtime, const std::string& id) {
+    for (const auto& item : runtime.list_events(id, revision)) {
+      auto event = host::host_event_from_runtime(item);
+      if (item.type == "model_content_delta") {
+        event.data["text"] = item.data.value("delta", "");
+      } else if (item.type == "tool_started" || item.type == "tool_completed" ||
+                 item.type == "tool_result_admitted") {
+        event.data["name"] = item.data.value("tool_name", "");
+        if (item.data.contains("arguments")) event.data["arguments"] = item.data.at("arguments");
+        if (item.data.contains("content")) event.data["content"] = item.data.at("content");
+        event.data["state"] = item.type == "tool_started" ? "active" : "done";
+      } else if (item.type == "tool_approval_required") {
+        event.data["state"] = "waiting";
+      }
+      if (item.type == "tool_result_admitted") {
+        const auto record = runtime.get(id);
+        if (record && record->admitted_tool_results.contains(item.tool_call_id)) {
+          const auto& outcome = record->admitted_tool_results.at(item.tool_call_id).outcome;
+          if (outcome.metadata.contains("exit_code")) event.data["exit_code"] = outcome.metadata.at("exit_code");
+          if (!outcome.succeeded()) event.data["error"] = outcome.error_code.message();
+        }
+      }
+      if (ar::terminal(item.status)) {
+        event.data = nlohmann::json::object();
+        if (item.status == ar::agent_run_status::completed && item.data.contains("content")) {
+          auto message = event;
+          message.data["content"] = item.data.at("content");
+          message.type = "assistant_message";
+          auto hint = suggestions ? suggestions->take(item.data.at("content").get_ref<const std::string&>())
+                                  : std::exchange(executor_hint, std::nullopt);
+          if (hint) set_prompt_suggestion(message, *hint);
+          message.sequence = events.size() + 1;
+          events.push_back(std::move(message));
+        }
+      }
+      event.sequence = events.size() + 1;
+      events.push_back(std::move(event));
+      revision = item.sequence;
+    }
+  }
+};
+
+agent_host_service::agent_host_service(executor execute, std::shared_ptr<ar::agent_run_store> store)
+    : execute_(std::move(execute)), runtime_(std::make_shared<ar::agent_run_runtime>(std::move(store))) {
+  if (!execute_)
+    throw std::invalid_argument("Missing domain executor");
+}
+
+agent_host_service::~agent_host_service() {
+  for (auto& [_, pending] : pending_)
+    pending.stop.request_stop();
+  pending_.clear();
+}
+
+host::host_result<host::run_submission> agent_host_service::submission(
+  const ar::agent_run_record& record) const {
+  return host::host_result<host::run_submission>::success({
+    .run_id = record.id,
+    .revision = record.revision,
+    .status = record.status,
+  });
+}
+
+host::host_result<host::run_view> agent_host_service::view(
+  const ar::agent_run_record& record) const {
+  auto result = host::run_view_from_runtime(record);
+  // Display exactly the arguments held by the continuation, not a second
+  // model-supplied summary. Never copy the continuation into the transcript.
+  if (record.suspension && result.approval && (!record.context.workspace_id.empty() ||
+      record.suspension->tool_name == "knowledge_search" || record.suspension->tool_name == "mcp_list_tools" ||
+      record.suspension->tool_name == "mcp_call_tool")) {
+    const auto continuation = ar::llm_continuation_from_json(record.suspension->continuation);
+    for (const auto& call : continuation.pending_calls) {
+      if (call.id != record.suspension->tool_call_id || call.name != record.suspension->tool_name) continue;
+      const auto args = nlohmann::json::parse(call.arguments_json, nullptr, false);
+      if (!args.is_object()) throw std::invalid_argument("Invalid pending arguments");
+      result.approval->reason = record.suspension->reason + "\n" + args.dump(2, ' ', false);
+      break;
+    }
+  }
+  if (result.result.is_object())
+    result.result.erase("metadata");
+  return host::host_result<host::run_view>::success(std::move(result));
+}
+
+void agent_host_service::cacheTerminal(const std::string& id) {
+  const auto found = journals_.find(id);
+  if (found == journals_.end()) return;
+  found->second->turn_images.reset();
+  if (found->second->reading || found->second->persistence_failed) return;
+  std::erase(completed_, id);
+  completed_.push_back(id);
+  if (completed_.size() > completed_limit) {
+    journals_.erase(completed_.front());
+    completed_.pop_front();
+  }
+}
+
+void agent_host_service::reap() {
+  for (auto it = pending_.begin(); it != pending_.end();) {
+    auto& future = it->second.future;
+    if (future.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+      ++it;
+      continue;
+    }
+    try {
+      future.get();
+    } catch (...) {
+      if (auto log = journals_.find(it->first); log != journals_.end())
+        log->second->persistence_failed = true;
+      it = pending_.erase(it);
+      continue;
+    }
+    // Do not turn a transient store read into a permanent worker failure.
+    // A normal worker returns at suspension or termination. Suspended runs
+    // retain their journal until resolution, cancellation or resume.
+    const auto id = it->first;
+    it = pending_.erase(it);
+    const auto record = runtime_->get(id);
+    if (record && ar::terminal(record->status)) cacheTerminal(id);
+  }
+}
+
+using submission_result = host::host_result<host::run_submission>;
+using code = host::host_error_code;
+using status = ar::agent_run_status;
+
+submission_result agent_host_service::launch(agent::core::agent_execution_context context,
+  llm_request request, std::uint64_t revision, std::string token, bool prompt_suggestions) {
+  const auto id = context.run_id;
+  reap();
+  // A suspension is visible just before the previous worker returns.
+  if (auto previous = pending_.find(id); previous != pending_.end()) {
+    previous->second.future.wait();
+    pending_.erase(previous);
+  }
+  auto& log = journals_[id];
+  if (!log)
+    log = std::make_shared<journal>();
+  if (!revision && prompt_suggestions) log->suggestions = std::make_unique<prompt_suggestion_client>(client_);
+  llm_client& provider = log->suggestions ? *log->suggestions : *client_;
+  auto runner = tools_ ? llm_agent_runner(provider, tools_, static_cast<int>(max_tool_rounds_))
+                       : llm_agent_runner(provider, static_cast<int>(max_tool_rounds_));
+  auto& worker = pending_[id];
+  llm_agent_run_options options;
+  options.context = std::move(context);
+  options.stop_token = worker.stop.get_token();
+  options.runtime = runtime_;
+  options.approval_service = approvals_;
+  // The framework deliberately excludes pixels from durable continuations.
+  // Keep the current turn available through tool approvals in this live Host only.
+  if (!revision && !request.messages.empty() && !request.messages.back().images.empty())
+    log->turn_images = std::make_shared<const std::vector<llm_image_input>>(request.messages.back().images);
+  if (!analysis_model_.empty() || (revision && log->turn_images) || log->suggestions) {
+    options.callbacks.prepare_model_request = [model = analysis_model_, images = log->turn_images,
+        suggest = bool(log->suggestions)](llm_request next) {
+      // Only the provider-facing request receives this instruction, not the continuation.
+      if (suggest) prepare_prompt_suggestions(next);
+      if (images) {
+        auto user = std::find_if(next.messages.rbegin(), next.messages.rend(), [](const auto& m) { return m.role == "user"; });
+        if (user != next.messages.rend() && user->images.empty()) user->images = *images;
+      }
+      // Only this turn's real tool results trigger analysis, including after approval.
+      if (!model.empty() && std::any_of(next.messages.begin(), next.messages.end(), [](const auto& m) { return m.role == "tool"; }))
+        next.model = model;
+      return next;
+    };
+  }
+  if (tools_ && !approvals_) {
+    options.callbacks.authorize_tool_call = [](const agent::tools::tool_invocation& call) {
+      if (call.descriptor.approval == agent::tools::tool_approval_mode::never)
+        return llm_tool_authorization {};
+      if ((!call.context.workspace_id.empty() || call.name == "knowledge_search" || call.name == "mcp_list_tools" ||
+           call.name == "mcp_call_tool") && !nlohmann::json::parse(call.arguments_json, nullptr, false).is_object())
+        return llm_tool_authorization { .kind = llm_tool_authorization_kind::deny, .reason = "Invalid tool arguments" };
+      return llm_tool_authorization { .kind = llm_tool_authorization_kind::suspend,
+        .reason = call.descriptor.description };
+    };
+  }
+  // Publish only after start/claim, never wait for provider I/O.
+  auto started = std::make_shared<std::promise<void>>();
+  auto ready = started->get_future();
+  auto signal = [started, once = std::make_shared<std::once_flag>()] {
+    std::call_once(*once, [&] { started->set_value(); });
+  };
+  options.callbacks.on_event = [signal, log, id, runtime = runtime_](const llm_agent_event& e) {
+    if (e.type == llm_agent_event_type::model_started ||
+        e.type == llm_agent_event_type::agent_resumed)
+      signal();
+    if (e.type == llm_agent_event_type::model_reasoning_delta ||
+        e.type == llm_agent_event_type::model_reasoning_completed)
+      return;
+    std::scoped_lock lock(log->mutex);
+    if (e.type != llm_agent_event_type::model_content_delta)
+      log->collect(*runtime, id);
+    if (!log->events.empty() && ar::terminal(log->events.back().status))
+      return;
+    host::host_event event {
+      .run_id = id,
+      .sequence = log->events.size() + 1,
+      .type = event_type(e.type),
+      .status = log->events.empty() ? status::running : log->events.back().status,
+      .timestamp = std::chrono::system_clock::now(),
+      .data = nlohmann::json::object(),
+    };
+    if (e.tool_call) {
+      event.tool_call_id = e.tool_call->id;
+      event.data["tool_name"] = e.tool_call->name;
+    }
+    if (e.type == llm_agent_event_type::model_content_delta)
+      event.data["delta"] = e.delta;
+    log->events.push_back(std::move(event));
+  };
+  try {
+    worker.future = std::async(std::launch::async,
+      [runner = std::move(runner),
+        options = std::move(options),
+        runtime = runtime_,
+        signal,
+        id,
+        revision,
+        token = std::move(token),
+        request = std::move(request)]() mutable {
+        try {
+          if (revision)
+            runner.resume(id, revision, token, std::move(options));
+          else
+            runner.complete(std::move(request), std::move(options));
+        }
+        catch (...) {
+          signal();
+          if (auto record = runtime->get(id); record && record->status == status::running)
+            runtime->finish(id, record->revision, status::failed, {}, "Agent execution failed");
+          return;
+        }
+        signal();
+      });
+  }
+  catch (...) {
+    pending_.erase(id);
+    if (!revision)
+      journals_.erase(id);
+    return submission_result::failure(make_error(code::internal, "Cannot schedule agent"));
+  }
+  ready.wait();
+  auto record = runtime_->get(id);
+  if (!record || (revision && record->revision == revision)) {
+    if (!record)
+      journals_.erase(id);
+    return submission_result::failure(make_error(code::invalid_request, "Agent could not start"));
+  }
+  return submission(*record);
+}
+
+submission_result agent_host_service::create_run(
+  const host::host_call_context&, const host::create_run_request& request) {
+  if (!request.input.contains("prompt") || !request.input.at("prompt").is_string())
+    return submission_result::failure(make_error(code::invalid_request, "Expected a prompt"));
+  auto context = request.context;
+  if (context.run_id.empty())
+    context.run_id = ar::agent_run_runtime::make_identifier("run");
+  std::scoped_lock lock(mutex_);
+  if (runtime_->get(context.run_id))
+    return submission_result::failure(make_error(code::conflict, "Duplicate run"));
+  if (execute_) {
+    reap();
+    const auto id = context.run_id;
+    const auto record = runtime_->start(context);
+    const auto started = runtime_->transition(id, record.revision, status::running, "run_started");
+    if (!started)
+      return submission_result::failure(make_error(code::internal, "Cannot start domain run"));
+    try {
+      auto log = journals_[id] = std::make_shared<journal>();
+      log->collect(*runtime_, id);
+      auto& worker = pending_[id];
+      worker.future = std::async(std::launch::async,
+        [runtime = runtime_, log, execute = execute_, stop = worker.stop.get_token(),
+          revision = started.revision, id, job = host::create_run_request{
+            .context = std::move(context), .input = request.input, .metadata = request.metadata }] {
+          execution_result result { status::failed, {} };
+          try {
+            result = execute(job, stop, [log, id, stop](std::string type, nlohmann::json data) {
+              std::scoped_lock guard(log->mutex);
+              if (stop.stop_requested() || (!log->events.empty() && ar::terminal(log->events.back().status)))
+                return;
+              log->events.push_back({ .run_id = id, .sequence = log->events.size() + 1,
+                .type = std::move(type), .status = status::running,
+                .timestamp = std::chrono::system_clock::now(), .data = std::move(data) });
+            });
+          } catch (...) {
+            // Exceptions can contain provider request details.
+          }
+          if (stop.stop_requested()) result.status = status::cancelled;
+          if (!ar::terminal(result.status)) result.status = status::failed;
+          const bool ok = result.status == status::completed;
+          // Publish to the live journal before the durable terminal event becomes readable.
+          if (ok && result.prompt_suggestion && prompt_suggestions_requested(job)) {
+            std::scoped_lock guard(log->mutex);
+            log->executor_hint = std::move(result.prompt_suggestion);
+          }
+          // Cancel and finish compete for the same revision. Never overwrite the winner.
+          const auto written = runtime->finish(id, revision, result.status,
+            ok ? nlohmann::json{{"content", result.content}} : nlohmann::json::object(),
+            result.status == status::failed ? "Domain execution failed" : "");
+          if (!written) {
+            const auto current = runtime->get(id);
+            if (!current || !ar::terminal(current->status))
+              throw std::runtime_error("Run persistence failed");
+          }
+        });
+    } catch (...) {
+      pending_.erase(id);
+      if (runtime_->cancel(id, started.revision, "Scheduling failed")) cacheTerminal(id);
+      return submission_result::failure(make_error(code::internal, "Cannot schedule domain run"));
+    }
+    return submission(*runtime_->get(id));
+  }
+  llm_request model;
+  if (request.input.contains("history")) {
+    const auto& history = request.input.at("history");
+    if (!history.is_array())
+      return submission_result::failure(make_error(code::invalid_request, "Invalid history"));
+    for (const auto& entry : history) {
+      if (!entry.contains("role") ||
+          (entry.at("role") != "user" && entry.at("role") != "assistant") ||
+          !entry.contains("content") || !entry.at("content").is_string())
+        return submission_result::failure(
+          make_error(code::invalid_request, "Invalid history entry"));
+      model.messages.push_back({ .role = entry.at("role").get<std::string>(),
+        .content = entry.at("content").get<std::string>() });
+    }
+  }
+  model.messages.push_back(
+    { .role = "user", .content = request.input.at("prompt").get<std::string>() });
+  if (request.input.contains("pngImages")) {
+    const auto& images = request.input.at("pngImages");
+    if (!images.is_array() || images.empty() || images.size() > 8)
+      return submission_result::failure(make_error(code::invalid_request, "Invalid image count"));
+    const auto capabilities = client_->capabilities();
+    if (capabilities.declared && !capabilities.multimodal_input)
+      return submission_result::failure(make_error(code::invalid_request, "Provider does not support images"));
+    std::size_t remaining = 20 * 1024 * 1024;
+    for (const auto& image : images) {
+      if (!image.is_binary() || image.get_binary().empty() || image.get_binary().size() > remaining)
+        return submission_result::failure(make_error(code::invalid_request, "Invalid image data"));
+      const auto& bytes = image.get_binary();
+      remaining -= bytes.size();
+      model.messages.back().images.push_back({ "image/png", {bytes.begin(), bytes.end()} });
+    }
+  }
+  return launch(std::move(context), std::move(model), 0, {}, prompt_suggestions_requested(request));
+}
+
+host::host_result<host::run_view> agent_host_service::get_run(
+  const host::host_call_context&, const host::get_run_request& request) {
+  std::scoped_lock lock(mutex_);
+  reap();
+  if (auto it = journals_.find(request.run_id); it != journals_.end() && it->second->persistence_failed)
+    return host::host_result<host::run_view>::failure(make_error(code::internal, "Run persistence failed"));
+  auto record = runtime_->get(request.run_id);
+  if (!record)
+    return host::host_result<host::run_view>::failure(make_error(code::not_found, "Run not found"));
+  // This desktop owns its store exclusively. A run without a worker after
+  // restart cannot safely replay model calls or already-dispatched tools.
+  if (!journals_.contains(request.run_id)) {
+    if (record->status == status::created || record->status == status::running) {
+      runtime_->cancel(
+        record->id, record->revision, "Interrupted by restart; no actions replayed.");
+      record = runtime_->get(request.run_id);
+    }
+    // Looking up a historical result does not subscribe to its event stream.
+    if (!ar::terminal(record->status)) journals_[request.run_id] = std::make_shared<journal>();
+  }
+  if (ar::terminal(record->status)) cacheTerminal(request.run_id);
+  return view(*record);
+}
+
+submission_result agent_host_service::cancel_run(
+  const host::host_call_context&, const host::cancel_run_request& request) {
+  std::unique_lock lock(mutex_);
+  auto record = runtime_->get(request.run_id);
+  if (!record)
+    return submission_result::failure(make_error(code::not_found, "Run not found"));
+  if (ar::terminal(record->status))
+    return submission(*record);
+  if (!runtime_->cancel(request.run_id, request.expected_revision, request.reason))
+    return submission_result::failure(make_error(code::conflict, "Run revision conflict"));
+  auto result = submission(*runtime_->get(request.run_id));
+  cacheTerminal(request.run_id);
+  if (auto it = pending_.find(request.run_id); it != pending_.end()) {
+    auto stop = it->second.stop;
+    lock.unlock();
+    stop.request_stop();
+  }
+  return result;
+}
+
+submission_result agent_host_service::resolve_approval(
+  const host::host_call_context&, const host::resolve_approval_request& request) {
+  std::scoped_lock lock(mutex_);
+  auto record = runtime_->get(request.run_id);
+  if (!record)
+    return submission_result::failure(make_error(code::not_found, "Run not found"));
+  if (!record->suspension || record->suspension->approval_id != request.approval_id ||
+      record->suspension->resolution != ar::approval_resolution::pending ||
+      (request.resolution != ar::approval_resolution::approved &&
+        request.resolution != ar::approval_resolution::denied))
+    return submission_result::failure(
+      make_error(code::invalid_request, "Invalid approval decision"));
+  if (!runtime_->resolve_approval(request.run_id,
+        request.expected_revision,
+        record->suspension->continuation_token,
+        request.resolution,
+        request.reason))
+    return submission_result::failure(make_error(code::conflict, "Run revision conflict"));
+  const auto resolved = runtime_->get(request.run_id);
+  if (ar::terminal(resolved->status)) cacheTerminal(request.run_id);
+  return submission(*resolved);
+}
+
+submission_result agent_host_service::resume_run(
+  const host::host_call_context&, const host::resume_run_request& request) {
+  std::scoped_lock lock(mutex_);
+  auto record = runtime_->get(request.run_id);
+  if (!record)
+    return submission_result::failure(make_error(code::not_found, "Run not found"));
+  if (!record->suspension || record->suspension->approval_id != request.approval_id ||
+      record->suspension->resolution != ar::approval_resolution::approved)
+    return submission_result::failure(
+      make_error(code::invalid_request, "No approved continuation"));
+  if (request.expected_revision != record->revision)
+    return submission_result::failure(make_error(code::conflict, "Run revision conflict"));
+  return launch(record->context, {}, record->revision, record->suspension->continuation_token);
+}
+
+host::host_result<host::event_page> agent_host_service::list_events(
+  const host::host_call_context&, const host::list_events_request& request) {
+  std::scoped_lock lock(mutex_);
+  reap();
+  auto found = journals_.find(request.run_id);
+  if (found == journals_.end()) {
+    // As on restart, a fresh reader can reconstruct durable events, not transient deltas.
+    const auto record = runtime_->get(request.run_id);
+    if (!record || !ar::terminal(record->status))
+      return host::host_result<host::event_page>::failure(make_error(code::not_found, "Run not found"));
+    found = journals_.emplace(request.run_id, std::make_shared<journal>()).first;
+  }
+  if (found->second->persistence_failed)
+    return host::host_result<host::event_page>::failure(make_error(code::internal, "Run persistence failed"));
+  auto& log = *found->second;
+  std::scoped_lock journal_lock(log.mutex);
+  log.collect(*runtime_, request.run_id);
+  host::event_page page;
+  page.next_sequence = request.after_sequence;
+  while (page.next_sequence < log.events.size() && page.events.size() < request.limit)
+    page.events.push_back(log.events[page.next_sequence++]);
+  page.has_more = page.next_sequence < log.events.size();
+  // Catching up while the worker is still active is not the last page. The
+  // caller's cursor still refers to transient events until it reads the end.
+  log.reading = page.has_more || log.events.empty() || !ar::terminal(log.events.back().status);
+  if (log.reading) std::erase(completed_, request.run_id);
+  else cacheTerminal(request.run_id);
+  return host::host_result<host::event_page>::success(std::move(page));
+}
+
+} // namespace wuwe::runtime

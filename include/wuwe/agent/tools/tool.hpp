@@ -813,6 +813,14 @@ public:
     return result;
   }
 
+  [[nodiscard]] agent::tools::tool_catalog_snapshot catalog_snapshot() const {
+    return agent::tools::make_tool_catalog_snapshot(descriptors());
+  }
+
+  [[nodiscard]] std::string descriptor_digest() const {
+    return catalog_snapshot().digest;
+  }
+
   llm_tool_result invoke(const std::string& name, const std::string& arguments_json) const {
     return invoke(name, arguments_json, {});
   }
@@ -852,6 +860,19 @@ public:
         return provider.capabilities(name);
     }
     return {};
+  }
+
+  [[nodiscard]] std::vector<agent::tools::tool_provider_contract_issue> validate_contract() const {
+    std::vector<agent::tools::tool_provider_contract_issue> issues;
+    for (const auto& provider : providers_) {
+      const auto descriptors = provider.descriptors();
+      for (const auto& descriptor : descriptors) {
+        const auto provider_issues = agent::tools::validate_tool_provider_contract(
+          { descriptor }, provider.capabilities(descriptor.name));
+        issues.insert(issues.end(), provider_issues.begin(), provider_issues.end());
+      }
+    }
+    return issues;
   }
 
   llm_tool_result compensate(

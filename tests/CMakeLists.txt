@@ -90,8 +90,19 @@ wuwe_copy_runtime_dlls(llm_provider_tests)
 
 add_test(NAME llm_provider_tests COMMAND llm_provider_tests)
 
+# Tests that include cpp-httplib directly must match Wuwe's TLS configuration:
+# it changes the layout of httplib::Request and httplib::Result even for HTTP.
+add_library(wuwe_test_httplib INTERFACE)
+if(WUWE_BUILT_WITH_HTTPLIB_HTTPS)
+    if(NOT TARGET OpenSSL::SSL)
+        find_package(OpenSSL REQUIRED)
+    endif()
+    target_compile_definitions(wuwe_test_httplib INTERFACE CPPHTTPLIB_OPENSSL_SUPPORT=1)
+    target_link_libraries(wuwe_test_httplib INTERFACE OpenSSL::SSL OpenSSL::Crypto)
+endif()
+
 add_executable(llm_model_discovery_tests llm_model_discovery_tests.cpp)
-target_link_libraries(llm_model_discovery_tests PRIVATE wuwe)
+target_link_libraries(llm_model_discovery_tests PRIVATE wuwe wuwe_test_httplib)
 wuwe_copy_runtime_dlls(llm_model_discovery_tests)
 add_test(NAME llm_model_discovery_tests COMMAND llm_model_discovery_tests)
 
@@ -132,17 +143,12 @@ add_executable(net_tests
     net_tests.cpp
 )
 
-target_link_libraries(net_tests PRIVATE wuwe)
+target_link_libraries(net_tests PRIVATE wuwe wuwe_test_httplib)
 if(WUWE_BUILT_WITH_HTTPLIB_HTTPS)
-    if(NOT TARGET OpenSSL::SSL)
-        find_package(OpenSSL REQUIRED)
-    endif()
     target_compile_definitions(net_tests PRIVATE
-        CPPHTTPLIB_OPENSSL_SUPPORT=1
         WUWE_NET_TESTS_HAS_OPENSSL=1
         WUWE_NET_TESTS_HAS_HTTPLIB_HTTPS=1
     )
-    target_link_libraries(net_tests PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 endif()
 wuwe_copy_runtime_dlls(net_tests)
 
@@ -368,7 +374,7 @@ add_executable(mcp_tests
     mcp_tests.cpp
 )
 
-target_link_libraries(mcp_tests PRIVATE wuwe)
+target_link_libraries(mcp_tests PRIVATE wuwe wuwe_test_httplib)
 wuwe_copy_runtime_dlls(mcp_tests)
 
 set(WUWE_MCP_STDIO_TEST_TARGET mcp_stdio_example)

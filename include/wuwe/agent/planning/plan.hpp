@@ -10,6 +10,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <stop_token>
 #include <string>
 #include <utility>
 #include <vector>
@@ -165,6 +166,9 @@ struct planning_request {
   std::vector<llm_tool> available_tools;
   std::vector<std::string> available_agents;
   std::map<std::string, std::string> metadata;
+  // Closed catalog: exactly one registered tool or agent, even with empty lists.
+  bool require_catalog_assignment { false };
+  std::stop_token stop_token;
 };
 
 struct plan_policy {
@@ -270,6 +274,8 @@ struct plan_validation_options {
   bool require_tool_input_json { true };
   std::vector<llm_tool> available_tools;
   std::vector<std::string> available_agents;
+  // Closed catalog: exactly one registered tool or agent, even with empty lists.
+  bool require_catalog_assignment { false };
 };
 
 struct plan_validation_result {
@@ -431,13 +437,29 @@ public:
         }
       }
 
-      if (step.assigned_tool && options_.require_known_tools && !options_.available_tools.empty() &&
+      if (options_.require_catalog_assignment) {
+        for (const auto& source : step.input_from_steps) {
+          if (std::find(step.depends_on.begin(), step.depends_on.end(), source) ==
+              step.depends_on.end()) {
+            add_error(
+              "missing_input_dependency", "input source must be a dependency: " + source, step.id);
+          }
+        }
+      }
+      if (options_.require_catalog_assignment &&
+          step.assigned_tool.has_value() == step.assigned_agent.has_value()) {
+        add_error("invalid_assignment", "step must assign exactly one tool or agent", step.id);
+      }
+      if (step.assigned_tool &&
+          (options_.require_catalog_assignment ||
+            (options_.require_known_tools && !options_.available_tools.empty())) &&
           !detail::contains_tool(options_.available_tools, *step.assigned_tool)) {
         add_error("unknown_tool", "step assigned unknown tool: " + *step.assigned_tool, step.id);
       }
 
-      if (step.assigned_agent && options_.require_known_agents &&
-          !options_.available_agents.empty() &&
+      if (step.assigned_agent &&
+          (options_.require_catalog_assignment ||
+            (options_.require_known_agents && !options_.available_agents.empty())) &&
           !detail::contains_agent(options_.available_agents, *step.assigned_agent)) {
         add_error("unknown_agent", "step assigned unknown agent: " + *step.assigned_agent, step.id);
       }
@@ -540,6 +562,7 @@ inline plan_validation_options validation_options_from_request(const planning_re
     .max_steps = request.max_steps,
     .available_tools = request.available_tools,
     .available_agents = request.available_agents,
+    .require_catalog_assignment = request.require_catalog_assignment,
   };
 }
 
