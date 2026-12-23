@@ -65,7 +65,7 @@ back, close the app and use the prior binary with its matching backup. Remove th
 extracted folder to uninstall. Personal data is kept separately until you remove it.
 Deleting a chat does not purge the run database. To reset a damaged profile, move
 `provider.json` aside while the app is closed. Do not delete run files to resolve
-an approval. Restore the original provider and model to inspect pending work.
+an approval. Restore the original provider, model and credentials to inspect pending work.
 
 For offline diagnostics, run `bin\wuwe-runtime.exe --version` or
 `bin\wuwe-runtime.exe --smoke-test` from a terminal. A zero exit code means the

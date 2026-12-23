@@ -87,8 +87,13 @@ struct fixture : QTcpServer {
           } else if (headers.startsWith("post /v1/chat/completions ")) {
             chat.push_back(json::parse(raw));
             type = "text/event-stream";
-            body = R"(data: {"id":"reply","object":"chat.completion.chunk","model":"beta","choices":[{"index":0,"delta":{"role":"assistant","content":"finished"},"finish_reason":"stop"}]})"
-                   "\n\ndata: [DONE]\n\n";
+            if (tool == "local_time") {
+              tool.clear();
+              body = R"(data: {"id":"reply","object":"chat.completion.chunk","model":"beta","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"clock","type":"function","function":{"name":"local_time","arguments":"{}"}}]},"finish_reason":"tool_calls"}]})";
+            } else {
+              body = R"(data: {"id":"reply","object":"chat.completion.chunk","model":"beta","choices":[{"index":0,"delta":{"role":"assistant","content":"finished"},"finish_reason":"stop"}]})";
+            }
+            body += "\n\ndata: [DONE]\n\n";
           } else if (headers.startsWith("put /tika ")) {
             ++parsed;
             valid &= raw == "test pdf";
@@ -140,6 +145,57 @@ struct fixture : QTcpServer {
     });
   }
 };
+
+void pending_approval_requires_original_key() {
+  QTemporaryDir dir;
+  check(dir.isValid(), "credential fixture directory");
+  fixture server;
+  server.tool = "local_time";
+  provider_settings profile{"OpenAICompatible", "beta",
+    QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())};
+  const auto connectHost = [&] {
+    return configured_backend(profile, dir.path(), {}, false, nullptr, nullptr);
+  };
+  const auto reopen = [&] {
+    return std::make_shared<session_manager>(std::make_shared<file_session_store>(dir.filePath("sessions")));
+  };
+  qputenv("WUWE_RUNTIME_API_KEY", "fixture-account-a");
+  QString runId;
+  {
+    auto sessions = reopen();
+    controller first(connectHost(), sessions);
+    first.setDraftPrompt("Use the local clock");
+    first.submit();
+    until([&] { return !first.approvalText().isEmpty() || !first.running(); });
+    runId = sessions->active()->active_run_id;
+    check(!runId.isEmpty() && !first.approvalText().isEmpty() && server.chat.size() == 1,
+      "expected a pending approval");
+    check(!sessions->active()->host_identity.contains("fixture-account-a"), "key exposed in session");
+  }
+  profile.requireKey = false;
+  const auto anonymous = connectHost()->identity();
+  check(!anonymous.empty() && QString::fromStdString(anonymous) != reopen()->active()->host_identity,
+    "anonymous access inherited a keyed run");
+  qputenv("WUWE_RUNTIME_API_KEY", "fixture-account-b");
+  check(connectHost()->identity() == anonymous, "unused environment key changed the anonymous host");
+  profile.requireKey = true;
+  {
+    auto sessions = reopen();
+    controller other(connectHost(), sessions);
+    check(!other.running() && !other.canSubmit() && !other.operationError().isEmpty() &&
+      sessions->active()->active_run_id == runId, "pending run accepted a different API key");
+    other.decide(true);
+    check(server.chat.size() == 1, "sent saved turn to another account");
+  }
+  qputenv("WUWE_RUNTIME_API_KEY", "fixture-account-a");
+  controller original(connectHost(), reopen());
+  until([&] { return !original.approvalText().isEmpty() || !original.running(); });
+  check(!original.approvalText().isEmpty() && server.chat.size() == 1, "original approval not restored");
+  original.decide(true);
+  until([&] { return !original.running(); });
+  check(original.status() == "completed" && server.chat.size() == 2, "original key failed to resume");
+  qunsetenv("WUWE_RUNTIME_API_KEY");
+}
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -343,6 +399,7 @@ int main(int argc, char** argv) try {
     parts[1] == parts[2], "OpenAI-compatible request missing images");
   check(models.deleteModelProfile(secondProfile).isEmpty() && !live.canSubmit(), "deleted profile remains active");
   check(server.valid && secondServer.valid, "invalid service traffic");
+  pending_approval_requires_original_key();
   return 0;
 } catch (const std::exception& error) {
   qCritical("Service flow failed: %s", error.what());

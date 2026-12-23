@@ -1368,8 +1368,8 @@
         <translation>工作区已断开</translation>
     </message>
     <message>
-        <source>Restore the original provider and model to recover this run.</source>
-        <translation>请恢复原模型服务和模型以继续此任务。</translation>
+        <source>Restore the original provider, model and credentials to recover this run.</source>
+        <translation>请恢复原来的模型服务、模型和凭据，以继续此任务。</translation>
     </message>
     <message>
         <source>Run interrupted.</source>

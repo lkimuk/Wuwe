@@ -341,7 +341,11 @@ messages without these fields remain readable without inventing dates or outcome
 On restart the desktop replays durable results, not transient deltas. Pending approvals
 can be decided again from the UI; already approved but unclaimed continuations require
 an explicit Resume. An interrupted in-flight run is closed without automatically repeating
-external operations. Restore the original provider configuration to reconnect a pending run.
+external operations. A pending run requires the original provider, model and credentials.
+Changing an environment API key selects a different run database, even for the same
+endpoint. Restore the original key before reopening the chat to resume. Older pending
+runs that did not distinguish environment keys from anonymous access cannot be safely
+resumed after upgrading. Completed chat history is unaffected.
 
 The desktop regression test uses a temporary directory, a loopback Ollama protocol fixture,
 the production HTTP client, a child process and offscreen QML. It needs no model or keys.

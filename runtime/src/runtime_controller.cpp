@@ -277,7 +277,7 @@ void controller::restore(bool keepDraft) {
     connectionError = tr("Workspace disconnected");
   } else if (wrongHost) {
     running_ = recovering_ = false;
-    connectionError = tr("Restore the original provider and model to recover this run.");
+    connectionError = tr("Restore the original provider, model and credentials to recover this run.");
   } else if (recovering_) {
     if (status_ != "cancelled") status_ = "recovering";
     poll_timer_.start(0);

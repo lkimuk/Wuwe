@@ -80,6 +80,10 @@ std::shared_ptr<backend> configured_backend(const provider_settings& settings, c
   if (!settings.analysisModel.isEmpty() || !settings.protectedKey.isEmpty())
     identity = common::sha256_hex(nlohmann::json::array({identity, settings.analysisModel.toStdString(),
       settings.profileId.toStdString(), settings.protectedKey.toStdString()}).dump());
+  // Bind the store to the exact key handed to the client, not a second environment read.
+  // Version anonymous access too: legacy identities did not distinguish it from a keyed run.
+  if (settings.protectedKey.isEmpty() && !settings.keyVariable().isEmpty())
+    identity = common::sha256_hex(identity + ":auth-v1:" + common::sha256_hex(config.api_key));
   auto client = make_llm_client(provider, std::move(config));
   if (!client)
     return std::make_shared<unavailable_backend>();
