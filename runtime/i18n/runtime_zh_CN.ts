@@ -1,0 +1,1684 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="zh_CN">
+<context>
+    <name>AgentRunTimeline</name>
+    <message>
+        <source>Working for %1</source>
+        <translation>已运行 %1</translation>
+    </message>
+    <message>
+        <source>Interrupted</source>
+        <translation>已中断</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>失败</translation>
+    </message>
+    <message>
+        <source>Activity</source>
+        <translation>活动记录</translation>
+    </message>
+    <message>
+        <source>Failed after %1</source>
+        <translation>运行 %1 后失败</translation>
+    </message>
+    <message>
+        <source>Interrupted after %1</source>
+        <translation>运行 %1 后中断</translation>
+    </message>
+    <message>
+        <source>Worked for %1</source>
+        <translation>用时 %1</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 毫秒</translation>
+    </message>
+    <message>
+        <source>Thinking…</source>
+        <translation>思考中…</translation>
+    </message>
+</context>
+<context>
+    <name>AppDialogWindow</name>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+</context>
+<context>
+    <name>AppMenuBar</name>
+    <message>
+        <source>File</source>
+        <translation>文件</translation>
+    </message>
+    <message>
+        <source>New chat</source>
+        <translation>新建会话</translation>
+    </message>
+    <message>
+        <source>Open folder…</source>
+        <translation>打开文件夹…</translation>
+    </message>
+    <message>
+        <source>Preferences</source>
+        <translation>偏好设置</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>设置</translation>
+    </message>
+    <message>
+        <source>Theme</source>
+        <translation>主题</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>深色</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>浅色</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>跟随系统</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>语言</translation>
+    </message>
+    <message>
+        <source>English</source>
+        <translation>英文</translation>
+    </message>
+    <message>
+        <source>Simplified Chinese</source>
+        <translation>简体中文</translation>
+    </message>
+    <message>
+        <source>Quit</source>
+        <translation>退出</translation>
+    </message>
+    <message>
+        <source>Help</source>
+        <translation>帮助</translation>
+    </message>
+    <message>
+        <source>Getting started</source>
+        <translation>快速入门</translation>
+    </message>
+    <message>
+        <source>About Wuwe Runtime</source>
+        <translation>关于 Wuwe Runtime</translation>
+    </message>
+</context>
+<context>
+    <name>ChatModelSelector</name>
+    <message>
+        <source>Select model</source>
+        <translation>选择模型</translation>
+    </message>
+    <message>
+        <source>Select model profile</source>
+        <translation>选择模型配置</translation>
+    </message>
+    <message>
+        <source>Select profile</source>
+        <translation>选择配置</translation>
+    </message>
+    <message>
+        <source>Loading models…</source>
+        <translation>正在加载模型…</translation>
+    </message>
+</context>
+<context>
+    <name>WorkspacePermissionDialog</name>
+    <message>
+        <source>Reconnect to project</source>
+        <translation>重新连接项目</translation>
+    </message>
+    <message>
+        <source>Use project in this chat</source>
+        <translation>在当前会话中使用项目</translation>
+    </message>
+    <message>
+        <source>Open project in a new chat</source>
+        <translation>在新会话中打开项目</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>The model can list, read and search files, including hidden files.</source>
+        <translation>模型可以浏览、读取和搜索此文件夹，包括隐藏文件。</translation>
+    </message>
+    <message>
+        <source>Each edit requires your approval. Only open trusted folders without sensitive information.</source>
+        <translation>每次修改都需你确认。请只打开可信且不含敏感信息的文件夹。</translation>
+    </message>
+    <message>
+        <source>Allow local commands and Python</source>
+        <translation>允许运行本地命令和 Python</translation>
+    </message>
+    <message>
+        <source>Uses the permissions saved for this chat.</source>
+        <translation>沿用此会话已保存的权限。</translation>
+    </message>
+    <message>
+        <source>Commands require approval and run without a sandbox. They can access other folders and the network with your account permissions. Output is sent to the model.</source>
+        <translation>每条命令都需确认。命令不在沙箱中运行，可使用你的账户权限访问其他文件夹和网络，输出会发送给模型。</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Reconnect</source>
+        <translation>重新连接</translation>
+    </message>
+    <message>
+        <source>Use project</source>
+        <translation>使用项目</translation>
+    </message>
+    <message>
+        <source>Open project</source>
+        <translation>打开项目</translation>
+    </message>
+</context>
+<context>
+    <name>WorkspaceBar</name>
+    <message>
+        <source>Choose project</source>
+        <translation>选择项目</translation>
+    </message>
+    <message>
+        <source>Choose a local project folder</source>
+        <translation>选择本地项目文件夹</translation>
+    </message>
+    <message>
+        <source>Open folder…</source>
+        <translation>打开文件夹…</translation>
+    </message>
+    <message>
+        <source>New chat without a project</source>
+        <translation>新建不关联项目的会话</translation>
+    </message>
+    <message>
+        <source>Projects</source>
+        <translation>项目</translation>
+    </message>
+    <message>
+        <source>Local</source>
+        <translation>本地</translation>
+    </message>
+    <message>
+        <source>Local + commands</source>
+        <translation>本地 + 命令</translation>
+    </message>
+    <message>
+        <source>Git branch: %1</source>
+        <translation>Git 分支：%1</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>断开连接</translation>
+    </message>
+    <message>
+        <source>Reconnect</source>
+        <translation>重新连接</translation>
+    </message>
+    <message>
+        <source>Disconnected</source>
+        <translation>已断开</translation>
+    </message>
+    <message>
+        <source>Files + commands</source>
+        <translation>文件和命令</translation>
+    </message>
+    <message>
+        <source>Files only</source>
+        <translation>仅文件</translation>
+    </message>
+</context>
+<context>
+    <name>Composer</name>
+    <message>
+        <source>Ask anything</source>
+        <translation>问点什么吧</translation>
+    </message>
+    <message>
+        <source>Choose project folder…</source>
+        <translation>选择项目文件夹…</translation>
+    </message>
+    <message>
+        <source>Add images</source>
+        <translation>添加图片</translation>
+    </message>
+    <message>
+        <source>Add attachment</source>
+        <translation>添加附件</translation>
+    </message>
+    <message>
+        <source>%1 images</source>
+        <translation>%1 张图片</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+    <message>
+        <source>Send</source>
+        <translation>发送</translation>
+    </message>
+</context>
+<context>
+    <name>ConversationSearchWindow</name>
+    <message>
+        <source>Search conversations</source>
+        <translation>搜索会话</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>Search titles, folders or messages</source>
+        <translation>搜索标题、文件夹或消息内容</translation>
+    </message>
+    <message>
+        <source>Clear search</source>
+        <translation>清空搜索</translation>
+    </message>
+    <message>
+        <source>%1 conversations</source>
+        <translation>%1 个会话</translation>
+    </message>
+    <message>
+        <source>Chat</source>
+        <translation>对话</translation>
+    </message>
+    <message>
+        <source>No matching conversations</source>
+        <translation>没有匹配的会话</translation>
+    </message>
+    <message>
+        <source>No conversations yet</source>
+        <translation>暂无会话</translation>
+    </message>
+    <message>
+        <source>Wait for the current response to finish</source>
+        <translation>请等待当前回复结束</translation>
+    </message>
+    <message>
+        <source>↑ ↓ Select    Enter Open    Esc Close</source>
+        <translation>↑ ↓ 选择    Enter 打开    Esc 关闭</translation>
+    </message>
+</context>
+<context>
+    <name>HistoryPane</name>
+    <message>
+        <source>Show sidebar</source>
+        <translation>展开侧栏</translation>
+    </message>
+    <message>
+        <source>Hide sidebar</source>
+        <translation>收起侧栏</translation>
+    </message>
+    <message>
+        <source>New chat</source>
+        <translation>新建会话</translation>
+    </message>
+    <message>
+        <source>Projects</source>
+        <translation>项目</translation>
+    </message>
+    <message>
+        <source>Open project folder</source>
+        <translation>打开项目文件夹</translation>
+    </message>
+    <message>
+        <source>New chat in %1</source>
+        <translation>在 %1 中新建会话</translation>
+    </message>
+    <message>
+        <source>Show more</source>
+        <translation>显示更多</translation>
+    </message>
+    <message>
+        <source>Show less</source>
+        <translation>收起</translation>
+    </message>
+    <message>
+        <source>Recent chats</source>
+        <translation>最近会话</translation>
+    </message>
+    <message>
+        <source>Pinned</source>
+        <translation>置顶</translation>
+    </message>
+    <message>
+        <source>Pin chat</source>
+        <translation>置顶会话</translation>
+    </message>
+    <message>
+        <source>Unpin chat</source>
+        <translation>取消置顶会话</translation>
+    </message>
+    <message>
+        <source>Project actions</source>
+        <translation>项目操作</translation>
+    </message>
+    <message>
+        <source>Pin project</source>
+        <translation>置顶项目</translation>
+    </message>
+    <message>
+        <source>Unpin project</source>
+        <translation>取消置顶项目</translation>
+    </message>
+    <message>
+        <source>Rename project</source>
+        <translation>重命名项目</translation>
+    </message>
+    <message>
+        <source>Hide project</source>
+        <translation>隐藏项目</translation>
+    </message>
+    <message>
+        <source>Restore project</source>
+        <translation>恢复项目</translation>
+    </message>
+    <message>
+        <source>Show hidden projects</source>
+        <translation>显示隐藏的项目</translation>
+    </message>
+    <message>
+        <source>Hide hidden projects</source>
+        <translation>收起隐藏的项目</translation>
+    </message>
+    <message>
+        <source>Mark as unread</source>
+        <translation>标为未读</translation>
+    </message>
+    <message>
+        <source>Mark as read</source>
+        <translation>标为已读</translation>
+    </message>
+    <message>
+        <source>Unread</source>
+        <translation>未读</translation>
+    </message>
+    <message>
+        <source>Working…</source>
+        <translation>运行中…</translation>
+    </message>
+    <message>
+        <source>Awaiting approval</source>
+        <translation>等待审批</translation>
+    </message>
+    <message>
+        <source>Search conversations</source>
+        <translation>搜索会话</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>重命名</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>Pending</source>
+        <translation>待处理</translation>
+    </message>
+    <message>
+        <source>Rename conversation</source>
+        <translation>重命名会话</translation>
+    </message>
+    <message>
+        <source>Chat actions</source>
+        <translation>会话操作</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>设置</translation>
+    </message>
+</context>
+<context>
+    <name>ImageAttachments</name>
+    <message>
+        <source>Images (%1)</source>
+        <translation>图片 (%1)</translation>
+    </message>
+    <message>
+        <source>Choose a local image file.</source>
+        <translation>请选择本地图片文件。</translation>
+    </message>
+    <message>
+        <source>Cannot open image. Choose a file up to 20 MB.</source>
+        <translation>无法打开图片，请选择不超过 20 MB 的文件。</translation>
+    </message>
+    <message>
+        <source>This image format is not supported. Try PNG or JPEG.</source>
+        <translation>不支持该图片格式，请尝试 PNG 或 JPEG。</translation>
+    </message>
+    <message>
+        <source>Invalid image or resolution too high.</source>
+        <translation>图片无效或分辨率过高。</translation>
+    </message>
+    <message>
+        <source>Cannot attach image. Check storage and the limit of 8 images or 20 MB per message.</source>
+        <translation>无法添加图片。请检查存储空间，每条消息最多 8 张图片，合计不超过 20 MB。</translation>
+    </message>
+</context>
+<context>
+    <name>ImageStrip</name>
+    <message>
+        <source>Preview image %1</source>
+        <translation>预览第 %1 张图片</translation>
+    </message>
+    <message>
+        <source>Missing</source>
+        <translation>图片丢失</translation>
+    </message>
+    <message>
+        <source>Remove image</source>
+        <translation>移除图片</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+</context>
+<context>
+    <name>KnowledgePage</name>
+    <message>
+        <source>Invalid knowledge.json. Save or reset to replace it.</source>
+        <translation>knowledge.json 无效。保存或重置可替换该文件。</translation>
+    </message>
+    <message>
+        <source>Send a short test string to %1 using %2? This may incur charges. No documents will be sent.</source>
+        <translation>使用 %2 向 %1 发送一段测试文本？可能产生费用，不会发送文档。</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Import document</source>
+        <translation>导入文档</translation>
+    </message>
+    <message>
+        <source>Documents (*.txt *.md *.markdown *.pdf *.docx *.pptx *.xlsx)</source>
+        <translation>文档 (*.txt *.md *.markdown *.pdf *.docx *.pptx *.xlsx)</translation>
+    </message>
+    <message>
+        <source>Clear all indexed documents for this endpoint and model? Original files and chat history are not removed.</source>
+        <translation>清空当前服务地址和模型下所有文档的索引？不会删除原文件或聊天记录。</translation>
+    </message>
+    <message>
+        <source>Import %1? Text goes to %2 for embedding and is stored locally. PDF and Office files go to Tika (%3) first. This may cost money. Limit: 256 KiB of UTF-8 text, 8 MiB for PDF or Office files.</source>
+        <translation>导入 %1？文本将发送到 %2 生成向量并保存在本地。PDF 和 Office 文件会先发送到 Tika（%3）。服务可能收费。UTF-8 文本上限为 256 KiB，PDF 或 Office 原文件上限为 8 MiB。</translation>
+    </message>
+    <message>
+        <source>not configured</source>
+        <translation>未配置</translation>
+    </message>
+    <message>
+        <source>Clear index</source>
+        <translation>清空索引</translation>
+    </message>
+    <message>
+        <source>Test connection</source>
+        <translation>测试连接</translation>
+    </message>
+    <message>
+        <source>Knowledge</source>
+        <translation>知识库</translation>
+    </message>
+    <message>
+        <source>Working…</source>
+        <translation>正在处理…</translation>
+    </message>
+    <message>
+        <source>Import documents, then start a new chat. Each search requires approval before sharing excerpts with the model.</source>
+        <translation>导入文档后，请新建对话。每次检索均需批准，检索到的片段将发送给模型。</translation>
+    </message>
+    <message>
+        <source>Embedding base URL</source>
+        <translation>嵌入服务地址</translation>
+    </message>
+    <message>
+        <source>OpenAI-compatible service. Use HTTPS or a local loopback address.</source>
+        <translation>兼容 OpenAI 的嵌入服务。请使用 HTTPS 或本机回环地址。</translation>
+    </message>
+    <message>
+        <source>Embedding model</source>
+        <translation>嵌入模型</translation>
+    </message>
+    <message>
+        <source>Model ID used to turn text into vectors.</source>
+        <translation>用于将文本转换为向量的模型标识。</translation>
+    </message>
+    <message>
+        <source>Embedding API key</source>
+        <translation>嵌入服务 API 密钥</translation>
+    </message>
+    <message>
+        <source>Set WUWE_RUNTIME_EMBEDDING_API_KEY outside the app. Leave unchecked for local services without authentication.</source>
+        <translation>请在应用外设置 WUWE_RUNTIME_EMBEDDING_API_KEY。无需认证的本地服务可取消勾选。</translation>
+    </message>
+    <message>
+        <source>Require embedding API key</source>
+        <translation>需要嵌入服务 API 密钥</translation>
+    </message>
+    <message>
+        <source>Tika URL</source>
+        <translation>Tika 服务地址</translation>
+    </message>
+    <message>
+        <source>Optional Apache Tika server for PDF and Office documents.</source>
+        <translation>可选的 Apache Tika 服务，用于解析 PDF 和 Office 文档。</translation>
+    </message>
+    <message>
+        <source>No settings found</source>
+        <translation>未找到相关设置</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+    <message>
+        <source>Knowledge settings saved.</source>
+        <translation>知识库设置已保存。</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>重置</translation>
+    </message>
+    <message>
+        <source>Knowledge settings reset.</source>
+        <translation>知识库设置已重置。</translation>
+    </message>
+</context>
+<context>
+    <name>Main</name>
+    <message>
+        <source>Environment profile</source>
+        <translation>环境变量配置</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>就绪</translation>
+    </message>
+    <message>
+        <source>Working…</source>
+        <translation>正在处理…</translation>
+    </message>
+    <message>
+        <source>Completed</source>
+        <translation>已完成</translation>
+    </message>
+    <message>
+        <source>Sending…</source>
+        <translation>正在发送…</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>运行失败</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>已取消</translation>
+    </message>
+    <message>
+        <source>Interrupted</source>
+        <translation>已中断</translation>
+    </message>
+    <message>
+        <source>Awaiting approval</source>
+        <translation>等待确认</translation>
+    </message>
+    <message>
+        <source>Recovering…</source>
+        <translation>正在恢复…</translation>
+    </message>
+    <message>
+        <source>Stopping…</source>
+        <translation>正在停止…</translation>
+    </message>
+    <message>
+        <source>Resuming…</source>
+        <translation>正在继续…</translation>
+    </message>
+    <message>
+        <source>Denying…</source>
+        <translation>正在拒绝…</translation>
+    </message>
+    <message>
+        <source>Wuwe Runtime</source>
+        <translation>Wuwe Runtime</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Choose a provider and model in File → Preferences → Settings. Save to start chatting.</source>
+        <translation>在「文件 → 偏好设置 → 设置」中选择模型服务和模型，保存后即可开始对话。</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>Choose a workspace folder</source>
+        <translation>选择工作文件夹</translation>
+    </message>
+    <message>
+        <source>Delete chat?</source>
+        <translation>删除会话？</translation>
+    </message>
+    <message>
+        <source>This removes the conversation from history. Run records are stored separately.</source>
+        <translation>本次会话将从历史记录中移除。运行记录单独保存。</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>Getting started</source>
+        <translation>快速入门</translation>
+    </message>
+    <message>
+        <source>Press Enter to send or Shift+Enter for a new line. Ctrl+N starts a chat and Ctrl+K searches history.</source>
+        <translation>按 Enter 发送，Shift+Enter 换行。Ctrl+N 新建会话，Ctrl+K 搜索会话。</translation>
+    </message>
+    <message>
+        <source>Choose a trusted project folder below the prompt. Commands are not sandboxed. Review each request before approving it.</source>
+        <translation>在输入框下方选择可信的项目文件夹。命令不在沙箱中运行，请在批准前仔细检查每次请求。</translation>
+    </message>
+    <message>
+        <source>About Wuwe Runtime</source>
+        <translation>关于 Wuwe Runtime</translation>
+    </message>
+    <message>
+        <source>Desktop agent built on the Wuwe framework.</source>
+        <translation>基于 Wuwe 框架的桌面智能体。</translation>
+    </message>
+    <message>
+        <source>Unable to load extension panel</source>
+        <translation>无法加载扩展面板</translation>
+    </message>
+    <message>
+        <source>What would you like to ask?</source>
+        <translation>想要问点什么？</translation>
+    </message>
+    <message>
+        <source>Deny</source>
+        <translation>拒绝</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>继续</translation>
+    </message>
+    <message>
+        <source>Approve once</source>
+        <translation>仅允许本次</translation>
+    </message>
+    <message>
+        <source>Release to attach images</source>
+        <translation>松开以添加图片</translation>
+    </message>
+    <message>
+        <source>Chat not saved. Check storage before switching chats.</source>
+        <translation>会话尚未保存，请检查存储后再切换会话。</translation>
+    </message>
+    <message>
+        <source>Cancelled. Could not load the final events.</source>
+        <translation>已取消。未能加载最后的运行记录。</translation>
+    </message>
+    <message>
+        <source>Could not read the run. Retry to refresh.</source>
+        <translation>无法读取运行记录，请重试。</translation>
+    </message>
+    <message>
+        <source>Retry save</source>
+        <translation>重试保存</translation>
+    </message>
+    <message>
+        <source>Retry read</source>
+        <translation>重新读取</translation>
+    </message>
+</context>
+<context>
+    <name>MarkdownCodeBlock</name>
+    <message>
+        <source>Copy code</source>
+        <translation>复制代码</translation>
+    </message>
+    <message>
+        <source>Copied</source>
+        <translation>已复制</translation>
+    </message>
+</context>
+<context>
+    <name>McpPage</name>
+    <message>
+        <source>Invalid mcp.json. Repair the file and restart before editing.</source>
+        <translation>mcp.json 无效，请修复后重启再编辑。</translation>
+    </message>
+    <message>
+        <source>Server saved. Enable it to allow connection tests.</source>
+        <translation>服务器已保存，启用后可测试连接。</translation>
+    </message>
+    <message>
+        <source>Remove &quot;%1&quot;?</source>
+        <translation>移除“%1”？</translation>
+    </message>
+    <message>
+        <source>Test &quot;%1&quot;?</source>
+        <translation>测试“%1”？</translation>
+    </message>
+    <message>
+        <source>Send an MCP initialize request to this address?</source>
+        <translation>向此地址发送 MCP 初始化请求？</translation>
+    </message>
+    <message>
+        <source>This launches an unsandboxed program with your account permissions. Only run trusted servers. No tools will be called.</source>
+        <translation>这会以你的账户权限启动程序，不在沙箱中运行。请仅运行可信服务器。测试不会调用工具。</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>Test connection</source>
+        <translation>测试连接</translation>
+    </message>
+    <message>
+        <source>Remove row</source>
+        <translation>移除此行</translation>
+    </message>
+    <message>
+        <source>Connect to a custom MCP</source>
+        <translation>连接自定义 MCP</translation>
+    </message>
+    <message>
+        <source>Servers</source>
+        <translation>服务器</translation>
+    </message>
+    <message>
+        <source>Do not put credentials in commands or arguments. Saved servers start disabled.</source>
+        <translation>不要在命令或参数中填写凭据。保存后服务器默认禁用。</translation>
+    </message>
+    <message>
+        <source>New chats share enabled server names with the model. Discovery and calls each require approval. STDIO runs without a sandbox.</source>
+        <translation>新对话会将已启用的服务器名称提供给模型。发现和调用工具均需逐次批准。STDIO 程序不在沙箱中运行。</translation>
+    </message>
+    <message>
+        <source>Search MCP servers</source>
+        <translation>搜索 MCP 服务器</translation>
+    </message>
+    <message>
+        <source>Add MCP server</source>
+        <translation>添加 MCP 服务器</translation>
+    </message>
+    <message>
+        <source>No matching MCP servers.</source>
+        <translation>没有匹配的 MCP 服务器。</translation>
+    </message>
+    <message>
+        <source>No MCP servers configured yet.</source>
+        <translation>尚未配置 MCP 服务器。</translation>
+    </message>
+    <message>
+        <source>Edit server</source>
+        <translation>编辑服务器</translation>
+    </message>
+    <message>
+        <source>Enable server</source>
+        <translation>启用服务器</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <source>MCP server name</source>
+        <translation>MCP 服务器名称</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>类型</translation>
+    </message>
+    <message>
+        <source>Command to launch</source>
+        <translation>启动命令</translation>
+    </message>
+    <message>
+        <source>Server URL</source>
+        <translation>服务器地址</translation>
+    </message>
+    <message>
+        <source>Executable path or program name</source>
+        <translation>可执行文件路径或程序名</translation>
+    </message>
+    <message>
+        <source>Arguments</source>
+        <translation>参数</translation>
+    </message>
+    <message>
+        <source>One argument per row</source>
+        <translation>每行一个参数</translation>
+    </message>
+    <message>
+        <source>Environment variable passthrough</source>
+        <translation>环境变量透传</translation>
+    </message>
+    <message>
+        <source>Variable name only</source>
+        <translation>仅填写变量名</translation>
+    </message>
+    <message>
+        <source>Working directory</source>
+        <translation>工作目录</translation>
+    </message>
+    <message>
+        <source>Optional absolute path</source>
+        <translation>可选的绝对路径</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>返回</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+</context>
+<context>
+    <name>ModelConnectionForm</name>
+    <message>
+        <source>Enter an API key to load models automatically.</source>
+        <translation>输入 API 密钥后可自动加载模型。</translation>
+    </message>
+    <message>
+        <source>Refresh to query this endpoint.</source>
+        <translation>点击刷新以查询此服务。</translation>
+    </message>
+    <message>
+        <source>Loading models…</source>
+        <translation>正在加载模型…</translation>
+    </message>
+    <message>
+        <source>Provider</source>
+        <translation>模型服务</translation>
+    </message>
+    <message>
+        <source>Wuwe LLM provider preset or OpenAI-compatible endpoint.</source>
+        <translation>选择 Wuwe 模型服务预设或 OpenAI 兼容服务。</translation>
+    </message>
+    <message>
+        <source>Base URL</source>
+        <translation>服务地址</translation>
+    </message>
+    <message>
+        <source>HTTP sends keys and chat content without encryption. Use only on trusted networks.</source>
+        <translation>HTTP 会明文传输密钥和对话内容，请仅在可信网络中使用。</translation>
+    </message>
+    <message>
+        <source>Provider endpoint. Keep provider defaults here, or override for compatible gateways.</source>
+        <translation>可保留默认地址，或为兼容网关指定服务地址。</translation>
+    </message>
+    <message>
+        <source>API Key</source>
+        <translation>API 密钥</translation>
+    </message>
+    <message>
+        <source>Leave empty for local OpenAI-compatible services that do not require authentication.</source>
+        <translation>不需要认证的本地 OpenAI 兼容服务可以留空。</translation>
+    </message>
+    <message>
+        <source>Saved securely · enter a new key to replace</source>
+        <translation>已安全保存，输入新密钥可替换</translation>
+    </message>
+    <message>
+        <source>Hide password</source>
+        <translation>隐藏密码</translation>
+    </message>
+    <message>
+        <source>Show password</source>
+        <translation>显示密码</translation>
+    </message>
+    <message>
+        <source>Remove key</source>
+        <translation>移除密钥</translation>
+    </message>
+    <message>
+        <source>Use chat model</source>
+        <translation>使用对话模型</translation>
+    </message>
+    <message>
+        <source>Select a model</source>
+        <translation>选择模型</translation>
+    </message>
+    <message>
+        <source>Enter model ID manually</source>
+        <translation>手动输入模型 ID</translation>
+    </message>
+    <message>
+        <source>Chat Model</source>
+        <translation>对话模型</translation>
+    </message>
+    <message>
+        <source>Default model used for conversation and as the fallback for analysis.</source>
+        <translation>用于日常对话。未指定分析模型时，也使用此模型处理工具结果。</translation>
+    </message>
+    <message>
+        <source>Analysis Model</source>
+        <translation>分析模型</translation>
+    </message>
+    <message>
+        <source>Optional model used after tool results arrive. The chat model handles the first response. Leave empty to use it throughout.</source>
+        <translation>可选。对话模型负责首次响应，工具返回结果后切换到分析模型。留空则始终使用对话模型。</translation>
+    </message>
+    <message>
+        <source>Require API Key</source>
+        <translation>需要 API 密钥</translation>
+    </message>
+    <message>
+        <source>Require an API key for remote model endpoints.</source>
+        <translation>要求远程模型服务使用 API 密钥进行认证。</translation>
+    </message>
+    <message>
+        <source>Require API key</source>
+        <translation>需要 API 密钥</translation>
+    </message>
+    <message>
+        <source>Use %1</source>
+        <translation>使用 %1</translation>
+    </message>
+    <message>
+        <source>Model catalog</source>
+        <translation>模型目录</translation>
+    </message>
+    <message>
+        <source>Models are loaded automatically for the selected provider.</source>
+        <translation>自动加载所选服务的可用模型。</translation>
+    </message>
+    <message>
+        <source>Select from list</source>
+        <translation>从列表选择</translation>
+    </message>
+    <message>
+        <source>Enter manually</source>
+        <translation>手动输入</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>刷新</translation>
+    </message>
+</context>
+<context>
+    <name>ModelProfileWindow</name>
+    <message>
+        <source>Edit model</source>
+        <translation>编辑模型</translation>
+    </message>
+    <message>
+        <source>New model</source>
+        <translation>新建模型</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <source>A unique name to identify this connection.</source>
+        <translation>为此连接设置一个唯一名称。</translation>
+    </message>
+    <message>
+        <source>Model profile name</source>
+        <translation>模型配置名称</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+</context>
+<context>
+    <name>ModelProfilesPage</name>
+    <message>
+        <source>Suggest a follow-up prompt after replies</source>
+        <translation>回复后在输入框中显示追问建议</translation>
+    </message>
+    <message>
+        <source>Delete model</source>
+        <translation>删除模型</translation>
+    </message>
+    <message>
+        <source>No other connection will be selected automatically.</source>
+        <translation>不会自动选择其他连接。</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>New</source>
+        <translation>新建</translation>
+    </message>
+    <message>
+        <source>Your launch environment controls this profile. Unset WUWE_RUNTIME_PROVIDER, WUWE_RUNTIME_MODEL and WUWE_RUNTIME_BASE_URL to edit it here.</source>
+        <translation>当前配置由环境变量管理。如需在此编辑，请清除 WUWE_RUNTIME_PROVIDER、WUWE_RUNTIME_MODEL 和 WUWE_RUNTIME_BASE_URL 并重启。</translation>
+    </message>
+    <message>
+        <source>Save named model connections for reuse.</source>
+        <translation>保存命名的模型连接，方便重复使用。</translation>
+    </message>
+    <message>
+        <source>Testing connection…</source>
+        <translation>正在测试连接…</translation>
+    </message>
+    <message>
+        <source>Provider</source>
+        <translation>模型服务</translation>
+    </message>
+    <message>
+        <source>Model</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>No matching models</source>
+        <translation>未找到匹配的模型</translation>
+    </message>
+    <message>
+        <source>No models yet. Click New to add one.</source>
+        <translation>暂无模型，点击“新建”添加。</translation>
+    </message>
+</context>
+<context>
+    <name>ProfileRemovalDialog</name>
+    <message>
+        <source>Delete &quot;%1&quot;?</source>
+        <translation>确定删除“%1”吗？</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>删除</translation>
+    </message>
+</context>
+<context>
+    <name>ProfileTable</name>
+    <message>
+        <source>Name</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <source>Current</source>
+        <translation>当前</translation>
+    </message>
+    <message>
+        <source>Test connection</source>
+        <translation>测试连接</translation>
+    </message>
+    <message>
+        <source>Use this profile</source>
+        <translation>使用此配置</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>编辑</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>删除</translation>
+    </message>
+</context>
+<context>
+    <name>SettingsPage</name>
+    <message>
+        <source>Search settings</source>
+        <translation>搜索设置</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Appearance</source>
+        <translation>外观</translation>
+    </message>
+    <message>
+        <source>Knowledge</source>
+        <translation>知识库</translation>
+    </message>
+    <message>
+        <source>MCP</source>
+        <translation>MCP</translation>
+    </message>
+    <message>
+        <source>Theme</source>
+        <translation>主题</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>深色</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>浅色</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>跟随系统</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>语言</translation>
+    </message>
+    <message>
+        <source>English</source>
+        <translation>英文</translation>
+    </message>
+    <message>
+        <source>Simplified Chinese</source>
+        <translation>简体中文</translation>
+    </message>
+    <message>
+        <source>No settings found</source>
+        <translation>未找到相关设置</translation>
+    </message>
+</context>
+<context>
+    <name>SettingsWindow</name>
+    <message>
+        <source>Settings</source>
+        <translation>设置</translation>
+    </message>
+</context>
+<context>
+    <name>Transcript</name>
+    <message>
+        <source>Image</source>
+        <translation>图片</translation>
+    </message>
+    <message>
+        <source>Yesterday</source>
+        <translation>昨天</translation>
+    </message>
+    <message>
+        <source>Sunday</source>
+        <translation>星期日</translation>
+    </message>
+    <message>
+        <source>Monday</source>
+        <translation>星期一</translation>
+    </message>
+    <message>
+        <source>Tuesday</source>
+        <translation>星期二</translation>
+    </message>
+    <message>
+        <source>Wednesday</source>
+        <translation>星期三</translation>
+    </message>
+    <message>
+        <source>Thursday</source>
+        <translation>星期四</translation>
+    </message>
+    <message>
+        <source>Friday</source>
+        <translation>星期五</translation>
+    </message>
+    <message>
+        <source>Saturday</source>
+        <translation>星期六</translation>
+    </message>
+    <message>
+        <source>MMM d</source>
+        <translation>M月d日</translation>
+    </message>
+    <message>
+        <source>MMM d, yyyy</source>
+        <translation>yyyy年M月d日</translation>
+    </message>
+    <message>
+        <source>%1m %2s</source>
+        <translation>%1 分 %2 秒</translation>
+    </message>
+    <message>
+        <source>%1s</source>
+        <translation>%1 秒</translation>
+    </message>
+    <message>
+        <source>Waiting for approval</source>
+        <translation>等待批准</translation>
+    </message>
+    <message>
+        <source>Responding…</source>
+        <translation>正在回复…</translation>
+    </message>
+    <message>
+        <source>Thinking…</source>
+        <translation>思考中…</translation>
+    </message>
+    <message>
+        <source>Collapse message</source>
+        <translation>收起消息</translation>
+    </message>
+    <message>
+        <source>Expand message</source>
+        <translation>展开消息</translation>
+    </message>
+    <message>
+        <source>Cancel editing</source>
+        <translation>取消编辑</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Save edited message</source>
+        <translation>保存编辑后的消息</translation>
+    </message>
+    <message>
+        <source>Send</source>
+        <translation>发送</translation>
+    </message>
+    <message>
+        <source>Sending…</source>
+        <translation>发送中…</translation>
+    </message>
+    <message>
+        <source>Edit message</source>
+        <translation>编辑消息</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>编辑</translation>
+    </message>
+    <message>
+        <source>Copy message</source>
+        <translation>复制消息</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+</context>
+<context>
+    <name>WindowTitleBar</name>
+    <message>
+        <source>Switch theme</source>
+        <translation>切换主题</translation>
+    </message>
+    <message>
+        <source>Minimize</source>
+        <translation>最小化</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>还原</translation>
+    </message>
+    <message>
+        <source>Maximize</source>
+        <translation>最大化</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+</context>
+<context>
+    <name>wuwe::runtime::controller</name>
+    <message>
+        <source>Cannot open workspace. Check the folder, provider and program configuration.</source>
+        <translation>无法打开工作区，请检查文件夹、模型服务和程序配置。</translation>
+    </message>
+    <message>
+        <source>Cannot reconnect. Check folder and configuration.</source>
+        <translation>无法重新连接，请检查文件夹和配置。</translation>
+    </message>
+    <message>
+        <source>Cannot load the model connection. Check settings and try again.</source>
+        <translation>无法加载模型连接，请检查设置后重试。</translation>
+    </message>
+    <message>
+        <source>Workspace disconnected</source>
+        <translation>工作区已断开</translation>
+    </message>
+    <message>
+        <source>Restore the original provider, model and credentials to recover this run.</source>
+        <translation>请恢复原来的模型服务、模型和凭据，以继续此任务。</translation>
+    </message>
+    <message>
+        <source>Run interrupted.</source>
+        <translation>运行已中断。</translation>
+    </message>
+    <message>
+        <source>Cannot load service configuration.</source>
+        <translation>无法加载服务配置。</translation>
+    </message>
+    <message>
+        <source>Cannot create the chat. Check storage and permissions.</source>
+        <translation>无法创建会话，请检查存储空间和权限。</translation>
+    </message>
+    <message>
+        <source>Cannot switch chats. Check storage and permissions.</source>
+        <translation>无法切换会话，请检查存储空间和权限。</translation>
+    </message>
+    <message>
+        <source>Cannot rename the chat. Check storage and try again.</source>
+        <translation>无法重命名会话，请检查存储权限后重试。</translation>
+    </message>
+    <message>
+        <source>Cannot delete the chat. Check file access and try again.</source>
+        <translation>无法删除会话，请检查文件访问权限后重试。</translation>
+    </message>
+    <message>
+        <source>Cannot read the attached image. Nothing was sent.</source>
+        <translation>无法读取附件图片，消息未发送。</translation>
+    </message>
+    <message>
+        <source>Cannot save the message. Nothing was sent. Check storage and try again.</source>
+        <translation>消息保存失败，尚未发送。请检查存储空间后重试。</translation>
+    </message>
+    <message>
+        <source>Review: </source>
+        <translation>待确认：</translation>
+    </message>
+    <message>
+        <source>Approved once</source>
+        <translation>已允许本次</translation>
+    </message>
+    <message>
+        <source>Denied</source>
+        <translation>已拒绝</translation>
+    </message>
+    <message>
+        <source> (exit %1)</source>
+        <translation>（退出码 %1）</translation>
+    </message>
+    <message>
+        <source>Run failed.</source>
+        <translation>运行失败。</translation>
+    </message>
+    <message>
+        <source>Started: </source>
+        <translation>已开始：</translation>
+    </message>
+    <message>
+        <source>Completed: </source>
+        <translation>已完成：</translation>
+    </message>
+    <message>
+        <source>Failed: </source>
+        <translation>失败：</translation>
+    </message>
+    <message>
+        <source>Run cancelled.</source>
+        <translation>运行已取消。</translation>
+    </message>
+</context>
+<context>
+    <name>wuwe::runtime::desktop_settings</name>
+    <message>
+        <source>Choose a provider and model in Settings.</source>
+        <translation>请在设置中选择模型服务和模型。</translation>
+    </message>
+    <message>
+        <source>Enter a single model name (up to 256 characters).</source>
+        <translation>请输入单行模型名称（最多 256 个字符）。</translation>
+    </message>
+    <message>
+        <source>Select a model provider.</source>
+        <translation>请选择模型服务。</translation>
+    </message>
+    <message>
+        <source>Enter the provider base URL first.</source>
+        <translation>请先填写模型服务地址。</translation>
+    </message>
+    <message>
+        <source>This provider uses a fixed endpoint.</source>
+        <translation>该服务使用固定地址。</translation>
+    </message>
+    <message>
+        <source>Remove credentials, query parameters and fragments from the base URL.</source>
+        <translation>请移除服务地址中的凭据、查询参数和片段。</translation>
+    </message>
+    <message>
+        <source>Enter a valid HTTP or HTTPS base URL.</source>
+        <translation>请输入有效的 HTTP 或 HTTPS 服务地址。</translation>
+    </message>
+    <message>
+        <source>For remote HTTP, enter the model key directly instead of using an environment variable.</source>
+        <translation>使用远程 HTTP 时，请直接输入模型密钥，不要使用环境变量。</translation>
+    </message>
+    <message>
+        <source>Select a chat model or enter its ID manually.</source>
+        <translation>请选择对话模型，或手动输入模型 ID。</translation>
+    </message>
+    <message>
+        <source>Invalid provider settings. Replace them in Settings.</source>
+        <translation>配置无效，请重新设置模型。</translation>
+    </message>
+    <message>
+        <source>Invalid environment profile. Check provider, model and endpoint.</source>
+        <translation>请检查环境变量中的模型服务、模型和地址。</translation>
+    </message>
+    <message>
+        <source>Set %1 in the environment and restart.</source>
+        <translation>请设置环境变量 %1 并重启应用。</translation>
+    </message>
+    <message>
+        <source>Edit the model connection and enter a replacement API key.</source>
+        <translation>请编辑模型连接并重新输入 API 密钥。</translation>
+    </message>
+    <message>
+        <source>Choose text-generation models for chat and analysis, not embeddings, speech or reranking models.</source>
+        <translation>对话和分析请选择文本生成模型，不要使用嵌入、语音或重排序模型。</translation>
+    </message>
+    <message>
+        <source>Enter a valid single-line API key.</source>
+        <translation>请输入有效的单行 API 密钥。</translation>
+    </message>
+    <message>
+        <source>Secure storage is unavailable. Use an environment variable instead.</source>
+        <translation>安全存储不可用，请改用环境变量。</translation>
+    </message>
+    <message>
+        <source>Enter an API key or select an environment variable.</source>
+        <translation>请输入 API 密钥或选择使用环境变量。</translation>
+    </message>
+    <message>
+        <source>Enter a profile name (up to 80 characters).</source>
+        <translation>请输入配置名称（最多 80 个字符）。</translation>
+    </message>
+    <message>
+        <source>This name is already in use.</source>
+        <translation>此名称已被使用。</translation>
+    </message>
+    <message>
+        <source>Too many profiles.</source>
+        <translation>配置数量已达上限。</translation>
+    </message>
+    <message>
+        <source>Profile not found.</source>
+        <translation>未找到配置。</translation>
+    </message>
+    <message>
+        <source>The launch environment controls this profile.</source>
+        <translation>当前配置由启动环境管理。</translation>
+    </message>
+    <message>
+        <source>Select a model from the current catalog.</source>
+        <translation>请从当前模型目录中选择模型。</translation>
+    </message>
+    <message>
+        <source>Check the connection settings.</source>
+        <translation>请检查连接配置。</translation>
+    </message>
+    <message>
+        <source>Enter an API key to load models automatically.</source>
+        <translation>输入 API 密钥后可自动加载模型。</translation>
+    </message>
+    <message>
+        <source>Authentication failed. Check the API key and endpoint.</source>
+        <translation>认证失败，请检查 API 密钥和服务地址。</translation>
+    </message>
+    <message>
+        <source>Unable to load the catalog. Enter model IDs manually or retry.</source>
+        <translation>无法加载模型目录。请手动输入模型 ID 或重试。</translation>
+    </message>
+    <message>
+        <source>No models found. Enter model IDs manually.</source>
+        <translation>未找到可用模型。请手动输入模型 ID。</translation>
+    </message>
+    <message>
+        <source>Loaded %1 models.</source>
+        <translation>已加载 %1 个模型。</translation>
+    </message>
+    <message>
+        <source>Connection successful. Models: %1</source>
+        <translation>连接成功，可用模型：%1</translation>
+    </message>
+    <message>
+        <source>Could not list models. Check the service address and credentials.</source>
+        <translation>无法获取模型列表，请检查服务地址和凭据。</translation>
+    </message>
+    <message>
+        <source>Cannot save settings. Check the application data folder.</source>
+        <translation>无法保存设置，请检查应用数据目录。</translation>
+    </message>
+</context>
+<context>
+    <name>wuwe::runtime::service_settings</name>
+    <message>
+        <source>Wait for the current operation to finish.</source>
+        <translation>请等待当前操作完成。</translation>
+    </message>
+    <message>
+        <source>Check the model name and URLs. Use HTTPS or loopback HTTP without credentials.</source>
+        <translation>请检查模型名称和服务地址。请使用不含凭据的 HTTPS 或本机回环 HTTP 地址。</translation>
+    </message>
+    <message>
+        <source>Cannot save knowledge settings.</source>
+        <translation>无法保存知识库设置。</translation>
+    </message>
+    <message>
+        <source>Save a service address and model first.</source>
+        <translation>请先保存服务地址和模型。</translation>
+    </message>
+    <message>
+        <source>Set WUWE_RUNTIME_EMBEDDING_API_KEY before testing.</source>
+        <translation>请先设置 WUWE_RUNTIME_EMBEDDING_API_KEY 再测试。</translation>
+    </message>
+    <message>
+        <source>Connected · %1 dimensions</source>
+        <translation>连接成功 · %1 维</translation>
+    </message>
+    <message>
+        <source>Embedding test failed. Check the service, model and credentials.</source>
+        <translation>嵌入测试失败，请检查服务地址、模型和凭据。</translation>
+    </message>
+    <message>
+        <source>Choose a local document and save valid settings first.</source>
+        <translation>请先保存有效的配置并选择本地文档。</translation>
+    </message>
+    <message>
+        <source>Indexed %1 passages.</source>
+        <translation>已索引 %1 个片段。</translation>
+    </message>
+    <message>
+        <source>Import failed. Check file size, format, embedding service and Tika settings.</source>
+        <translation>导入失败。请检查文件大小、格式、嵌入服务和 Tika 配置。</translation>
+    </message>
+    <message>
+        <source>Cannot clear the index. Close active searches and try again.</source>
+        <translation>无法清空索引。请在检索完成后重试。</translation>
+    </message>
+    <message>
+        <source>MCP handshake successful.</source>
+        <translation>MCP 握手成功。</translation>
+    </message>
+    <message>
+        <source>MCP handshake failed. Check the server configuration.</source>
+        <translation>MCP 握手失败，请检查服务器配置。</translation>
+    </message>
+    <message>
+        <source>Server not found.</source>
+        <translation>未找到服务器。</translation>
+    </message>
+    <message>
+        <source>This server name is already in use.</source>
+        <translation>服务器名称已被使用。</translation>
+    </message>
+    <message>
+        <source>Check mcp.json and the 64-server limit.</source>
+        <translation>请检查 mcp.json，服务器数量不能超过 64 个。</translation>
+    </message>
+    <message>
+        <source>Cannot save MCP settings.</source>
+        <translation>无法保存 MCP 设置。</translation>
+    </message>
+    <message>
+        <source>Enter a server name (up to 80 characters).</source>
+        <translation>请输入服务器名称（最多 80 个字符）。</translation>
+    </message>
+    <message>
+        <source>Use HTTPS or local loopback HTTP without credentials, query or fragment.</source>
+        <translation>请使用 HTTPS 或本机回环 HTTP 地址，不要包含凭据、查询参数或片段。</translation>
+    </message>
+    <message>
+        <source>Enter an executable, with arguments on separate rows.</source>
+        <translation>请输入可执行程序，参数请分行填写。</translation>
+    </message>
+    <message>
+        <source>Use an absolute working directory or leave it empty.</source>
+        <translation>请使用绝对路径作为工作目录，或留空。</translation>
+    </message>
+    <message>
+        <source>Too many arguments or environment variables.</source>
+        <translation>参数或环境变量数量过多。</translation>
+    </message>
+    <message>
+        <source>Invalid argument.</source>
+        <translation>参数无效。</translation>
+    </message>
+    <message>
+        <source>Use unique environment variable names, not values.</source>
+        <translation>请填写不重复的环境变量名，不要填写变量值。</translation>
+    </message>
+</context>
+<context>
+    <name>wuwe::runtime::session_manager</name>
+    <message>
+        <source>New chat</source>
+        <translation>新建会话</translation>
+    </message>
+    <message>
+        <source>Image</source>
+        <translation>图片</translation>
+    </message>
+</context>
+</TS>

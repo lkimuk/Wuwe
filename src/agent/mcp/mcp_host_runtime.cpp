@@ -150,9 +150,17 @@ void validate_optional_non_negative_integer(std::vector<mcp_host_config_diagnost
 
 } // namespace
 
-void mcp_host_runtime::set_event_sink(event_sink sink) {
+mcp_host_runtime::mcp_host_runtime(mcp_host_runtime_options options)
+    : max_event_history_(options.max_event_history) {
+  if (max_event_history_ == 0) {
+    throw std::invalid_argument("MCP host event history capacity must be positive");
+  }
+}
+void mcp_host_runtime::set_event_sink(
+  event_sink sink, observability::telemetry_failure_mode failure_mode) {
   std::lock_guard lock(events_mutex_);
   event_sink_ = std::move(sink);
+  event_sink_failure_mode_ = failure_mode;
 }
 
 std::vector<mcp_host_event> mcp_host_runtime::events() const {
@@ -160,6 +168,32 @@ std::vector<mcp_host_event> mcp_host_runtime::events() const {
   return events_;
 }
 
+std::vector<mcp_host_event> mcp_host_runtime::events_after(std::size_t sequence) const {
+  std::lock_guard lock(events_mutex_);
+  std::vector<mcp_host_event> output;
+  for (const auto& event : events_) {
+    if (event.sequence > sequence) {
+      output.push_back(event);
+    }
+  }
+  return output;
+}
+
+mcp_host_event_history mcp_host_runtime::event_history_after(std::size_t sequence) const {
+  std::lock_guard lock(events_mutex_);
+  mcp_host_event_history history;
+  if (!events_.empty()) {
+    history.oldest_sequence = events_.front().sequence;
+    history.latest_sequence = events_.back().sequence;
+    history.cursor_gap = sequence + 1 < history.oldest_sequence;
+    for (const auto& event : events_) {
+      if (event.sequence > sequence) {
+        history.events.push_back(event);
+      }
+    }
+  }
+  return history;
+}
 void mcp_host_runtime::clear_events() {
   std::lock_guard lock(events_mutex_);
   events_.clear();
@@ -700,10 +734,13 @@ void mcp_host_runtime::record_event(mcp_host_event_type type, const server_entry
     std::lock_guard lock(events_mutex_);
     event.sequence = next_event_sequence_++;
     events_.push_back(event);
+    while (events_.size() > max_event_history_) {
+      events_.erase(events_.begin());
+    }
     sink = event_sink_;
   }
   if (sink) {
-    sink(event);
+    (void)observability::invoke_telemetry(event_sink_failure_mode_, [&] { sink(event); });
   }
 }
 

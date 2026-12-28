@@ -277,6 +277,36 @@ void execution_context_round_trips_without_runtime_only_state() {
     "serialized execution contexts must not pretend to persist cancellation tokens");
 }
 
+void run_store_concurrent_stale_writes_have_one_winner() {
+  auto store = std::make_shared<runtime::in_memory_agent_run_store>();
+  runtime::agent_run_runtime runtime(store);
+  const auto record = runtime.start({ .run_id = "concurrent-run" });
+  const auto running = runtime.transition(
+    record.id, record.revision, runtime::agent_run_status::running, "run_started");
+
+  std::atomic<int> applied { 0 };
+  std::atomic<int> conflicts { 0 };
+  std::vector<std::thread> workers;
+  for (int index = 0; index < 8; ++index) {
+    workers.emplace_back([&, index] {
+      const auto result = runtime.append_event(record.id, running.revision,
+        "worker_event", { { "worker", index } });
+      if (result.status == runtime::run_store_write_status::applied) {
+        ++applied;
+      }
+      else if (result.status == runtime::run_store_write_status::conflict) {
+        ++conflicts;
+      }
+    });
+  }
+  for (auto& worker : workers) {
+    worker.join();
+  }
+  require(applied == 1 && conflicts == 7,
+    "optimistic concurrency must allow exactly one winner for concurrent stale writes");
+  require(runtime.list_events(record.id).size() == 3,
+    "a concurrent append race must persist only one winning event");
+}
 void run_store_enforces_optimistic_concurrency_and_idempotency() {
   auto store = std::make_shared<runtime::in_memory_agent_run_store>();
   runtime::agent_run_runtime runtime(store);
@@ -897,6 +927,8 @@ void run(const char* name, void (*test)()) {
 int main() {
   try {
     run("execution context round trips", execution_context_round_trips_without_runtime_only_state);
+    run("run store concurrent stale writes have one winner",
+      run_store_concurrent_stale_writes_have_one_winner);
     run("run store concurrency and idempotency",
       run_store_enforces_optimistic_concurrency_and_idempotency);
     run("persisted run payload validation", persisted_run_payloads_validate_schema_and_error_codes);

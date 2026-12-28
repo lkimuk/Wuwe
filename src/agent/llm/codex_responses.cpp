@@ -1,6 +1,6 @@
 #include "codex_responses.h"
-#include "llm_message_content.hpp"
 #include "../auth/codex_oauth_protocol.h"
+#include "llm_message_content.hpp"
 
 #include <algorithm>
 #include <limits>

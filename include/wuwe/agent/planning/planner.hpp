@@ -6,6 +6,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -110,11 +111,27 @@ public:
       .content = create_prompt(request),
     });
 
-    const auto response = client_.complete(llm_request);
+    const auto response = client_.complete(llm_request, request.stop_token);
+    if (request.stop_token.stop_requested()) {
+      throw std::system_error(std::make_error_code(std::errc::operation_canceled));
+    }
     if (!response) {
       throw std::runtime_error("llm planner failed: " + response.error_code.message());
     }
     auto output = parse_plan(response.content, request);
+    // A new model proposal describes work, never execution history or authorization.
+    // Resuming a stored plan does not pass through this path.
+    output.artifacts.clear();
+    for (auto& step : output.steps) {
+      step.status = plan_step_status::pending;
+      step.approved = false;
+      step.attempts = 0;
+      step.output.clear();
+      step.output_json = nullptr;
+      step.error.clear();
+      step.produced_artifacts.clear();
+      step.metadata.erase("execution_detached");
+    }
     repair_if_enabled(output, request);
     ensure_valid_llm_plan(output, validation_options_from_request(request));
     return output;
@@ -183,6 +200,13 @@ private:
         out << "- " << agent << "\n";
       }
     }
+    if (request.require_catalog_assignment) {
+      out << "For each step set exactly one of assigned_tool or assigned_agent to a listed name. "
+             "Set the other to null. An omitted catalog has no available entries. "
+             "For tool steps, input must be a JSON object serialized as a string. "
+             "For agents that need earlier results, list their step IDs in both depends_on "
+             "and input_from_steps.\n";
+    }
     out << "Return schema:\n"
         << "{\"id\":\"plan-id\",\"goal\":\"...\",\"steps\":[{\"id\":\"step-id\","
            "\"title\":\"...\",\"description\":\"...\",\"depends_on\":[],"
@@ -212,11 +236,12 @@ private:
   }
 
   static plan parse_plan(const std::string& content, const planning_request& request) {
-    return plan_from_json_string(content, request.goal, request.max_steps, request.metadata);
+    // Validate the complete plan rather than executing a truncated prefix.
+    return plan_from_json_string(content, request.goal, 0, request.metadata);
   }
 
   void repair_if_enabled(plan& value, const planning_request& request) const {
-    if (!options_.repair_plan) {
+    if (!options_.repair_plan || request.require_catalog_assignment) {
       return;
     }
     normalize_plan(value,

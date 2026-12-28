@@ -1,0 +1,175 @@
+#include "runtime_session.hpp"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QUuid>
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace wuwe::runtime {
+
+namespace {
+
+QJsonObject toJson(const session_record& session) {
+  QJsonArray messages;
+  for (const auto& message : session.messages) {
+    QJsonObject item {
+      { QStringLiteral("role"), message.role },
+      { QStringLiteral("content"), message.content },
+      { QStringLiteral("timestamp"), message.timestamp },
+    };
+    if (!message.state.isEmpty()) item.insert("state", message.state);
+    if (!message.tool_name.isEmpty()) item.insert("toolName", message.tool_name);
+    if (message.started_at > 0) item.insert("startedAt", message.started_at);
+    if (!message.image_ids.isEmpty()) item.insert("imageIds", QJsonArray::fromStringList(message.image_ids));
+    messages.append(item);
+  }
+  return {
+    { QStringLiteral("id"), session.id },
+    { QStringLiteral("title"), session.title },
+    { QStringLiteral("conversationId"), session.conversation_id },
+    { QStringLiteral("workspace"), session.workspace },
+    { QStringLiteral("executionEnabled"), session.execution_enabled },
+    { QStringLiteral("hostIdentity"), session.host_identity },
+    { QStringLiteral("activeRunId"), session.active_run_id },
+    { QStringLiteral("status"), session.status },
+    { QStringLiteral("revision"), static_cast<qint64>(session.revision) },
+    { QStringLiteral("eventSequence"), static_cast<qint64>(session.event_sequence) },
+    { QStringLiteral("messages"), messages },
+  };
+}
+
+session_record fromJson(const QJsonObject& object) {
+  session_record session {
+    .id = object.value(QStringLiteral("id")).toString(),
+    .title = object.value(QStringLiteral("title")).toString(),
+    .conversation_id = object.value(QStringLiteral("conversationId")).toString(),
+    .active_run_id = object.value(QStringLiteral("activeRunId")).toString(),
+    .status = object.value(QStringLiteral("status")).toString(QStringLiteral("ready")),
+    .revision = static_cast<std::uint64_t>(object.value(QStringLiteral("revision")).toInteger()),
+    .event_sequence =
+      static_cast<std::uint64_t>(object.value(QStringLiteral("eventSequence")).toInteger()),
+  };
+  session.workspace = object.value(QStringLiteral("workspace")).toString();
+  session.execution_enabled = object.value(QStringLiteral("executionEnabled")).toBool();
+  session.host_identity = object.value(QStringLiteral("hostIdentity")).toString();
+  const auto messages = object.value(QStringLiteral("messages")).toArray();
+  session.messages.reserve(messages.size());
+  for (const auto& value : messages) {
+    const auto message = value.toObject();
+    session.messages.push_back({
+      .role = message.value(QStringLiteral("role")).toString(),
+      .content = message.value(QStringLiteral("content")).toString(),
+      .timestamp = message.value(QStringLiteral("timestamp")).toInteger(),
+      .state = message.value("state").toString(),
+      .tool_name = message.value("toolName").toString(),
+      .started_at = message.value("startedAt").toInteger(),
+    });
+    auto& row = session.messages.back();
+    if (row.role == "user") {
+      static const QRegularExpression validId(QStringLiteral("^[a-f0-9]{32}$"));
+      for (const auto& image : message.value("imageIds").toArray()) {
+        if (row.image_ids.size() == 8) break;
+        if (validId.match(image.toString()).hasMatch()) row.image_ids.append(image.toString());
+      }
+    }
+  }
+  if (session.id.isEmpty() || session.conversation_id.isEmpty())
+    throw std::runtime_error("session file is missing required identity");
+  return session;
+}
+
+} // namespace
+
+file_session_store::file_session_store(QString root_directory)
+    : root_directory_(QDir::cleanPath(std::move(root_directory))) {
+  if (root_directory_.isEmpty())
+    throw std::invalid_argument("session store directory must not be empty");
+  if (!QDir().mkpath(root_directory_))
+    throw std::runtime_error("failed to create session store directory");
+}
+
+void file_session_store::validateId(const QString& id) {
+  if (id.isEmpty() || id.contains(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]"))))
+    throw std::invalid_argument("invalid session id");
+}
+
+QString file_session_store::pathFor(const QString& id) const {
+  validateId(id);
+  return QDir(root_directory_).filePath(id + QStringLiteral(".json"));
+}
+
+std::vector<session_record> file_session_store::list() const {
+  std::vector<session_record> sessions;
+  const auto entries =
+    QDir(root_directory_).entryInfoList({ QStringLiteral("*.json") }, QDir::Files, QDir::Time);
+  for (const auto& entry : entries) {
+    QFile file(entry.absoluteFilePath());
+    if (!file.open(QIODevice::ReadOnly))
+      continue;
+    QJsonParseError error;
+    const auto document = QJsonDocument::fromJson(file.readAll(), &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject())
+      continue;
+    try {
+      sessions.push_back(fromJson(document.object()));
+    }
+    catch (const std::exception&) {
+      continue;
+    }
+  }
+  return sessions;
+}
+
+std::shared_ptr<session_record> file_session_store::load(const QString& id) const {
+  QFile file(pathFor(id));
+  if (!file.open(QIODevice::ReadOnly))
+    return {};
+  QJsonParseError error;
+  const auto document = QJsonDocument::fromJson(file.readAll(), &error);
+  if (error.error != QJsonParseError::NoError || !document.isObject())
+    throw std::runtime_error("invalid session file");
+  return std::make_shared<session_record>(fromJson(document.object()));
+}
+
+void file_session_store::save(const session_record& session) {
+  if (session.id.isEmpty() || session.conversation_id.isEmpty())
+    throw std::invalid_argument("session requires an id and conversation id");
+  const auto path = pathFor(session.id);
+  QSaveFile file(path);
+  if (!file.open(QIODevice::WriteOnly))
+    throw std::runtime_error("failed to open session file for writing");
+  const auto bytes = QJsonDocument(toJson(session)).toJson(QJsonDocument::Compact);
+  if (file.write(bytes) != bytes.size() || !file.commit())
+    throw std::runtime_error("failed to commit session file");
+}
+
+QString file_session_store::lastActiveSessionId() const {
+  QFile file(QDir(root_directory_).filePath(QStringLiteral("active-session")));
+  if (!file.open(QIODevice::ReadOnly))
+    return {};
+  return QString::fromUtf8(file.readAll()).trimmed();
+}
+
+void file_session_store::setLastActiveSessionId(const QString& id) {
+  if (!id.isEmpty())
+    validateId(id);
+  QSaveFile file(QDir(root_directory_).filePath(QStringLiteral("active-session")));
+  if (!file.open(QIODevice::WriteOnly) || file.write(id.toUtf8()) != id.toUtf8().size() ||
+      !file.commit())
+    throw std::runtime_error("failed to persist active session");
+}
+
+void file_session_store::remove(const QString& id) {
+  if (!QFile::remove(pathFor(id)))
+    throw std::runtime_error("failed to remove session file");
+}
+
+} // namespace wuwe::runtime

@@ -297,6 +297,7 @@ struct reasoning_budget {
   std::size_t max_model_calls { 8 };
   std::size_t max_tool_calls { 16 };
   std::size_t max_tool_rounds { 4 };
+  // Total evaluated candidates, including the initial answer.
   std::size_t max_reflection_attempts { 2 };
   std::chrono::milliseconds timeout { 0 };
   std::size_t max_prompt_tokens { 0 };
@@ -387,32 +388,41 @@ inline reasoning_policy select_policy(const reasoning_task_description& task) {
     return select_policy(task.profile);
   }
 
-  // Automatic selection is deliberately deterministic and conservative. A
-  // classifier must not promote every long prompt to a durable plan: planning
-  // has persistence, approval, and latency costs. Explicit product signals
-  // therefore win, followed by independent complexity signals.
-  const bool explicit_plan_language =
-      contains_case_insensitive(task.input, "multi-step") ||
-      contains_case_insensitive(task.input, "step by step") ||
-      contains_case_insensitive(task.input, "workflow") ||
-      contains_case_insensitive(task.input, "plan and execute") ||
-      contains_case_insensitive(task.input, "break this down");
-  const bool dependency_language =
-      contains_case_insensitive(task.input, "after") &&
-      (contains_case_insensitive(task.input, "then") ||
-       contains_case_insensitive(task.input, "once"));
-  const bool artifact_language =
-      contains_case_insensitive(task.input, "compare") ||
-      contains_case_insensitive(task.input, "audit") ||
-      contains_case_insensitive(task.input, "investigate") ||
-      contains_case_insensitive(task.input, "implement") ||
-      contains_case_insensitive(task.input, "verify");
-  const bool broad_input = task.input.size() >= 1800;
-  const bool multi_signal = explicit_plan_language || dependency_language ||
-      (artifact_language && broad_input) ||
-      (task.has_tools && task.input.size() >= 2400);
-
-  if (task.requires_plan || multi_signal) {
+  // Detect explicit requests and ordered work, not byte length or a capability
+  // being present. Match English tokens rather than substrings (e.g. "planet").
+  std::string text = task.input;
+  for (auto& ch : text) {
+    if (ch >= 'A' && ch <= 'Z')
+      ch = static_cast<char>(ch - 'A' + 'a');
+  }
+  const auto word = [](unsigned char ch) {
+    return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_';
+  };
+  const auto has = [&](std::string_view phrase) {
+    for (auto at = text.find(phrase); at != std::string::npos; at = text.find(phrase, at + 1)) {
+      const auto end = at + phrase.size();
+      if ((at == 0 || !word(text[at - 1])) && (end == text.size() || !word(text[end])))
+        return true;
+    }
+    return false;
+  };
+  const auto ordered = [&](std::string_view first, std::string_view next) {
+    const auto pos = text.find(first);
+    return pos != std::string::npos && text.find(next, pos + first.size()) != std::string::npos;
+  };
+  const bool explicit_steps = has("multi-step") || has("step by step") || has("plan and execute") ||
+                              has("break this down") || has("create a workflow") ||
+                              has("run the workflow") || has("分步执行") || has("逐步执行") ||
+                              has("制定计划并") || has("一步一步") || has("分阶段完成");
+  const bool ordered_work = (has("then") && (has("first") || has("after") || has("finally"))) ||
+                            (has("once") && has("after")) || ordered("先", "然后") ||
+                            ordered("先", "再") || ordered("然后", "最后") ||
+                            ordered("第一步", "第二步");
+  const bool investigation = has("compare") || has("audit") || has("investigate") ||
+                             has("implement") || has("对比") || has("审计") || has("排查") ||
+                             has("实现");
+  const bool verification = has("verify") || has("validate") || has("验证") || has("复核");
+  if (task.requires_plan || explicit_steps || ordered_work || (investigation && verification)) {
     return select_policy(reasoning_task_profile::plan_required);
   }
   if (task.high_confidence_required || task.high_risk) {

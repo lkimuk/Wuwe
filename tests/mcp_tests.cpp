@@ -1841,11 +1841,58 @@ void test_host_runtime_records_telemetry_events() {
             "request_succeeded",
     "host runtime should stringify event types");
 
+  require(runtime.events_after(0).size() == runtime.events().size(),
+    "MCP event replay from zero must return the full ordered history");
+  const auto all_events = runtime.events();
+  require(all_events.size() >= 2 &&
+            runtime.events_after(all_events.front().sequence).size() + 1 == all_events.size(),
+    "MCP event replay must use an exclusive sequence cursor");
+
   runtime.clear_events();
   require(runtime.events().empty(), "host runtime should clear telemetry events");
 #endif
 }
 
+void test_host_runtime_telemetry_failure_mode_is_explicit() {
+  wuwe::agent::mcp::mcp_host_runtime runtime;
+  runtime.set_event_sink([](const auto&) { throw std::runtime_error("telemetry failure"); });
+  runtime.add_server({
+    .id = "telemetry-ignore",
+    .command = { .command = "wuwe-definitely-missing-mcp-server" },
+  });
+  require(runtime.events().size() == 1,
+    "ignored MCP telemetry failures must not affect runtime event recording");
+
+  wuwe::agent::mcp::mcp_host_runtime strict_runtime;
+  strict_runtime.set_event_sink([](const auto&) { throw std::runtime_error("telemetry failure"); },
+    wuwe::agent::observability::telemetry_failure_mode::propagate);
+  bool propagated = false;
+  try {
+    strict_runtime.add_server({
+      .id = "telemetry-propagate",
+      .command = { .command = "wuwe-definitely-missing-mcp-server" },
+    });
+  }
+  catch (const std::runtime_error&) {
+    propagated = true;
+  }
+  require(propagated && strict_runtime.events().size() == 1,
+    "propagating MCP telemetry failures must preserve the recorded event");
+}
+void test_host_runtime_event_history_reports_cursor_gaps() {
+  wuwe::agent::mcp::mcp_host_runtime runtime({ .max_event_history = 2 });
+  runtime.add_server({ .id = "one", .command = { .command = "missing-one" } });
+  runtime.add_server({ .id = "two", .command = { .command = "missing-two" } });
+  runtime.add_server({ .id = "three", .command = { .command = "missing-three" } });
+
+  const auto history = runtime.event_history_after(0);
+  require(history.events.size() == 2 && history.oldest_sequence == 2 &&
+            history.latest_sequence == 3 && history.cursor_gap,
+    "bounded MCP event history must report dropped cursor ranges");
+  require(runtime.event_history_after(1).events.size() == 2 &&
+            !runtime.event_history_after(1).cursor_gap,
+    "MCP event history must preserve an exact cursor when retained");
+}
 void test_host_runtime_exports_telemetry_events() {
   const auto path =
     std::filesystem::temp_directory_path() /
@@ -2453,6 +2500,8 @@ int main() {
     test_host_runtime_manages_multiple_process_servers();
     test_host_runtime_dispatches_async_requests();
     test_host_runtime_records_telemetry_events();
+    test_host_runtime_telemetry_failure_mode_is_explicit();
+    test_host_runtime_event_history_reports_cursor_gaps();
     test_host_runtime_exports_telemetry_events();
     test_mcp_gateway_aggregates_runtime_servers();
     test_host_runtime_loads_common_json_config_shapes();

@@ -1,5 +1,5 @@
-#include <wuwe/agent/llm/openai_compatible_llm_client.h>
 #include "llm_message_content.hpp"
+#include <wuwe/agent/llm/openai_compatible_llm_client.h>
 
 #include "llm_endpoint.hpp"
 
@@ -11,10 +11,10 @@
 #include <wuwe/net/net_errc.h>
 #include <wuwe/net/sse_event_parser.h>
 
-#include <chrono>
-#include <atomic>
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <chrono>
 #include <initializer_list>
 #include <map>
 #include <optional>
@@ -332,11 +332,9 @@ private:
   bool protocol_detected_ { false };
 };
 
-std::optional<std::string> attribute_value(
-  const std::string& attributes, std::string_view name) {
+std::optional<std::string> attribute_value(const std::string& attributes, std::string_view name) {
   const std::regex expression(
-    std::string(R"re((?:^|\s))re") + std::string(name) +
-      R"re(\s*=\s*["']([^"']*)["'])re",
+    std::string(R"re((?:^|\s))re") + std::string(name) + R"re(\s*=\s*["']([^"']*)["'])re",
     std::regex::icase);
   std::smatch match;
   if (!std::regex_search(attributes, match, expression)) {
@@ -345,9 +343,8 @@ std::optional<std::string> attribute_value(
   return match[1].str();
 }
 
-std::optional<std::vector<llm_tool_call>> parse_dsml_tool_calls(
-  const std::string& content, const std::vector<llm_tool>& available_tools,
-  std::size_t& protocol_offset) {
+std::optional<std::vector<llm_tool_call>> parse_dsml_tool_calls(const std::string& content,
+  const std::vector<llm_tool>& available_tools, std::size_t& protocol_offset) {
   static std::atomic<std::uint64_t> next_call_id { 1 };
   constexpr std::size_t max_protocol_bytes = 1024 * 1024;
   if (content.size() > max_protocol_bytes) {
@@ -367,8 +364,8 @@ std::optional<std::vector<llm_tool_call>> parse_dsml_tool_calls(
     return std::nullopt;
   }
   protocol_offset = envelope;
-  const auto protocol = canonical.substr(
-    envelope_start_end + 1, envelope_end - envelope_start_end - 1);
+  const auto protocol =
+    canonical.substr(envelope_start_end + 1, envelope_end - envelope_start_end - 1);
 
   const std::unordered_set<std::string> registered_tools = [&] {
     std::unordered_set<std::string> names;
@@ -378,15 +375,15 @@ std::optional<std::vector<llm_tool_call>> parse_dsml_tool_calls(
     return names;
   }();
   const std::regex invoke_expression(
-    R"re(<\|DSML\|invoke\s+([^>]*)>([\s\S]*?)</\|DSML\|invoke\s*>)re",
-    std::regex::icase);
+    R"re(<\|DSML\|invoke\s+([^>]*)>([\s\S]*?)</\|DSML\|invoke\s*>)re", std::regex::icase);
   const std::regex parameter_expression(
     R"re(<\|DSML\|(?:invokeParameter|parameter)\s+([^>]*)>([\s\S]*?)</\|DSML\|(?:invokeParameter|parameter)\s*>)re",
     std::regex::icase);
 
   std::vector<llm_tool_call> calls;
   for (auto invoke = std::sregex_iterator(protocol.begin(), protocol.end(), invoke_expression);
-       invoke != std::sregex_iterator(); ++invoke) {
+       invoke != std::sregex_iterator();
+       ++invoke) {
     const auto name = attribute_value((*invoke)[1].str(), "name");
     if (!name || !registered_tools.contains(*name)) {
       return std::nullopt;
@@ -395,7 +392,8 @@ std::optional<std::vector<llm_tool_call>> parse_dsml_tool_calls(
     json arguments = json::object();
     const auto body = (*invoke)[2].str();
     for (auto parameter = std::sregex_iterator(body.begin(), body.end(), parameter_expression);
-         parameter != std::sregex_iterator(); ++parameter) {
+         parameter != std::sregex_iterator();
+         ++parameter) {
       const auto attributes = (*parameter)[1].str();
       const auto parameter_name = attribute_value(attributes, "name");
       if (!parameter_name || parameter_name->empty() || arguments.contains(*parameter_name)) {
@@ -418,8 +416,7 @@ std::optional<std::vector<llm_tool_call>> parse_dsml_tool_calls(
       }
     }
     calls.push_back({
-      .id = "wuwe-dsml-" +
-            std::to_string(next_call_id.fetch_add(1, std::memory_order_relaxed)),
+      .id = "wuwe-dsml-" + std::to_string(next_call_id.fetch_add(1, std::memory_order_relaxed)),
       .name = *name,
       .arguments_json = arguments.dump(),
     });
@@ -431,9 +428,8 @@ std::optional<std::vector<llm_tool_call>> parse_dsml_tool_calls(
 }
 
 bool requires_explicit_tool_choice(const llm_request& request) {
-  return request.tool_choice &&
-         (request.tool_choice->mode == llm_tool_choice_mode::required ||
-           request.tool_choice->mode == llm_tool_choice_mode::named);
+  return request.tool_choice && (request.tool_choice->mode == llm_tool_choice_mode::required ||
+                                  request.tool_choice->mode == llm_tool_choice_mode::named);
 }
 
 bool is_explicit_tool_choice_unsupported(const llm_response& response) {
@@ -441,8 +437,9 @@ bool is_explicit_tool_choice_unsupported(const llm_response& response) {
     return false;
   }
   auto message = response.content;
-  std::transform(message.begin(), message.end(), message.begin(),
-    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+  std::transform(message.begin(), message.end(), message.begin(), [](unsigned char ch) {
+    return static_cast<char>(std::tolower(ch));
+  });
   return message.find("tool_choice") != std::string::npos &&
          (message.find("not support") != std::string::npos ||
            message.find("unsupported") != std::string::npos ||
@@ -462,8 +459,8 @@ openai_compatible_llm_client::openai_compatible_llm_client(
         std::move(config), std::move(http), openai_compatibility_policy {}) {
 }
 
-openai_compatible_llm_client::openai_compatible_llm_client(llm_client_config config,
-  std::shared_ptr<http_client> http, openai_compatibility_policy policy)
+openai_compatible_llm_client::openai_compatible_llm_client(
+  llm_client_config config, std::shared_ptr<http_client> http, openai_compatibility_policy policy)
     : config_(normalize_config(std::move(config))), http_(std::move(http)),
       compatibility_policy_(policy) {
   if (!http_) {
@@ -518,8 +515,8 @@ llm_response openai_compatible_llm_client::complete(
     }
 
     const auto response = http_->send(req);
-    llm_response parsed = normalize_provider_response(
-      effective_request, parse_openai_response(response));
+    llm_response parsed =
+      normalize_provider_response(effective_request, parse_openai_response(response));
     agent::llm_detail::apply_retry_metadata(parsed, response);
     apply_reasoning_language_metadata(parsed,
       effective_request.language,
@@ -739,9 +736,8 @@ llm_response openai_compatible_llm_client::complete_stream(
           if (!content_delta.empty()) {
             result.content += content_delta;
             emitted_output = true;
-            const auto visible_delta = text_tool_filter
-              ? text_tool_filter->feed(content_delta)
-              : content_delta;
+            const auto visible_delta =
+              text_tool_filter ? text_tool_filter->feed(content_delta) : content_delta;
             if (!visible_delta.empty()) {
               emit_stream_event(callbacks,
                 {
@@ -828,8 +824,7 @@ llm_response openai_compatible_llm_client::complete_stream(
 
     if (stream_parse_failed) {
       if (!emitted_output && compatibility_policy_.negotiate_explicit_tool_choice &&
-          requires_explicit_tool_choice(request) &&
-          is_explicit_tool_choice_unsupported(result)) {
+          requires_explicit_tool_choice(request) && is_explicit_tool_choice_unsupported(result)) {
         explicit_tool_choice_unsupported_.store(true, std::memory_order_release);
         auto compatible_request = request;
         compatible_request.tool_choice.reset();
@@ -857,15 +852,15 @@ llm_response openai_compatible_llm_client::complete_stream(
         result.metadata["ignored_stream_transport_error"] = response.error_code.message();
       }
       else {
-        if (saw_sse_event) result.stop_reason = "incomplete_stream";
+        if (saw_sse_event)
+          result.stop_reason = "incomplete_stream";
         result.content =
           openai_error_message(result.error_code, body.is_discarded() ? json::object() : body);
       }
 
       if (result.error_code && !emitted_output &&
           compatibility_policy_.negotiate_explicit_tool_choice &&
-          requires_explicit_tool_choice(request) &&
-          is_explicit_tool_choice_unsupported(result)) {
+          requires_explicit_tool_choice(request) && is_explicit_tool_choice_unsupported(result)) {
         explicit_tool_choice_unsupported_.store(true, std::memory_order_release);
         auto compatible_request = request;
         compatible_request.tool_choice.reset();
@@ -934,8 +929,7 @@ llm_response openai_compatible_llm_client::complete_stream(
         result.stop_reason = "empty_terminal_response";
         result.metadata["finish_reason"] = result.finish_reason;
         result.metadata["reasoning_bytes"] = std::to_string(result.reasoning_summary.size());
-        result.content =
-          "OpenAI-compatible response ended without final content or a tool call.";
+        result.content = "OpenAI-compatible response ended without final content or a tool call.";
         emit_stream_event(callbacks,
           {
             .type = llm_stream_event_type::error,
@@ -961,8 +955,8 @@ llm_response openai_compatible_llm_client::complete_stream(
       return result;
     }
     if (result.finish_reason == "length" || result.finish_reason == "content_filter") {
-      result.stop_reason = result.finish_reason == "length"
-        ? "output_limit_reached" : "content_filtered";
+      result.stop_reason =
+        result.finish_reason == "length" ? "output_limit_reached" : "content_filtered";
       fail_stream(agent::make_error_code(agent::llm_error_code::invalid_response),
         result.finish_reason == "length"
           ? "OpenAI-compatible response reached the output token limit."
@@ -976,8 +970,7 @@ llm_response openai_compatible_llm_client::complete_stream(
     }
     result = normalize_provider_response(request, std::move(result));
     if (text_tool_filter) {
-      const bool normalized_protocol =
-        result.metadata.contains("wuwe_tool_protocol_normalized");
+      const bool normalized_protocol = result.metadata.contains("wuwe_tool_protocol_normalized");
       const auto tail = text_tool_filter->finish(normalized_protocol);
       if (!tail.empty()) {
         emit_stream_event(callbacks,
@@ -1001,7 +994,8 @@ llm_response openai_compatible_llm_client::complete_stream(
       result.metadata["finish_reason"] = result.finish_reason;
       result.metadata["saw_done"] = saw_done ? "true" : "false";
       result.metadata["reasoning_bytes"] = std::to_string(result.reasoning_summary.size());
-      result.content = "OpenAI-compatible streaming response ended without final content or a tool call.";
+      result.content =
+        "OpenAI-compatible streaming response ended without final content or a tool call.";
       emit_stream_event(callbacks,
         {
           .type = llm_stream_event_type::error,

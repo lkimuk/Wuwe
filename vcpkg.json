@@ -10,6 +10,10 @@
     }
   ],
   "features": {
+    "runtime": {
+      "description": "Markdown renderer for the optional Runtime desktop application.",
+      "dependencies": ["cmark-gfm"]
+    },
     "openssl": {
       "description": "Provide OpenSSL for the optional OpenSSL TLS build variant.",
       "dependencies": [

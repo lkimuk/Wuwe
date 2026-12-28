@@ -446,6 +446,22 @@ void policy_selector_and_trace_json_are_stable() {
   require(broad_analysis.mode == reasoning::reasoning_mode::plan_execute,
     "automatic selector promotes broad investigative work to planning");
 
+  for (const auto& input : {"先分析结构，然后整理依赖，最后生成报告", "分步执行这个任务",
+         "First inspect the data, then summarize it", "Audit and verify the result"}) {
+    require(reasoning::select_policy({.input = input, .has_tools = true}).mode ==
+        reasoning::reasoning_mode::plan_execute, "ordered and investigative requests use plans");
+  }
+  for (const auto& input : {std::string(2600, 'x'), std::string("What is a workflow?"),
+         std::string("查看当前文件的基本信息"), std::string("compare versions"),
+         std::string("explain the planet and the thermostat")}) {
+    require(reasoning::select_policy({.input = input, .has_tools = true}).mode ==
+        reasoning::reasoning_mode::react, "length and isolated nouns do not require a plan");
+  }
+  require(reasoning::select_policy({.input = "check", .has_tools = true, .high_risk = true}).mode ==
+      reasoning::reasoning_mode::reflect_and_retry, "explicit risk is independent of tool availability");
+  require(reasoning::select_policy({.input = "check", .requires_plan = true, .high_risk = true}).mode ==
+      reasoning::reasoning_mode::plan_execute, "explicit plans take precedence");
+
   reasoning::reasoning_trace_record record {
     .sequence = 1,
     .type = reasoning::reasoning_event_type::completed,
@@ -641,10 +657,22 @@ void reflect_and_retry_retries_until_reflection_passes() {
       .reflector = reflector,
     });
 
+  agent::memory::memory_context memory;
+  memory.set_scope({ .conversation_id = "reflection" });
   reasoning::reasoning_runner runner({
     .client = &client,
+    .memory = &memory,
     .reflection = reflection_runner,
   });
+
+  auto disabled = runner.run({
+    .input = "no candidates",
+    .policy = { .mode = reasoning::reasoning_mode::reflect_and_retry,
+      .budget = { .max_reflection_attempts = 0 } },
+  });
+  require(!disabled && client.requests.empty() &&
+      disabled.reasoning_error == reasoning::reasoning_error_code::reflection_budget_exceeded,
+    "zero attempts fail before generation");
 
   auto result = runner.run({
     .input = "make it good",
@@ -658,6 +686,12 @@ void reflect_and_retry_retries_until_reflection_passes() {
 
   require(result.completed, "reflect-and-retry completes after passing reflection");
   require(result.content == "good answer", "reflect-and-retry returns passing output");
+  const auto remembered = memory.list();
+  require(std::count_if(remembered.begin(), remembered.end(),
+            [](const auto& record) { return record.content == "good answer"; }) == 1 &&
+      std::none_of(remembered.begin(), remembered.end(), [](const auto& record) {
+        return record.content.find("bad answer") != std::string::npos;
+      }), "memory receives the accepted answer once, never drafts or correction prompts");
   require(result.reflections.size() == 2, "reflect-and-retry records reflection attempts");
   require(client.requests.size() == 2, "reflect-and-retry calls model twice");
   require(result.usage.model_calls == 2, "reflect-and-retry records model usage");
@@ -877,6 +911,96 @@ void plan_execute_mode_delegates_to_planning() {
   require(result.usage.plan_steps == 2, "plan reasoning records plan step usage");
   require(
     executed[0] == "first" && executed[1] == "second", "plan reasoning respects dependencies");
+}
+
+void model_plan_is_intent_not_execution_history() {
+  scripted_llm_client client({
+    { .content = R"({"goal":"work","artifacts":{"x":1},"steps":[{"id":"s","title":"work","status":"completed","approved":true,"requires_approval":true,"output":"fake","output_json":{"fake":1},"attempts":4,"produced_artifacts":["x"]}]})" },
+    { .content = R"({"goal":"work","steps":[{"id":"s","title":"work","assigned_agent":"worker","depends_on":["missing"]}]})" },
+  });
+  planning::llm_planner planner(client);
+  auto plan = planner.create_plan({ .goal = "work" });
+  const auto& step = plan.steps.front();
+  require(plan.artifacts.empty() && step.status == planning::plan_step_status::pending &&
+      !step.approved && step.requires_approval && step.output.empty() && step.output_json.is_null() &&
+      step.attempts == 0 && step.produced_artifacts.empty(), "new plans cannot supply execution results");
+  bool invalid = false;
+  try {
+    (void)planner.create_plan({ .goal = "work", .available_agents = { "worker" },
+      .require_catalog_assignment = true });
+  } catch (const std::runtime_error&) { invalid = true; }
+  require(invalid, "strict planning must not silently drop dependencies");
+}
+
+void planning_cancellation_reaches_model_before_execution() {
+  struct cancelling_client final : llm_client {
+    std::stop_source stop;
+    bool received_stop = false;
+    llm_response complete(const llm_request& request) override { return complete(request, {}); }
+    llm_response complete(const llm_request&, std::stop_token token) override {
+      stop.request_stop();
+      received_stop = token.stop_requested();
+      return { .error_code = agent::make_error_code(agent::llm_error_code::cancelled) };
+    }
+  } client;
+  int cancelled = 0, errors = 0, executed = 0;
+  reasoning::reasoning_runner runner({
+    .planner = std::make_shared<planning::llm_planner>(client),
+    .executor = std::make_shared<planning::function_plan_executor>([&](const auto&, const auto&) {
+      ++executed;
+      return planning::plan_step_result::completed("unexpected");
+    }),
+  });
+  reasoning::reasoning_run_options options;
+  options.stop_token = client.stop.get_token();
+  options.callbacks.on_cancelled = [&](const auto&) { ++cancelled; };
+  options.callbacks.on_error = [&](const auto&) { ++errors; };
+  const auto result = runner.run_async({ .input = "cancel while planning",
+    .policy = { .mode = reasoning::reasoning_mode::plan_execute } }, options).get();
+  require(client.received_stop && result.reasoning_error == reasoning::reasoning_error_code::cancelled
+      && cancelled == 1 && errors == 0 && executed == 0, "planner cancellation must reach the model and terminate once");
+}
+
+void closed_plan_catalog_is_checked_before_execution() {
+  planning::plan value { .id = "p", .goal = "inspect",
+    .steps = { { .id = "s", .title = "inspect", .assigned_agent = "worker" } } };
+  auto planner = std::make_shared<planning::static_planner>(value);
+  int calls = 0;
+  auto executor = std::make_shared<planning::function_plan_executor>(
+    [&](const auto&, const auto&) {
+      ++calls;
+      return planning::plan_step_result::completed("done");
+    });
+  reasoning::reasoning_runner runner({ .planner = planner, .executor = executor,
+    .available_agents = { "worker" }, .require_catalog_assignment = true });
+  reasoning::reasoning_request request { .input = value.goal,
+    .policy = { .mode = reasoning::reasoning_mode::plan_execute, .budget = { .max_steps = 1 } } };
+  require(runner.run(request).completed && calls == 1, "registered agent executes");
+  auto reject = [&](const planning::plan& invalid) {
+    planner->set_plan(invalid);
+    request.resume_plan.reset();
+    require(!runner.run(request) && calls == 1, "invalid new plan stopped before execution");
+    request.resume_plan = invalid;
+    require(!runner.run_async(request).get() && calls == 1, "invalid resumed plan stopped before execution");
+  };
+  auto invalid = value;
+  invalid.steps.push_back({ .id = "extra", .title = "extra", .assigned_agent = "worker" });
+  reject(invalid);
+  auto& step = value.steps.front();
+  step.assigned_agent = "missing";
+  reject(value);
+  step.assigned_agent.reset();
+  reject(value);
+  step.assigned_tool = "missing";
+  step.input = "{}";
+  reject(value);
+  step.assigned_agent = "worker";
+  reject(value);
+  step.assigned_tool.reset();
+  reasoning::reasoning_runner empty({ .planner = planner, .executor = executor,
+    .require_catalog_assignment = true });
+  request.resume_plan = value;
+  require(!empty.run(request) && calls == 1, "empty closed agent catalog denies assignment");
 }
 
 void plan_execute_run_timeout_maps_to_planning_budget_error() {
@@ -1621,6 +1745,9 @@ int main() {
     run("tool budget stops tool before invocation", tool_budget_stops_tool_before_invocation);
     run("tool round budget maps to stable reasoning error",
       tool_round_budget_maps_to_stable_reasoning_error);
+    run("fresh plan intent", model_plan_is_intent_not_execution_history);
+    run("planning cancellation", planning_cancellation_reaches_model_before_execution);
+    run("closed plan catalog", closed_plan_catalog_is_checked_before_execution);
     run("plan execute mode delegates to planning", plan_execute_mode_delegates_to_planning);
     run("plan execute run timeout maps to planning budget error",
       plan_execute_run_timeout_maps_to_planning_budget_error);

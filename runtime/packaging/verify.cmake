@@ -1,0 +1,30 @@
+function(verify_desktop bin version)
+    foreach(item wuwe-runtime.exe sqlite3.dll Qt6Core.dll Qt6Quick.dll Qt6Qml.dll
+            platforms/qwindows.dll platforms/qoffscreen.dll qt.conf qml/QtQuick/Controls/qmldir)
+        if(NOT EXISTS "${bin}/${item}")
+            message(FATAL_ERROR "Missing desktop dependency: ${item}")
+        endif()
+    endforeach()
+    file(GLOB_RECURSE entries RELATIVE "${bin}/.." "${bin}/../*")
+    foreach(entry IN LISTS entries)
+        if(entry MATCHES "(qmltooling/|[.]sqlite|[.]pdb$|[.]lib$|(provider|knowledge|mcp)[.]json$|desktop[.]ini$|[.]env$|sessions/)")
+            message(FATAL_ERROR "Unexpected archive entry: ${entry}")
+        endif()
+    endforeach()
+    # Test the extracted directory, not Qt or SQLite from the developer's PATH.
+    set(ENV{PATH} "$ENV{SystemRoot}/System32;$ENV{SystemRoot}")
+    foreach(var QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH
+            QT_QUICK_CONTROLS_CONF QT_QUICK_CONTROLS_STYLE QT_STYLE_OVERRIDE)
+        unset(ENV{${var}})
+    endforeach()
+    set(ENV{QT_QPA_PLATFORM} offscreen)
+    set(ENV{QT_QUICK_BACKEND} software)
+    set(ENV{QML_DISABLE_DISK_CACHE} 1)
+    execute_process(COMMAND "${bin}/wuwe-runtime.exe" --version WORKING_DIRECTORY "${bin}"
+        TIMEOUT 15 OUTPUT_VARIABLE actual OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    if(NOT actual STREQUAL "wuwe-runtime ${version}")
+        message(FATAL_ERROR "Unexpected application version: ${actual}")
+    endif()
+    execute_process(COMMAND "${bin}/wuwe-runtime.exe" --smoke-test WORKING_DIRECTORY "${bin}"
+        TIMEOUT 30 COMMAND_ERROR_IS_FATAL ANY)
+endfunction()

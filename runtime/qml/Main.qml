@@ -1,0 +1,377 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs
+import QtCore
+
+ApplicationWindow {
+    id: window
+    readonly property bool customFrame: Qt.platform.os === "windows"
+    flags: customFrame ? Qt.Window | Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
+                         | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint | Qt.WindowCloseButtonHint : Qt.Window
+    header: WindowTitleBar {
+        objectName: "windowTitleBar"
+        shell: window
+        agent: runtime
+    }
+    width: 1200
+    height: 770
+    Settings {
+        id: layout
+        location: typeof desktopLayoutUrl !== "undefined" ? desktopLayoutUrl : ""
+        category: "Desktop"
+        property string theme: "dark"
+        property string language: "system"
+        property bool collapsed: false
+        property string sidebarState: ""
+    }
+    property alias themeMode: layout.theme
+    property alias languageMode: layout.language
+    readonly property bool dark: themeMode === "system" ? Qt.styleHints.colorScheme === Qt.ColorScheme.Dark : themeMode === "dark"
+    Component.onCompleted: applyLanguage()
+    function applyLanguage() {
+        Qt.uiLanguage = languageMode === "system" ? Qt.locale().name : languageMode
+    }
+    onLanguageModeChanged: applyLanguage()
+    readonly property bool hasMessages: runtime.messages.length > 0
+    readonly property string modelLabel: !settings ? ""
+        : settings.managed ? qsTr("Environment profile") : settings.model
+    readonly property string stateLabel: ({"ready": qsTr("Ready"), "running": qsTr("Working…"),
+        "completed": qsTr("Completed"), "submitting": qsTr("Sending…"), "failed": qsTr("Failed"),
+        "cancelled": qsTr("Cancelled"), "interrupted": qsTr("Interrupted"), "waiting_for_approval": qsTr("Awaiting approval"),
+        "recovering": qsTr("Recovering…"), "cancelling": qsTr("Stopping…"), "resuming": qsTr("Resuming…"),
+        "denying": qsTr("Denying…")})[runtime.status] || runtime.status
+    font.family: Qt.platform.os === "windows" ? "Microsoft YaHei UI" : Qt.application.font.family
+    font.pixelSize: 13
+    color: dark ? "#141414" : "#ffffff"
+    palette.window: dark ? "#1b1b1b" : "#f8f9fa"
+    readonly property color foreground: dark ? "#ededed" : "#202124"
+    palette.windowText: foreground
+    palette.text: foreground
+    palette.buttonText: foreground
+    palette.placeholderText: dark ? "#a6a6aa" : "#646a74"
+    palette.base: dark ? "#272729" : "#ffffff"
+    palette.button: dark ? "#303133" : "#e9ebef"
+    palette.mid: dark ? "#38393c" : "#dfe3ec"
+    palette.highlight: dark ? "#7399e6" : "#356bc7"
+    palette.highlightedText: "white"
+    function configure() {
+        if (settings && !runtime.running) preferences.open()
+    }
+    component Sheet: Dialog {
+        id: sheet
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(window.width - 48, 490)
+        padding: 22
+        background: Rectangle {
+            color: window.dark ? "#202022" : "#ffffff"
+            border.color: window.dark ? "#424246" : "#dcdfe4"
+            radius: 14
+        }
+        header: Label {
+            text: sheet.title
+            leftPadding: 22; topPadding: 20
+            font.pixelSize: 19; font.weight: Font.DemiBold
+        }
+        Overlay.modal: Rectangle { color: "#70000000" }
+    }
+    minimumWidth: 760
+    minimumHeight: 520
+    visible: true
+    title: qsTr("Wuwe Runtime")
+    readonly property var settings: typeof desktopSettings === "undefined" ? null : desktopSettings
+    readonly property bool configured: !settings || !settings.issue
+
+    SettingsWindow {
+        id: preferences
+        objectName: "preferencesDialog"
+        owner: window
+    }
+    property string selectedExtensionPanel: ""
+    property string selectedExtensionSource: ""
+
+    FolderDialog {
+        id: folderDialog
+        title: qsTr("Choose a workspace folder")
+        property bool fromComposer: false
+        onAccepted: window.confirmProject(selectedFolder, fromComposer)
+    }
+    function confirmProject(folder, fromComposer = false) {
+        if (!configured) { configure(); return }
+        permission.showProject(folder, runtime.workspaceDisplayPath(folder), fromComposer,
+                               fromComposer && !hasMessages && !runtime.workspace)
+    }
+    WorkspacePermissionDialog {
+        id: permission
+        dark: window.dark
+        onAccepted: {
+            if (permission.reconnecting) runtime.reconnectWorkspace()
+            else if (runtime.openWorkspace(permission.folder, permission.commandsEnabled, permission.fromComposer)) composer.focusPrompt()
+        }
+    }
+
+    Sheet {
+        id: confirmDelete
+        property string chatId
+        title: qsTr("Delete chat?")
+        ColumnLayout {
+            width: parent.width
+            spacing: 18
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: qsTr("This removes the conversation from history. Run records are stored separately.")
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                AgentButton { text: qsTr("Cancel"); onClicked: confirmDelete.reject() }
+                AgentButton { text: qsTr("Delete"); filled: true; onClicked: confirmDelete.accept() }
+            }
+        }
+        onAccepted: runtime.removeSession(chatId)
+    }
+
+    function newChat() {
+        if (!runtime.running && (hasMessages || runtime.workspace)) runtime.createSession()
+        composer.focusPrompt()
+    }
+    readonly property bool commandsEnabled: !preferences.visible && !permission.visible && !confirmDelete.visible
+        && !guide.visible && !about.visible && !folderDialog.visible
+    Shortcut { sequence: "Ctrl+B"; enabled: window.commandsEnabled; onActivated: history.collapsed = !history.collapsed }
+    Shortcut { sequence: "Ctrl+K"; enabled: window.commandsEnabled; onActivated: history.searchChats() }
+    Shortcut { sequence: "Ctrl+I"; enabled: window.commandsEnabled && !runtime.running; onActivated: composer.focusPrompt() }
+    function toggleTheme() { themeMode = dark ? "light" : "dark" }
+    function showGuide() { guide.open() }
+    function showAbout() { about.open() }
+    function chooseFolder(fromComposer = false) {
+        if (!configured) { configure(); return }
+        folderDialog.fromComposer = fromComposer
+        folderDialog.open()
+    }
+    onActiveChanged: if (active && runtime.workspace && runtime.workspaceConnected) runtime.refreshGitBranch()
+    function changeConnection() {
+        if (runtime.workspaceConnected) runtime.disconnectWorkspace()
+        else if (!configured) configure()
+        else permission.showReconnect(runtime.workspaceDisplayPath(""), runtime.executionEnabled)
+    }
+    Sheet {
+        id: guide
+        objectName: "gettingStarted"
+        title: qsTr("Getting started")
+        ColumnLayout {
+            width: parent.width; spacing: 14
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: qsTr("Choose a provider and model in File → Preferences → Settings. Save to start chatting.")
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: qsTr("Press Enter to send or Shift+Enter for a new line. Ctrl+N starts a chat and Ctrl+K searches history.")
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: qsTr("Choose a trusted project folder below the prompt. Commands are not sandboxed. Review each request before approving it.")
+            }
+            AgentButton { Layout.alignment: Qt.AlignRight; text: qsTr("Close"); filled: true; onClicked: guide.close() }
+        }
+    }
+    Sheet {
+        id: about
+        objectName: "aboutRuntime"
+        title: qsTr("About Wuwe Runtime")
+        ColumnLayout {
+            width: parent.width; spacing: 14
+            Label { text: "Wuwe Runtime  " + Qt.application.version; font.pixelSize: 16 }
+            Label { text: qsTr("Desktop agent built on the Wuwe framework.") }
+            Label { text: "Apache License 2.0"; color: palette.placeholderText }
+            AgentButton { Layout.alignment: Qt.AlignRight; text: qsTr("Close"); filled: true; onClicked: about.close() }
+        }
+    }
+    HistoryPane {
+        id: history
+        anchors { top: parent.top; bottom: parent.bottom; left: parent.left }
+        width: collapsed ? 56 : Math.max(214, Math.min(280, window.width * 0.22))
+        initialState: layout.sidebarState
+        onSaveState: state => layout.sidebarState = state
+        collapsed: layout.collapsed
+        onCollapsedChanged: layout.collapsed = collapsed
+        dark: window.dark
+        agent: runtime
+        onNewChat: window.newChat()
+        onOpenProject: window.chooseFolder()
+        onNewProjectChat: folder => window.confirmProject(folder)
+        onConfigure: window.configure()
+        onDeleteChat: id => { confirmDelete.chatId = id; confirmDelete.open() }
+    }
+    Item {
+        id: main
+        anchors { top: parent.top; bottom: parent.bottom; left: history.right; right: parent.right }
+        readonly property int gutter: width < 720 ? (window.hasMessages ? 36 : 18) : (width < 1080 ? 72 : 132)
+        readonly property int columnWidth: Math.min(930, width - gutter * 2)
+        ColumnLayout {
+            id: extras
+            anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: 12 }
+            width: main.columnWidth
+            spacing: 8
+            RowLayout {
+                visible: typeof extensionPanels !== "undefined" && extensionPanels.length > 0
+                Repeater {
+                    model: typeof extensionPanels !== "undefined" ? extensionPanels : []
+                    delegate: AgentButton {
+                        required property var modelData
+                        text: modelData.title
+                        visible: !!modelData.qmlUri
+                        onClicked: window.selectedExtensionSource = window.selectedExtensionSource === modelData.qmlUri ? "" : modelData.qmlUri
+                    }
+                }
+            }
+            Loader {
+                visible: !!window.selectedExtensionSource
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(window.height * 0.2, 180)
+                source: window.selectedExtensionSource
+                onStatusChanged: window.selectedExtensionPanel = status === Loader.Error ? qsTr("Unable to load extension panel") : ""
+            }
+            Label { text: window.selectedExtensionPanel; visible: !!text }
+        }
+        Transcript {
+            id: transcript
+            anchors { top: extras.bottom; bottom: reviewBox.top; horizontalCenter: parent.horizontalCenter; topMargin: 16; bottomMargin: 16 }
+            width: main.width
+            columnWidth: main.columnWidth
+            darkTheme: window.dark
+            agent: runtime
+            visible: window.hasMessages
+        }
+        AgentConversationOutline {
+            objectName: "agentConversationOutline"
+            anchors { left: parent.left; top: transcript.top; bottom: transcript.bottom }
+            width: 30
+            theme: transcript
+            entries: transcript.turnOutline
+            currentRow: transcript.outlineRow
+            onJumpRequested: row => transcript.jumpToTurn(row)
+        }
+        Label {
+            visible: !window.hasMessages && !reviewBox.visible
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: composer.top; bottomMargin: 18 }
+            text: qsTr("What would you like to ask?")
+            font.pixelSize: main.width < 560 ? 28 : 34
+            font.weight: Font.Bold
+        }
+        Rectangle {
+            id: reviewBox
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: composer.top; bottomMargin: visible ? 12 : 0 }
+            visible: runtime.approvalText.length > 0
+            height: visible ? Math.min(window.height * 0.26, review.implicitHeight + 85) : 0
+            width: main.columnWidth
+            color: palette.base; radius: 12
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: 12
+                ScrollView {
+                    Layout.fillWidth: true; Layout.fillHeight: true; clip: true
+                    contentWidth: availableWidth
+                    TextArea {
+                        id: review
+                        readOnly: true; text: runtime.approvalText
+                        textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
+                        onTextChanged: cursorPosition = 0
+                        background: null
+                    }
+                }
+                RowLayout {
+                    Layout.alignment: Qt.AlignRight
+                    AgentButton {
+                        objectName: "denyTool"; text: qsTr("Deny"); visible: !runtime.approved
+                        onClicked: runtime.decide(false)
+                    }
+                    AgentButton {
+                        objectName: "approveTool"; primary: true
+                        text: runtime.approved ? qsTr("Resume") : qsTr("Approve once")
+                        onClicked: runtime.decide(true)
+                    }
+                }
+            }
+        }
+        DropArea {
+            anchors.fill: parent
+            enabled: !runtime.running && !runtime.savePending
+            z: 5
+            onEntered: drag => { drag.accepted = drag.hasUrls }
+            onDropped: drop => {
+                if (drop.hasUrls) { composer.addFiles(drop.urls); drop.accept(Qt.CopyAction) }
+            }
+            Rectangle {
+                visible: parent.containsDrag
+                anchors.fill: parent; anchors.margins: 12; radius: 16
+                color: window.dark ? "#ed202022" : "#edffffff"; border.color: "#7399e6"
+                Label { anchors.centerIn: parent; text: qsTr("Release to attach images"); font.pixelSize: 16 }
+            }
+        }
+        Composer {
+            id: composer
+            objectName: "agentComposer"
+            width: main.columnWidth
+            height: (window.hasMessages ? 124 : 130) + extraHeight
+            anchors.horizontalCenter: parent.horizontalCenter
+            readonly property real bottomSpace: workspaceBar.height + 12
+            y: window.hasMessages || reviewBox.visible ? main.height - height - bottomSpace
+                : Math.min(main.height / 2 + 6 - extraHeight / 2, main.height - height - bottomSpace)
+            agent: runtime
+            configured: window.configured
+            dark: window.dark
+            onOpenFolder: window.chooseFolder(true)
+            Component.onCompleted: focusPrompt()
+        }
+        WorkspaceBar {
+            id: workspaceBar
+            objectName: "workspaceBar"
+            anchors { top: composer.bottom; topMargin: 4; horizontalCenter: composer.horizontalCenter }
+            width: composer.width - 10
+            agent: runtime
+            projects: history.projects
+            currentProject: history.currentProject
+            settings: window.settings
+            modelName: window.modelLabel
+            dark: window.dark
+            onChooseFolder: window.chooseFolder(true)
+            onUseProject: folder => window.confirmProject(folder, true)
+            onLeaveProject: if (runtime.createSession("", true)) composer.focusPrompt()
+            onChangeConnection: window.changeConnection()
+            onConfigure: window.configure()
+            onSelected: composer.focusPrompt()
+        }
+    }
+    footer: Rectangle {
+        height: 29
+        color: window.palette.window
+        Rectangle { width: parent.width; height: 1; color: window.dark ? "#303032" : "#e5e5e8" }
+        RowLayout {
+            anchors { fill: parent; leftMargin: 12; rightMargin: 14 }
+            Label {
+                Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 12
+                textFormat: Text.PlainText; color: palette.placeholderText
+                text: runtime.savePending ? qsTr("Chat not saved. Check storage before switching chats.")
+                    : runtime.operationError ? runtime.operationError
+                    : runtime.readPending ? (runtime.status === "cancelled"
+                        ? qsTr("Cancelled. Could not load the final events.") : qsTr("Could not read the run. Retry to refresh."))
+                    : window.configured ? window.stateLabel : window.settings.issue
+            }
+            Button {
+                visible: runtime.savePending || runtime.readPending
+                text: runtime.savePending ? qsTr("Retry save") : qsTr("Retry read")
+                onClicked: runtime.savePending ? runtime.retrySave() : runtime.retryRead()
+            }
+            Image {
+                Layout.preferredWidth: 16; Layout.preferredHeight: 16
+                source: "icons/flow.svg"
+                mipmap: true
+                Accessible.ignored: true
+            }
+            Label {
+                font.pixelSize: 12; color: palette.placeholderText
+                text: "Wuwe Runtime" + (window.settings ? "  v" + window.settings.version : "")
+            }
+        }
+    }
+}

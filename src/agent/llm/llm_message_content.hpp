@@ -62,8 +62,7 @@ namespace wuwe::agent::llm::detail {
   return parts;
 }
 
-inline void append_gemini_images(
-  nlohmann::json& parts, const ::wuwe::chat_message& message) {
+inline void append_gemini_images(nlohmann::json& parts, const ::wuwe::chat_message& message) {
   for (const auto& image : message.images) {
     parts.push_back({ { "inlineData",
       { { "mimeType", image.media_type }, { "data", base64_encode(image.bytes) } } } });
@@ -85,8 +84,8 @@ inline void append_gemini_images(
       { "text", message.content } });
   }
   for (const auto& image : message.images) {
-    parts.push_back(
-      { { "type", "input_image" }, { "image_url", "data:" + image.media_type + ";base64," + base64_encode(image.bytes) } });
+    parts.push_back({ { "type", "input_image" },
+      { "image_url", "data:" + image.media_type + ";base64," + base64_encode(image.bytes) } });
   }
   return parts;
 }

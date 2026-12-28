@@ -31,6 +31,10 @@ Wuwe is a C++20 framework for building tool-using, stateful, and auditable AI ag
 
 It provides independently usable modules for model access, resource-aware routing, typed tools, reusable Skills, reasoning with Best-of-N selection, reflection, planning, multi-agent collaboration, A2A, typed fan-out/fan-in orchestration, memory, retrieval-augmented generation, guardrails, evaluation, offline learning and adaptation, controlled exploration and discovery, MCP, networking, policy, approvals, audit, observability, and controlled execution.
 
+**[Wuwe Runtime](runtime/README.md)** is the optional Qt desktop agent. It has its own
+[Windows quick start](runtime/packaging/START-HERE.md), distribution target and installed
+Consumer API. The framework packages below are not desktop application bundles.
+
 ## Release support
 
 Version 1.0.0 is verified on:

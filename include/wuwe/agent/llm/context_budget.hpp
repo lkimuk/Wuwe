@@ -272,8 +272,7 @@ private:
     // A preservation count is a quality preference, not permission to violate
     // the hard component/window limit. Relax it from oldest to newest while
     // retaining at least the latest conversational message whenever possible.
-    for (std::size_t position = removable;
-         position + 1 < candidates.size() && current > limit;
+    for (std::size_t position = removable; position + 1 < candidates.size() && current > limit;
          ++position) {
       result.report.preservation_floor_relaxed = true;
       reduce_candidate(position);
@@ -286,14 +285,14 @@ private:
         const auto excess = current - limit;
         truncate_message(message, excess);
         ++result.report.truncated_messages;
-        current = component(
-          usage(result.request, removed, result.report.before.reserved_output), source);
+        current =
+          component(usage(result.request, removed, result.report.before.reserved_output), source);
       }
     }
     if (current > limit) {
       result.report.error = context_source_name(source) + " tokens (" + std::to_string(current) +
-        ") cannot be reduced to component limit (" + std::to_string(limit) +
-        ") while retaining the latest message";
+                            ") cannot be reduced to component limit (" + std::to_string(limit) +
+                            ") while retaining the latest message";
     }
     return current <= limit;
   }
@@ -365,16 +364,15 @@ private:
     // floor when those groups collectively exceed a hard token limit. The
     // newest exchange remains protected because dropping it would erase the
     // evidence needed for the model's immediate continuation.
-    for (std::size_t position = removable;
-         position + 1 < groups.size() && current > limit;
+    for (std::size_t position = removable; position + 1 < groups.size() && current > limit;
          ++position) {
       result.report.preservation_floor_relaxed = true;
       drop_group(position);
     }
     if (current > limit) {
       result.report.error = "tool_results tokens (" + std::to_string(current) +
-        ") cannot be reduced to component limit (" + std::to_string(limit) +
-        ") while retaining the latest atomic tool exchange";
+                            ") cannot be reduced to component limit (" + std::to_string(limit) +
+                            ") while retaining the latest atomic tool exchange";
     }
     return current <= limit;
   }

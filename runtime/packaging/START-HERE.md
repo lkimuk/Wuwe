@@ -1,0 +1,73 @@
+# Wuwe Runtime for Windows x64
+
+Extract the entire ZIP to a new directory and open `bin/wuwe-runtime.exe`.
+Do not run it from the ZIP or mix DLLs from different versions. No Qt SDK,
+Python, model server or API key is needed to open the application.
+
+1. Open **File → Preferences → Settings → Models → New** and name the connection.
+   For an existing local Ollama server, select Ollama,
+   enter an installed model name and leave the base URL blank (localhost:11434).
+   The application does not download models or start a server.
+2. Enter an API key in the masked field (protected by Windows for your account)
+   or select the indicated environment variable. Disable Require API Key for an
+   unauthenticated local gateway. Prefer HTTPS. Remote HTTP sends keys and chat in plaintext and requires direct key entry for authentication.
+   Select a chat model from the catalog or type its ID. An optional analysis
+   model handles follow-up requests after tool results. Never put keys in URLs.
+3. Save. The first profile is selected automatically. Use the checkmark to switch.
+   Changes apply without restarting. The next send shares previous questions and
+   answers with the selected provider without another prompt and may cost money.
+   Use **+** to start without history.
+   If model editing is disabled, check for WUWE_RUNTIME_PROVIDER, WUWE_RUNTIME_MODEL
+   or WUWE_RUNTIME_BASE_URL in the launch environment. These override the file
+   as one profile.
+
+Chat starts without file access. Open only folders you trust. Enabling commands
+is optional and **not sandboxed**. Check each approval, especially commands that
+can access other folders or the network. Reconnect workspaces explicitly after restart.
+
+## Optional services
+
+Open **File → Preferences → Settings**. Service settings are local plaintext
+metadata (`knowledge.json` and `mcp.json`), separate from chat history.
+Use HTTPS or loopback HTTP. Never put secrets in URLs, commands or arguments.
+
+- **Knowledge**: save an OpenAI-compatible embedding base URL and model. If a
+  key is required, set `WUWE_RUNTIME_EMBEDDING_API_KEY` before launching.
+  Confirming a test sends a short sample, not your documents, and may cost money.
+  Choose **Import document** and confirm to send text to that endpoint. UTF-8
+  TXT/Markdown is read locally. PDF, DOCX, PPTX and XLSX require an external
+  Tika server and upload the original there first. Limit: 8 MiB binary input,
+  256 KiB extracted text. Each import snapshots the document; changed versions
+  coexist. **Clear index** removes the local index for the saved embedding URL
+  and model, not original files, other indexes, conversations or run records.
+- **MCP**: choose Streamable HTTP or STDIO. For STDIO, enter arguments separately,
+  an optional absolute working directory and environment variable names to
+  forward (not values). New and edited entries are disabled. Only enable trusted
+  servers. STDIO runs **without a sandbox** with your account permissions.
+  Enabling shares the server name with the model but does not start a process.
+
+Start a **new chat** after importing or changing enabled servers. Use a model
+with tool support. Ask it to search imported documents (`knowledge_search`),
+or to discover (`mcp_list_tools`) and call (`mcp_call_tool`) an enabled tool.
+Review each request before approval: searches send the query to the embedding
+service and matching passages to the model; MCP sends arguments to the server
+and returns its results to the model. Treat server output as untrusted. Each
+MCP operation uses a fresh session. Do not retry an interrupted external action
+without checking its effects first. Pending runs require their original tool scope.
+The index and run database contain private data.
+
+## Upgrade, recovery and removal
+
+Close all instances first. Back up `%APPDATA%\wuwe-runtime` as a unit, including
+SQLite sidecars. It contains private plaintext data. Never upload the data directory
+with a bug report. Extract upgrades alongside the old version, not over it. To roll
+back, close the app and use the prior binary with its matching backup. Remove the
+extracted folder to uninstall. Personal data is kept separately until you remove it.
+Deleting a chat does not purge the run database. To reset a damaged profile, move
+`provider.json` aside while the app is closed. Do not delete run files to resolve
+an approval. Restore the original provider, model and credentials to inspect pending work.
+
+For offline diagnostics, run `bin\wuwe-runtime.exe --version` or
+`bin\wuwe-runtime.exe --smoke-test` from a terminal. A zero exit code means the
+check passed, not that the model is reachable. If startup fails, verify the ZIP
+checksum, extract again, check folder permissions and close other instances.

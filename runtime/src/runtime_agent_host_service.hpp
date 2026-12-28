@@ -1,0 +1,93 @@
+#ifndef WUWE_RUNTIME_AGENT_HOST_SERVICE_HPP
+#define WUWE_RUNTIME_AGENT_HOST_SERVICE_HPP
+
+#include <wuwe/agent/approval/approval_service.hpp>
+#include <wuwe/agent/host/host_service.hpp>
+#include <wuwe/agent/llm/llm_agent_runner.h>
+#include <wuwe/agent/llm/llm_client.h>
+#include <wuwe/agent/runtime/run_runtime.hpp>
+#include <wuwe/agent/runtime/run_store.hpp>
+#include <wuwe/agent/tools/tool.hpp>
+
+#include <deque>
+#include <functional>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <unordered_map>
+
+namespace wuwe::runtime {
+
+class agent_host_service final : public agent::host::agent_host_service {
+public:
+  explicit agent_host_service(std::shared_ptr<llm_client> client,
+    std::shared_ptr<composite_tool_provider> tools = {},
+    std::shared_ptr<agent::approval::approval_service> approvals = {},
+    std::size_t max_tool_rounds = 4, std::shared_ptr<agent::runtime::agent_run_store> store = {},
+    std::string analysis_model = {});
+  // Domain executors own their policy and tools, not scheduling or durable state.
+  // The sink is valid during this call only. Never publish private model state.
+  using event_sink = std::function<void(std::string, nlohmann::json)>;
+  struct execution_result {
+    agent::runtime::agent_run_status status;
+    std::string content;
+    // Optional live-only hint for an opted-in run; not part of the durable result.
+    std::optional<std::string> prompt_suggestion = std::nullopt;
+  };
+  using executor = std::function<execution_result(
+    const agent::host::create_run_request&, std::stop_token, const event_sink&)>;
+  agent_host_service(executor execute, std::shared_ptr<agent::runtime::agent_run_store> store);
+  ~agent_host_service() override;
+
+  [[nodiscard]] agent::host::host_result<agent::host::run_submission> create_run(
+    const agent::host::host_call_context&, const agent::host::create_run_request&) override;
+  [[nodiscard]] agent::host::host_result<agent::host::run_view> get_run(
+    const agent::host::host_call_context&, const agent::host::get_run_request&) override;
+  [[nodiscard]] agent::host::host_result<agent::host::run_submission> cancel_run(
+    const agent::host::host_call_context&, const agent::host::cancel_run_request&) override;
+  [[nodiscard]] agent::host::host_result<agent::host::run_submission> resolve_approval(
+    const agent::host::host_call_context&, const agent::host::resolve_approval_request&) override;
+  [[nodiscard]] agent::host::host_result<agent::host::run_submission> resume_run(
+    const agent::host::host_call_context&, const agent::host::resume_run_request&) override;
+  [[nodiscard]] agent::host::host_result<agent::host::event_page> list_events(
+    const agent::host::host_call_context&, const agent::host::list_events_request&) override;
+
+private:
+  struct journal;
+  struct pending_run {
+    std::future<void> future;
+    std::stop_source stop;
+  };
+
+  // Caller holds mutex_ until the runner has started or claimed the run.
+  agent::host::host_result<agent::host::run_submission> launch(
+    agent::core::agent_execution_context context, llm_request request, std::uint64_t revision = 0,
+    std::string token = {}, bool prompt_suggestions = false);
+  void reap();
+  // Caller holds mutex_. Readers pin a journal until the terminal page is delivered.
+  void cacheTerminal(const std::string& id);
+  static constexpr std::size_t completed_limit = 32;
+  std::deque<std::string> completed_;
+  [[nodiscard]] agent::host::host_result<agent::host::run_submission> submission(
+    const agent::runtime::agent_run_record&) const;
+  [[nodiscard]] agent::host::host_result<agent::host::run_view> view(
+    const agent::runtime::agent_run_record&) const;
+
+  std::shared_ptr<llm_client> client_;
+  std::shared_ptr<composite_tool_provider> tools_;
+  std::shared_ptr<agent::approval::approval_service> approvals_;
+  std::size_t max_tool_rounds_ {};
+  std::string analysis_model_;
+  executor execute_;
+  std::shared_ptr<agent::runtime::agent_run_runtime> runtime_;
+  mutable std::mutex mutex_;
+  std::unordered_map<std::string, std::shared_ptr<journal>> journals_;
+  std::unordered_map<std::string, pending_run> pending_;
+};
+
+} // namespace wuwe::runtime
+
+#endif // WUWE_RUNTIME_AGENT_HOST_SERVICE_HPP

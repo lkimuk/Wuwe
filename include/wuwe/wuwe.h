@@ -6,6 +6,11 @@
 #include <wuwe/agent/a2a/skills_adapter.hpp>
 #include <wuwe/agent/approval/approval_module.hpp>
 #include <wuwe/agent/audit/audit_module.hpp>
+#include <wuwe/agent/auth/codex_oauth.h>
+#include <wuwe/agent/auth/oauth_account.h>
+#include <wuwe/agent/auth/oauth_authorization.h>
+#include <wuwe/agent/auth/oauth_credential_store.h>
+#include <wuwe/agent/auth/oauth_refresh_client.h>
 #include <wuwe/agent/capability/capability.hpp>
 #include <wuwe/agent/capability/capability_policy.hpp>
 #include <wuwe/agent/core/content.hpp>
@@ -29,6 +34,7 @@
 #include <wuwe/agent/learning/exploration_adapter.hpp>
 #include <wuwe/agent/learning/learning.hpp>
 #include <wuwe/agent/llm/anthropic_llm_client.h>
+#include <wuwe/agent/llm/codex_llm_client.h>
 #include <wuwe/agent/llm/context_budget.hpp>
 #include <wuwe/agent/llm/context_token_estimator.hpp>
 #include <wuwe/agent/llm/dispatching_llm_client.hpp>
@@ -36,12 +42,6 @@
 #include <wuwe/agent/llm/llm_agent_runner.h>
 #include <wuwe/agent/llm/llm_capabilities.hpp>
 #include <wuwe/agent/llm/llm_model_discovery.h>
-#include <wuwe/agent/auth/oauth_account.h>
-#include <wuwe/agent/auth/codex_oauth.h>
-#include <wuwe/agent/llm/codex_llm_client.h>
-#include <wuwe/agent/auth/oauth_authorization.h>
-#include <wuwe/agent/auth/oauth_credential_store.h>
-#include <wuwe/agent/auth/oauth_refresh_client.h>
 #include <wuwe/agent/llm/llm_provider_factory.h>
 #include <wuwe/agent/llm/llm_provider_registry.h>
 #include <wuwe/agent/llm/llm_usage.hpp>
