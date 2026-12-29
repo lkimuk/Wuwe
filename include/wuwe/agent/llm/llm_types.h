@@ -277,6 +277,8 @@ struct chat_message {
   std::vector<llm_tool_call> tool_calls;
   llm_context_source context_source { llm_context_source::automatic };
   std::optional<llm_provider_state> provider_state;
+  // Local bookkeeping only. Never a provider message attribute.
+  std::string run_input_id;
 };
 
 struct llm_request {

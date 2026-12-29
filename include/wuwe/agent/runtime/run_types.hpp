@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include <wuwe/agent/core/execution_context.hpp>
+#include <wuwe/agent/runtime/run_input.hpp>
 #include <wuwe/agent/tools/tool_contract.hpp>
 
 namespace wuwe::agent::runtime {
@@ -133,6 +134,7 @@ struct agent_run_record {
   nlohmann::json result;
   std::string error;
   std::map<std::string, std::string> metadata;
+  run_input_log inputs;
 };
 
 struct agent_run_event {
@@ -407,6 +409,8 @@ inline nlohmann::json agent_run_record_to_json(const agent_run_record& value) {
     { "error", value.error },
     { "metadata", value.metadata },
   };
+  if (value.inputs.generation)
+    output["run_inputs"] = value.inputs;
   output["completed_at_unix_ms"] = value.completed_at
                                      ? nlohmann::json(detail::to_unix_millis(*value.completed_at))
                                      : nlohmann::json(nullptr);
@@ -425,6 +429,8 @@ inline agent_run_record agent_run_record_from_json(const nlohmann::json& value) 
   }
   agent_run_record record;
   record.id = value.at("id").get<std::string>();
+  if (value.contains("run_inputs"))
+    value.at("run_inputs").get_to(record.inputs);
   record.revision = value.value("revision", std::uint64_t {});
   record.status = detail::run_status_from_string(value.value("status", std::string("failed")));
   record.context =

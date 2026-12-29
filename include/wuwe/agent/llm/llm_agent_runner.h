@@ -403,6 +403,7 @@ struct llm_agent_run_options {
   bool persist_assistant_messages { true };
   bool persist_tool_messages { true };
   std::optional<agent::llm::tool_output_projection_policy> tool_output_projection;
+  std::shared_ptr<agent::runtime::run_input_channel> inputs;
 };
 
 class llm_agent_run {
@@ -831,8 +832,7 @@ private:
       return finalize_durable_run(std::move(*terminal), durable);
     }
 
-    batch_response =
-      complete_model(continuation.request, options, client_stop_token, use_streaming);
+    batch_response = after_tools(continuation.request, options, client_stop_token, use_streaming);
     agent::llm::accumulate_llm_usage(continuation.accumulated_usage, batch_response.usage);
     batch_response.usage = continuation.accumulated_usage;
     if (is_cancelled() || batch_response.error_code == agent::llm_error_code::cancelled) {
@@ -884,6 +884,9 @@ private:
         return finalize_durable_run(std::move(timed_out), durable);
       }
       if (response.tool_calls.empty()) {
+        // Programmatic continuations keep their original budget and precedence.
+        // A steering turn is independently bounded by the run channel and the
+        // ordinary model budget. Never splice a user message into a tool batch.
         auto continuation = options.callbacks.continue_after_model_response
                                     ? options.callbacks.continue_after_model_response(
                                         request, response, used_model_continuations)
@@ -891,8 +894,11 @@ private:
         if (continuation && !continuation->deduplication_key.empty() &&
             continuation->deduplication_key == durable.last_continuation_key)
           continuation.reset();
-        if (continuation) {
-          if (continuation->instruction.empty()) {
+        const auto batch = !continuation && options.inputs
+                             ? options.inputs->pending(true)
+                             : std::vector<agent::runtime::run_input> {};
+        if (continuation || !batch.empty()) {
+          if (continuation && continuation->instruction.empty()) {
             response.usage = accumulated_usage;
             response.error_code = agent::make_error_code(agent::llm_error_code::invalid_request);
             response.stop_reason = "empty_model_continuation_instruction";
@@ -901,7 +907,7 @@ private:
             emit_error(options.callbacks, response);
             return finalize_durable_run(std::move(response), durable);
           }
-          if (used_model_continuations >= options.max_model_continuations) {
+          if (continuation && used_model_continuations >= options.max_model_continuations) {
             const auto finalization =
               options.callbacks.finalize_after_model_continuation_budget
                 ? options.callbacks.finalize_after_model_continuation_budget(
@@ -990,14 +996,22 @@ private:
             .reasoning_content = response.reasoning_summary,
             .provider_state = response.provider_state,
           });
-          request.messages.push_back({
-            .role = "user",
-            .content = continuation->instruction,
-          });
-          request.tool_choice = continuation->tool_choice;
-          durable.last_continuation_key = std::move(continuation->deduplication_key);
-          ++used_model_continuations;
-          response = complete_model(request, options, client_stop_token, use_streaming);
+          if (continuation) {
+            request.messages.push_back({ .role = "user", .content = continuation->instruction });
+            request.tool_choice = continuation->tool_choice;
+            durable.last_continuation_key = std::move(continuation->deduplication_key);
+            ++used_model_continuations;
+          }
+          else {
+            request.tool_choice.reset();
+            append_inputs(request, batch);
+          }
+          response = complete_model(request,
+            options,
+            client_stop_token,
+            use_streaming,
+            batch,
+            continuation ? nullptr : &response);
           request.tool_choice.reset();
           agent::llm::accumulate_llm_usage(accumulated_usage, response.usage);
           if (is_cancelled() || response.error_code == agent::llm_error_code::cancelled) {
@@ -1213,7 +1227,7 @@ private:
         seen_tool_call_ids.insert(call.id);
       }
 
-      response = complete_model(request, options, client_stop_token, use_streaming);
+      response = after_tools(request, options, client_stop_token, use_streaming);
       agent::llm::accumulate_llm_usage(accumulated_usage, response.usage);
       if (is_cancelled() || response.error_code == agent::llm_error_code::cancelled) {
         auto cancelled = cancelled_response(options.callbacks);
@@ -2360,8 +2374,25 @@ private:
       });
   }
 
+  using input_batch = std::vector<agent::runtime::run_input>;
+
+  static void append_inputs(llm_request& request, const input_batch& batch) {
+    for (const auto& message : batch)
+      request.messages.push_back(
+        { .role = "user", .content = message.text, .run_input_id = message.id });
+  }
+
+  llm_response after_tools(llm_request& request, const llm_agent_run_options& options,
+    std::stop_token stop, bool streaming) const {
+    const auto batch = options.inputs ? options.inputs->pending() : input_batch {};
+    // Mutate the canonical request, not the provider-specific prepared copy.
+    append_inputs(request, batch);
+    return complete_model(request, options, stop, streaming, batch);
+  }
+
   llm_response complete_model(llm_request request, const llm_agent_run_options& options,
-    std::stop_token stop_token, bool use_streaming) const {
+    std::stop_token stop_token, bool use_streaming, const input_batch& batch = {},
+    const llm_response* preceding_answer = nullptr) const {
     const auto& callbacks = options.callbacks;
     // The provider is run-local and may expose additional tools after a
     // capability grant. Refresh the catalog for every regular model round;
@@ -2414,6 +2445,38 @@ private:
     }
     if (callbacks.on_model_start && !callbacks.on_model_start(request)) {
       return cancelled_response(callbacks);
+    }
+    if (options.inputs) {
+      if (options.inputs->run_id() != options.context.run_id)
+        throw std::invalid_argument("Mismatched run input channel");
+      // A custom transform must not silently drop or rewrite a user correction.
+      const auto log = options.inputs->snapshot();
+      std::size_t index = 0;
+      for (const auto& m : request.messages) {
+        if (m.run_input_id.empty())
+          continue;
+        if (index >= log.messages.size() || m.role != "user" ||
+            m.run_input_id != log.messages[index].id || m.content != log.messages[index].text)
+          throw std::logic_error("Inconsistent steering transcript");
+        ++index;
+      }
+      if (index != log.dispatched + batch.size())
+        throw std::logic_error("Missing steering input");
+      if (stop_token.stop_requested())
+        return cancelled_response(callbacks);
+      options.inputs->dispatch(batch, preceding_answer != nullptr);
+      // Observe only the newly committed prefix, never the prepared request
+      // (which also contains history, retrieved memory and tool messages).
+      if (memory_ && !batch.empty()) {
+        if (preceding_answer && options.persist_assistant_messages)
+          observe_assistant_response(*preceding_answer, nullptr, options.context);
+        if (options.persist_request_messages) {
+          const auto scope =
+            agent::memory::memory_scope_from_execution_context(options.context, memory_->scope());
+          for (const auto& input : batch)
+            memory_->observe({ .role = "user", .content = input.text }, scope);
+        }
+      }
     }
     emit_agent_event(callbacks,
       {

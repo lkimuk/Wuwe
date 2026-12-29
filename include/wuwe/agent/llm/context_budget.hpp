@@ -240,7 +240,8 @@ private:
 
     std::vector<std::size_t> candidates;
     for (std::size_t index = 0; index < result.request.messages.size(); ++index) {
-      if (!removed[index] && resolved_context_source(result.request.messages[index]) == source) {
+      if (!removed[index] && result.request.messages[index].run_input_id.empty() &&
+          resolved_context_source(result.request.messages[index]) == source) {
         candidates.push_back(index);
       }
     }

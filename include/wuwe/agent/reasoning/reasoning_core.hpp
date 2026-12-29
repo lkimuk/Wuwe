@@ -18,6 +18,7 @@
 
 #include <wuwe/agent/guardrails/guardrail_core.hpp>
 #include <wuwe/agent/llm/llm_types.h>
+#include <wuwe/agent/runtime/run_input.hpp>
 #include <wuwe/agent/planning/plan.hpp>
 #include <wuwe/agent/reflection/reflection_core.hpp>
 #include <wuwe/agent/reflection/reflection_runner.hpp>
@@ -559,6 +560,7 @@ struct reasoning_run_options {
   std::stop_token stop_token;
   reasoning_callbacks callbacks;
   reasoning_effect_policy effects;
+  std::shared_ptr<runtime::run_input_channel> inputs;
 };
 
 inline nlohmann::json reasoning_usage_to_json(const reasoning_usage& usage) {

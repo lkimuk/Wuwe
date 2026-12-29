@@ -120,6 +120,8 @@ inline nlohmann::json message_to_json(const chat_message& value) {
     { "tool_calls", std::move(calls) },
     { "context_source", std::string(to_string(value.context_source)) },
   };
+  if (!value.run_input_id.empty())
+    output["run_input_id"] = value.run_input_id;
   output["name"] = value.name ? nlohmann::json(*value.name) : nlohmann::json(nullptr);
   output["tool_call_id"] =
     value.tool_call_id ? nlohmann::json(*value.tool_call_id) : nlohmann::json(nullptr);
@@ -151,6 +153,7 @@ inline chat_message message_from_json(const nlohmann::json& value) {
       message.tool_calls.push_back(tool_call_from_json(call));
     }
   }
+  message.run_input_id = value.value("run_input_id", std::string {});
   message.context_source = value.contains("context_source")
                              ? context_source_from_json(value.at("context_source"))
                              : llm_context_source::automatic;

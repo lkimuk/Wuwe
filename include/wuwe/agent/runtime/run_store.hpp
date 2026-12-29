@@ -50,6 +50,8 @@ public:
     return {};
   }
 
+  // Older/custom stores fail closed rather than acknowledging volatile inputs.
+  virtual bool save_inputs(const std::string&, const run_input_log&) { return false; }
   virtual run_store_write_result create(agent_run_record record, agent_run_event event) = 0;
   [[nodiscard]] virtual std::optional<agent_run_record> load(const std::string& run_id) const = 0;
   virtual run_store_write_result update(
@@ -99,6 +101,15 @@ public:
     return found == records_.end() ? std::nullopt : std::optional<agent_run_record>(found->second);
   }
 
+  bool save_inputs(const std::string& id, const run_input_log& next) override {
+    std::scoped_lock lock(mutex_);
+    auto it = records_.find(id);
+    if (it == records_.end() || it->second.status != agent_run_status::running ||
+        !valid_input_transition(it->second.inputs, next)) return false;
+    it->second.inputs = next;
+    return true;
+  }
+
   run_store_write_result update(
     std::uint64_t expected_revision, agent_run_record record, agent_run_event event) override {
     if (record.id.empty()) {
@@ -118,6 +129,8 @@ public:
         .revision = found->second.revision,
       };
     }
+    record.inputs = found->second.inputs;
+    if (terminal(record.status)) record.inputs.closed = true;
     record.revision = expected_revision + 1;
     event.run_id = record.id;
     event.sequence = record.revision;

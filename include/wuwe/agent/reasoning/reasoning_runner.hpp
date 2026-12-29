@@ -178,6 +178,11 @@ public:
     state->callbacks = std::move(run_options.callbacks);
     state->stop_token = run_options.stop_token;
     state->effects = run_options.effects;
+    // Do not bypass input guardrails, change a saved plan, or inject unreviewed
+    // text into a reflection retry. These modes defer to the next user turn.
+    if (!options_.guardrail_pipeline && (request.policy.mode == reasoning_mode::simple ||
+        request.policy.mode == reasoning_mode::react))
+      state->inputs = std::move(run_options.inputs);
     state->request_metadata = request.metadata;
 
     reasoning_result result;
@@ -442,6 +447,7 @@ private:
     std::optional<std::size_t> active_estimated_input_tokens;
     std::optional<std::size_t> active_estimated_output_tokens;
     reasoning_effect_policy effects;
+    std::shared_ptr<runtime::run_input_channel> inputs;
     std::string reflection_context;
     bool side_effect_blocked { false };
     reasoning_error_code budget_error_code { reasoning_error_code::unknown };
@@ -460,6 +466,8 @@ private:
     llm_agent_run_options run_options;
     run_options.stop_token = state->stop_token;
     run_options.callbacks = make_agent_callbacks(request, state);
+    run_options.inputs = state->inputs;
+    if (state->inputs) run_options.context.run_id = state->inputs->run_id();
     run_options.persist_request_messages =
       state->effects.persist_memory && state->usage.reflection_calls == 0;
     run_options.persist_assistant_messages =

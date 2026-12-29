@@ -54,6 +54,10 @@ public:
     validate_agent_run_store_capabilities(store_->capabilities());
   }
 
+  [[nodiscard]] bool save_inputs(const std::string& id, const run_input_log& next) {
+    return store_->save_inputs(id, next);
+  }
+
   [[nodiscard]] agent_run_store_capabilities store_capabilities() const noexcept {
     return store_->capabilities();
   }

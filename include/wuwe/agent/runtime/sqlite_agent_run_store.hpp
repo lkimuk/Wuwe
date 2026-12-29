@@ -103,6 +103,26 @@ public:
 
   std::optional<agent_run_record> load(const std::string& run_id) const override {
     std::scoped_lock lock(mutex_);
+    return load_locked(run_id);
+  }
+
+  bool save_inputs(const std::string& id, const run_input_log& next) override {
+    std::scoped_lock lock(mutex_);
+    transaction tx(*this);
+    auto record = load_locked(id);
+    if (!record || record->status != agent_run_status::running ||
+        !valid_input_transition(record->inputs, next)) return false;
+    record->inputs = next;
+    statement write(db_, "UPDATE agent_runs SET document_json = ? WHERE id = ?");
+    bind_text(write.get(), 1, agent_run_record_to_json(*record).dump());
+    bind_text(write.get(), 2, id);
+    step_done(write.get(), "save agent run inputs");
+    tx.commit();
+    return true;
+  }
+
+private:
+  std::optional<agent_run_record> load_locked(const std::string& run_id) const {
     statement select(db_, "SELECT document_json FROM agent_runs WHERE id = ?");
     bind_text(select.get(), 1, run_id);
     const auto rc = sqlite3_step(select.get());
@@ -115,6 +135,7 @@ public:
     return parse_record(column_text(select.get(), 0));
   }
 
+public:
   run_store_write_result update(
     std::uint64_t expected_revision, agent_run_record record, agent_run_event event) override {
     if (record.id.empty()) {
@@ -125,7 +146,10 @@ public:
     }
     std::scoped_lock lock(mutex_);
     transaction tx(*this);
-    const auto actual_revision = current_revision(record.id);
+    // The runner may have read its snapshot before concurrent steer_run calls.
+    // Merge under BEGIN IMMEDIATE, without creating gaps in the event cursor.
+    const auto current = load_locked(record.id);
+    const auto actual_revision = current ? std::optional(current->revision) : std::nullopt;
     if (!actual_revision) {
       tx.rollback();
       return { .status = run_store_write_status::not_found };
@@ -138,6 +162,8 @@ public:
       };
     }
 
+    record.inputs = current->inputs;
+    if (terminal(record.status)) record.inputs.closed = true;
     record.revision = expected_revision + 1;
     event.run_id = record.id;
     event.sequence = record.revision;
