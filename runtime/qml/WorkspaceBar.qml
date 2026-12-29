@@ -30,10 +30,13 @@ RowLayout {
     readonly property color warning: dark ? "#efbc72" : "#945711"
     spacing: 2
     height: 34
-    onBusyChanged: if (busy) { projectMenu.close(); connectionMenu.close() }
+    function openPermissions() {
+        if (connected && permissionButton.enabled) permissions.open()
+    }
+    onBusyChanged: if (busy) { projectMenu.close(); connectionMenu.close(); permissions.close() }
     Connections {
         target: bar.agent
-        function onActiveSessionChanged() { projectMenu.close(); connectionMenu.close() }
+        function onActiveSessionChanged() { projectMenu.close(); connectionMenu.close(); permissions.close() }
     }
 
     component Field: AbstractButton {
@@ -250,6 +253,47 @@ RowLayout {
         ToolTip {
             delay: 400; visible: branchHover.hovered
             contentItem: Label { text: git.Accessible.name; textFormat: Text.PlainText }
+        }
+    }
+    Field {
+        id: permissionButton
+        objectName: "composerPermissions"
+        visible: bar.connected
+        enabled: bar.agent.canSubmit && !bar.busy
+        iconName: "shield"; arrow: true
+        Layout.minimumWidth: implicitWidth
+        readonly property bool automatic: bar.agent.permissionMode === "auto"
+        text: automatic ? qsTr("Auto") : qsTr("Manual")
+        ink: automatic ? bar.warning : bar.ink
+        hint: qsTr("Permissions for this chat")
+        active: permissions.visible
+        onClicked: permissions.visible ? permissions.close() : bar.openPermissions()
+        onEnabledChanged: if (!enabled && permissions) permissions.close()
+        Options {
+            id: permissions
+            objectName: "permissionMenu"
+            y: -height - 5
+            x: Math.min(0, bar.width - permissionButton.x - width)
+            width: Math.min(348, bar.width)
+            contentItem: Column {
+                spacing: 2
+                Option {
+                    objectName: "manualPermission"
+                    width: parent.width; iconName: "shield"
+                    text: qsTr("Manual")
+                    detail: qsTr("Ask before each edit or local command")
+                    chosen: bar.agent.permissionMode === "manual"
+                    onClicked: { permissions.close(); bar.agent.setPermissionMode("manual") }
+                }
+                Option {
+                    objectName: "autoPermission"
+                    width: parent.width; iconName: "pencil"
+                    text: qsTr("Auto")
+                    detail: qsTr("Edit files and run local commands without asking")
+                    chosen: permissionButton.automatic
+                    onClicked: { permissions.close(); bar.agent.setPermissionMode("auto") }
+                }
+            }
         }
     }
     Item { Layout.fillWidth: true; Layout.minimumWidth: 4 }

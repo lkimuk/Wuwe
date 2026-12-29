@@ -29,6 +29,12 @@ Canvas {
             }
             c.moveTo(4, 5); c.lineTo(4, 11)
             c.moveTo(12, 5); c.bezierCurveTo(12, 9, 4, 6.5, 4, 11)
+        } else if (name === "shield") {
+            c.lineWidth = 1.35
+            c.moveTo(8, 1.2); c.lineTo(14, 3.4); c.lineTo(14, 7)
+            c.quadraticCurveTo(14, 12, 8, 14.8); c.quadraticCurveTo(2, 12, 2, 7)
+            c.lineTo(2, 3.4); c.closePath()
+            c.moveTo(5.4, 7.6); c.lineTo(7.3, 9.5); c.lineTo(10.8, 5.8)
         } else if (name === "local") {
             c.lineWidth = 1.35
             c.roundedRect(2.5, 2.5, 11, 8, 1.3, 1.3)

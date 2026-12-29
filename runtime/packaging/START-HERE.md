@@ -29,7 +29,15 @@ when selected. Old projects need one initial confirmation. **Local → Disconnec
 keeps that chat offline across restarts until you reconnect it. **+** starts a new
 Manual chat. A replaced folder requires fresh confirmation.
 Confirm **Reconnect in Manual** to upgrade an older chat without losing its history.
-Pending tasks keep their original policy.
+Both modes offer the same tools.
+Select **Auto** from the shield below the prompt to let the model edit files and run
+local commands without asking each time. The switch takes effect immediately, with
+no second prompt. Select **Manual** to switch back. Only use Auto with trusted
+projects and models: commands can change files outside the project and send data
+over the network. Command output goes to the model. Confirmed Auto chats reconnect
+in Auto. Old Auto chats and manually disconnected Auto chats require explicit
+confirmation. Pending tasks keep their original policy.
+The choice is saved per chat. Both modes can list local Git branches without a shell.
 
 Git uses your user profile and global Git settings. Command-line tools get standard
 proxy variables or the Windows static proxy, not an unrestricted copy of the parent

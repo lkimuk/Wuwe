@@ -227,8 +227,24 @@
         <translation>本地</translation>
     </message>
     <message>
-        <source>Local + commands</source>
-        <translation>本地 + 命令</translation>
+        <source>Manual</source>
+        <translation>手动</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>自动</translation>
+    </message>
+    <message>
+        <source>Permissions for this chat</source>
+        <translation>当前会话权限</translation>
+    </message>
+    <message>
+        <source>Ask before each edit or local command</source>
+        <translation>每次修改文件或运行本地命令前询问</translation>
+    </message>
+    <message>
+        <source>Edit files and run local commands without asking</source>
+        <translation>修改文件、执行本地命令前不再询问</translation>
     </message>
     <message>
         <source>Git branch: %1</source>

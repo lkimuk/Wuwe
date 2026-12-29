@@ -494,7 +494,16 @@ int main(int argc, char** argv) {
     check(QMetaObject::invokeMethod(permission->findChild<QObject*>("cancelWorkspace"), "clicked") &&
       ui->activeSessionId() == firstChat && ui->permissionMode() == "manual" && ui->workspaceConnected(),
       "Cancel changed permissions or chat");
-    check(ui->setPermissionMode("auto"), "Cannot select Auto");
+    ui->setDraftPrompt("unfinished draft");
+    click("composerPermissions");
+    auto manual = window->findChild<QQuickItem*>("manualPermission");
+    auto automatic = window->findChild<QQuickItem*>("autoPermission");
+    check(manual && manual->isVisible() && manual->property("chosen").toBool() && automatic &&
+      automatic->isEnabled() && !automatic->property("chosen").toBool(), "Incorrect permission menu state");
+    click("autoPermission");
+    check(!permission->property("visible").toBool() && !automatic->isVisible() &&
+      ui->permissionMode() == "auto" && ui->activeSessionId() == firstChat &&
+      ui->draftPrompt() == "unfinished draft", "Auto prompted, kept its menu open or lost the chat draft");
     click("composerConnection");
     click("disconnectProject");
     check(!ui->reconnectWorkspace() && !ui->workspaceConnected(), "Saved Auto silently enabled commands");
@@ -506,6 +515,14 @@ int main(int argc, char** argv) {
     check(permission->property("mode") == "auto" && warning->isVisible() &&
       QMetaObject::invokeMethod(permission, "accept") && ui->permissionMode() == "auto" &&
       ui->workspaceConnected(), "Reconnect did not disclose or restore Auto");
+    click("composerPermissions");
+    check(automatic->property("chosen").toBool() && !manual->property("chosen").toBool(), "Auto selection stale");
+    click("manualPermission");
+    check(!permission->property("visible").toBool() && ui->permissionMode() == "manual" &&
+      ui->activeSessionId() == firstChat && ui->draftPrompt() == "unfinished draft", "Manual prompted or lost draft");
+    click("composerPermissions");
+    click("autoPermission");
+    check(ui->permissionMode() == "auto" && !permission->property("visible").toBool(), "Auto prompted on repeat selection");
     focusRow("projectRow");
     check(QMetaObject::invokeMethod(visible("newProjectChat"), "clicked") && !permission->property("visible").toBool() &&
       ui->workspace() == projectUrl.toLocalFile() && ui->workspaceConnected() && ui->permissionMode() == "manual" &&

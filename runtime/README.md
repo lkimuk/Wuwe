@@ -236,7 +236,12 @@ confirmation. No trust is inferred from a folder name or saved permission mode.
 A missing or replaced folder stays offline; a pending task requires its original
 folder and Host. Reconnection does not submit a new prompt or grant an approval.
 
-New project chats start in **Manual**.
+New project chats start in **Manual**. The shield below the prompt is the only
+permission selector; opening a folder does not approve any edits or commands.
+Manual and Auto expose the same tools and use the same Host and store. Switching
+only changes the approval policy for the next run; the choice is saved per chat.
+History, drafts and attachments stay in place. Each run keeps its policy through
+approval and resume. Switching is disabled while a run is active or awaiting recovery.
 
 Confirm **Reconnect in Manual** to migrate an older project chat in place. Cancelling
 keeps it disconnected. An unfinished run first uses its exact original tool scope,
@@ -247,7 +252,11 @@ callers that explicitly select a restricted catalog retain that restriction.
 - **Auto** approves the built-in project edits (`write_file`, `replace_text`,
   `create_directory`) and local commands (`run_shell`, `run_process`, and configured
   `run_python_snippet`) without prompting per call. External services and extensions
-  do not inherit this permission. Older Auto chats require explicit confirmation.
+  do not inherit this permission. Selecting **Auto** or **Manual** in the menu
+  switches modes immediately, without a second prompt. Trusted Auto chats reconnect
+  in Auto after restart. Explicitly reconnecting a disconnected or older Auto chat
+  still requires confirmation. An older run
+  that allowed only automatic edits still asks before running a command.
 
 Use Auto only with trusted models and projects. The file tools reject Auto edits under
 `.git`, but **commands are not sandboxed**: they can modify Git metadata, change files
