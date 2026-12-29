@@ -21,7 +21,7 @@ endif()
 
 option(WUWE_BUILD_EXAMPLES "Build Wuwe examples" ${WUWE_IS_TOP_LEVEL})
 option(WUWE_BUILD_TESTS "Build Wuwe tests" ${WUWE_IS_TOP_LEVEL})
-option(WUWE_BUILD_RUNTIME "Build the Wuwe Runtime desktop application" OFF)
+option(WUWE_BUILD_RUNTIME "Build Wuwe Desktop" OFF)
 option(WUWE_ENABLE_INSTALL "Enable Wuwe install and package rules" ${WUWE_IS_TOP_LEVEL})
 option(WUWE_ENABLE_STRICT_WARNINGS
     "Compile Wuwe sources with strict warnings treated as errors"

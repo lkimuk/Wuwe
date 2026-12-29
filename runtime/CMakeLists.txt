@@ -6,7 +6,7 @@ if(Qt6_VERSION VERSION_GREATER_EQUAL 6.8)
 endif()
 
 if(NOT WUWE_BUILT_WITH_SQLITE)
-    message(FATAL_ERROR "Wuwe Runtime requires SQLite3 for run recovery. Install SQLite3 and enable WUWE_SQLITE_MODE=on.")
+    message(FATAL_ERROR "Wuwe Desktop requires SQLite3 for run recovery. Install SQLite3 and enable WUWE_SQLITE_MODE=on.")
 endif()
 
 add_library(wuwe_runtime_core STATIC
@@ -129,7 +129,7 @@ set_target_properties(wuwe_runtime PROPERTIES
     OUTPUT_NAME "wuwe-runtime"
 )
 
-option(WUWE_RUNTIME_BUILD_TESTS "Build Wuwe Runtime tests" ${WUWE_BUILD_TESTS})
+option(WUWE_RUNTIME_BUILD_TESTS "Build Wuwe Desktop tests" ${WUWE_BUILD_TESTS})
 
 if(WIN32 AND SQLite3_LIBRARY)
     get_filename_component(sqlite_lib_dir "${SQLite3_LIBRARY}" DIRECTORY)

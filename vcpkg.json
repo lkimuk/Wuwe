@@ -11,7 +11,7 @@
   ],
   "features": {
     "runtime": {
-      "description": "Markdown renderer for the optional Runtime desktop application.",
+      "description": "Markdown renderer for the optional Wuwe Desktop application.",
       "dependencies": ["cmark-gfm"]
     },
     "openssl": {
