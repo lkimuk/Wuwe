@@ -1,6 +1,6 @@
-# Wuwe Runtime
+# Wuwe Desktop
 
-Wuwe Runtime is the optional Qt desktop application built on Wuwe. `runtime_desktop.cpp`
+Wuwe Desktop is the optional Qt desktop application built on Wuwe. `runtime_desktop.cpp`
 composes the provider, tools and SQLite store. Domain applications can supply another
 `agent::host::agent_host_service` through `host_backend`, or inject a composite tool
 provider and approval policy into the built-in Host. QML never receives the client, saved credential values or continuation tokens.
@@ -21,7 +21,7 @@ cmake --build build-runtime --config Release --target wuwe_runtime_package
 ```
 
 This builds the app, installs only `RuntimeDesktop` into a private staging directory,
-deploys dependencies and writes a versioned ZIP plus `.sha256` under
+deploys dependencies and writes `wuwe-desktop-<version>-windows-x64.zip` plus `.sha256` under
 `build-runtime/runtime/packages/`. The target replaces its own staging and verification
 folders. Do not keep files there. Extraction, version, required files, forbidden entries,
 embedded QML, a temporary session and SQLite are checked before promoting the archive.
@@ -229,10 +229,10 @@ snippets containing control or formatting characters stay copy-only. On Windows 
 (Command Prompt), or `bash`/`sh`/`shell` (Git for Windows). Install optional shells
 under their standard Program Files paths. On Linux the launcher uses
 `x-terminal-emulator` or `xterm` with Bash, sh, zsh or PowerShell. Other platforms
-retain Copy. Runtime never substitutes a different shell for a missing one.
+retain Copy. Wuwe Desktop never substitutes a different shell for a missing one.
 
 The new window is interactive: use it for input, output and Ctrl+C. This is **not**
-an Agent tool call. Runtime does not capture the output, send it to the model or
+an Agent tool call. Wuwe Desktop does not capture the output, send it to the model or
 stop the terminal when you change chats. Commands run **without a sandbox** with
 your account privileges, local PATH and profile directories. Only run commands you
 understand. The desktop does not forward its complete environment or saved provider keys.
@@ -330,9 +330,9 @@ addresses bypass the proxy. Common Windows bypass rules such as `*.example.org`
 and `192.168.*` become domain and CIDR entries for compatible clients. PAC/WPAD,
 `<local>` for arbitrary single-label hosts and proxy URLs containing credentials
 are not translated. A Git-only proxy is not applied to unrelated applications.
-Reconnect the project after changing the route; restart Runtime after changing its
+Reconnect the project after changing the route; restart Wuwe Desktop after changing its
 parent environment. Pending runs require matching profile paths, child proxy
-variables and timeout cap. Runtime does not snapshot the contents of Git's
+variables and timeout cap. Wuwe Desktop does not snapshot the contents of Git's
 configuration files. Git reads them when it runs.
 
 Default command timeouts are two minutes for ordinary work, five for recognized
@@ -343,7 +343,7 @@ a rollback: inspect local and remote state before retrying an operation.
 
 ## Extension API
 
-Runtime is extensible without modifying its controller or desktop shell. An extension
+Wuwe Desktop is extensible without modifying its controller or desktop shell. An extension
 implements `runtime_extension`, declares a stable manifest, and registers its tools
 through `extension_context::tools()`. The context exposes only the application-data
 location, the selected workspace and the explicit execution flag; credentials and
@@ -364,23 +364,23 @@ Extension manifests declare workspace read/write, execution and network permissi
 Untrusted extensions are forced to read-only, non-execution, non-network mode. Each
 extension receives a separate `AppDataLocation/extensions/<extension-id>` directory;
 domain data must stay there or in an application-owned directory selected by the host.
-Runtime does not dynamically load arbitrary binaries or execute untrusted extension
+The host does not dynamically load arbitrary binaries or execute untrusted extension
 code.
 
 Skill packages use Wuwe's bounded, digest-verified directory loader and registry.
 Hosts may load an extension's declared `skill_root` with an explicit trust level;
 loaded resources remain immutable and untrusted by default unless the extension is
-application-trusted. Skill loading never puts resource contents into Runtime logs or
+application-trusted. Skill loading never puts resource contents into application logs or
 session JSON.
 
-Runtime's built-in shell currently exposes panel metadata and a guarded Loader; a
+Wuwe Desktop's built-in shell currently exposes panel metadata and a guarded Loader; a
 consumer may replace that shell area with a registered QML component after validating
 its resource URI. Panel loading failures are presentation-only and do not affect the
 Agent Host or durable runs.
 
 Domain products such as ReArk should register their extension at application startup,
 keep domain data under their own data boundary, and use Runtime's generic session,
-run and approval surfaces. Runtime does not dynamically load arbitrary binaries or
+run and approval surfaces. The host does not dynamically load arbitrary binaries or
 execute untrusted extension code; applications choose and register trusted extension
 objects explicitly.
 

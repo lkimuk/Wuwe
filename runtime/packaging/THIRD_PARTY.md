@@ -1,4 +1,4 @@
-# Wuwe Runtime — third-party notices
+# Wuwe Desktop — third-party notices
 
 The Windows desktop build dynamically links Qt (Qt Base, Qt Declarative and
 related plugins, including Qt SVG when deployed). Qt is copyright The Qt Company

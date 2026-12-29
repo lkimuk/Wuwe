@@ -1,4 +1,4 @@
-# Wuwe Runtime for Windows x64
+# Wuwe Desktop for Windows x64
 
 Extract the entire ZIP to a new directory and open `bin/wuwe-runtime.exe`.
 Do not run it from the ZIP or mix DLLs from different versions. No Qt SDK,
