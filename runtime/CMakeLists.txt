@@ -21,6 +21,7 @@ add_library(wuwe_runtime_core STATIC
     src/workspace_permissions.cpp src/workspace_permissions.hpp
     src/runtime_plan.cpp src/runtime_plan.hpp src/runtime_plan_snapshot.hpp
     src/runtime_plan_projection.cpp src/runtime_plan_projection.hpp
+    src/runtime_plan_policy.cpp src/runtime_plan_policy.hpp
     src/runtime_controller.cpp src/runtime_agent_host_service.cpp src/runtime_desktop.cpp src/runtime_workspace.cpp src/runtime_extension.cpp src/runtime_session_migration.cpp
 )
 target_compile_features(wuwe_runtime_core PUBLIC cxx_std_20)
@@ -182,6 +183,7 @@ if(WUWE_RUNTIME_BUILD_TESTS)
     runtime_test(controller runtime_controller_tests)
     runtime_test(backend runtime_backend_tests)
     runtime_test(agent_host runtime_agent_host_service_tests)
+    runtime_test(steering runtime_steering_tests)
     runtime_test(session runtime_session_tests)
     runtime_test(session_migration runtime_session_migration_tests)
 endif()

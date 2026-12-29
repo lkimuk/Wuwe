@@ -115,8 +115,18 @@ std::shared_ptr<backend> configured_backend(const provider_settings& settings, c
   auto store =
     std::make_shared<agent::runtime::sqlite_agent_run_store>(QFileInfo(path).filesystemFilePath());
   auto approvals = use_policy ? workspace_approvals(*tools, builtins) : nullptr;
-  auto service = std::make_shared<agent_host_service>(std::move(client), tools, approvals, services.empty() ? 4 : 8, store,
-    settings.analysisModel.toStdString());
+  // Project work spans multiple tool rounds even without MCP or knowledge services.
+  const bool project = !workspace.isEmpty() &&
+    (catalog == workspace_catalog::current || catalog == workspace_catalog::legacy_developer_path);
+  const auto rounds = (project || services.empty()) ? 4u : 8u;
+  agent_host_options options{
+    .max_tool_rounds = rounds,
+    .max_tool_round_windows = project ? 8u : 1u,
+    .analysis_model = settings.analysisModel.toStdString(),
+    .skill_directory = directory.toStdString(),
+    .planning = {.enabled = true},
+  };
+  auto service = std::make_shared<agent_host_service>(std::move(options), std::move(client), tools, approvals, store);
   return std::make_shared<host_backend>(service,
     agent::core::agent_execution_context {
       .application_id = "wuwe-runtime", .workspace_id = scope, .agent_id = identity });

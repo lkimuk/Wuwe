@@ -155,7 +155,7 @@ int main(int argc, char** argv) {
     ui = open();
     until([&] { return !ui->approvalText().isEmpty(); }, "Restart lost approval");
     check(ui->approvalText().contains("local_time"), "Missing local_time approval");
-    check(server.requests.size() == 1 && server.requests[0].at("tools").size() == 3 &&
+    check(server.requests.size() == 1 && server.requests[0].at("tools").size() == 4 &&
             server.requests[0].at("stream") == true,
       "Default tool catalog or streaming missing");
     check(ui->createSession().isEmpty(), "Switched while suspended");

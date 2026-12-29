@@ -1,5 +1,7 @@
 #include "runtime_agent_host_service.hpp"
 #include "prompt_suggestion_client.hpp"
+#include "runtime_plan_policy.hpp"
+#include <iterator>
 
 #include <algorithm>
 #include <chrono>
@@ -61,14 +63,26 @@ std::string event_type(llm_agent_event_type type) {
 agent_host_service::agent_host_service(std::shared_ptr<llm_client> client,
   std::shared_ptr<composite_tool_provider> tools,
   std::shared_ptr<agent::approval::approval_service> approvals, std::size_t max_tool_rounds,
-  std::shared_ptr<ar::agent_run_store> store, std::string analysis_model)
+  std::shared_ptr<ar::agent_run_store> store, std::string analysis_model, std::size_t max_tool_round_windows,
+  std::string skill_directory, bool task_planning)
+    : agent_host_service(agent_host_options{.max_tool_rounds = max_tool_rounds,
+          .max_tool_round_windows = max_tool_round_windows, .analysis_model = std::move(analysis_model),
+          .skill_directory = std::move(skill_directory), .planning = {.enabled = task_planning}},
+        std::move(client), std::move(tools), std::move(approvals), std::move(store)) {}
+
+agent_host_service::agent_host_service(agent_host_options options, std::shared_ptr<llm_client> client,
+  std::shared_ptr<composite_tool_provider> tools, std::shared_ptr<agent::approval::approval_service> approvals,
+  std::shared_ptr<ar::agent_run_store> store)
     : client_(std::move(client)), tools_(std::move(tools)), approvals_(std::move(approvals)),
-      max_tool_rounds_(max_tool_rounds), analysis_model_(std::move(analysis_model)),
+      config_(std::move(options)),
       runtime_(std::make_shared<ar::agent_run_runtime>(
         store ? std::move(store) : std::make_shared<ar::in_memory_agent_run_store>())) {
   if (tools_ && !tools_->validate_contract().empty())
     throw std::invalid_argument("Invalid tool contract");
-  if (max_tool_rounds > static_cast<std::size_t>((std::numeric_limits<int>::max)()))
+  const auto max_tool_round_windows = config_.max_tool_round_windows;
+  const auto max_tool_rounds = config_.max_tool_rounds;
+  if (!max_tool_round_windows || (max_tool_round_windows > 1 && !max_tool_rounds) ||
+      max_tool_rounds > static_cast<std::size_t>((std::numeric_limits<int>::max)()) / max_tool_round_windows)
     throw std::invalid_argument("Invalid tool round limit");
   if (!client_)
     throw std::invalid_argument("runtime agent host requires an LLM client");
@@ -87,6 +101,7 @@ struct agent_host_service::journal {
   std::vector<host::host_event> events;
 
   void collect(ar::agent_run_runtime& runtime, const std::string& id) {
+    std::optional<ar::agent_run_record> record;
     for (const auto& item : runtime.list_events(id, revision)) {
       auto event = host::host_event_from_runtime(item);
       if (item.type == "model_content_delta") {
@@ -101,11 +116,21 @@ struct agent_host_service::journal {
         event.data["state"] = "waiting";
       }
       if (item.type == "tool_result_admitted") {
-        const auto record = runtime.get(id);
+        // Fetch after listing: this record includes every admission on the page.
+        if (!record) record = runtime.get(id);
         if (record && record->admitted_tool_results.contains(item.tool_call_id)) {
-          const auto& outcome = record->admitted_tool_results.at(item.tool_call_id).outcome;
-          if (outcome.metadata.contains("exit_code")) event.data["exit_code"] = outcome.metadata.at("exit_code");
-          if (!outcome.succeeded()) event.data["error"] = outcome.error_code.message();
+          const auto& admitted = record->admitted_tool_results.at(item.tool_call_id);
+          const auto& outcome = admitted.outcome;
+          if (admitted.tool_name == plans::plan_tool::name &&
+              record->context.metadata.contains(plans::plan_tool::binding)) {
+            // Never expose raw arguments, tool metadata or private completion evidence.
+            const auto plan = outcome.succeeded() ? plans::decode(outcome.data) : std::nullopt;
+            event.type = plan ? plans::updated_event : plans::rejected_event;
+            event.data = plan ? plans::snapshot(*plan) : nlohmann::json::object();
+          } else {
+            if (outcome.metadata.contains("exit_code")) event.data["exit_code"] = outcome.metadata.at("exit_code");
+            if (!outcome.succeeded()) event.data["error"] = outcome.error_code.message();
+          }
         }
       }
       if (ar::terminal(item.status)) {
@@ -222,37 +247,56 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
     previous->second.future.wait();
     pending_.erase(previous);
   }
+  const auto saved = revision ? runtime_->get(id) : std::nullopt;
+  if (revision && (!saved || saved->revision != revision))
+    return submission_result::failure(make_error(code::conflict, "Run changed before resume"));
+  plans::run_policy policy;
+  const auto plan_error = policy.bind(context, saved ? &*saved : nullptr, *runtime_,
+    tools_.get(), config_);
+  if (!plan_error.empty()) return submission_result::failure(make_error(code::conflict, plan_error));
+  const auto run_tools = policy.tool ? compose_tool_providers(tools_, policy.tool) : tools_;
   auto& log = journals_[id];
   if (!log)
     log = std::make_shared<journal>();
   if (!revision && prompt_suggestions) log->suggestions = std::make_unique<prompt_suggestion_client>(client_);
   llm_client& provider = log->suggestions ? *log->suggestions : *client_;
-  auto runner = tools_ ? llm_agent_runner(provider, tools_, static_cast<int>(max_tool_rounds_))
-                       : llm_agent_runner(provider, static_cast<int>(max_tool_rounds_));
+  const int rounds = static_cast<int>(config_.max_tool_rounds);
+  auto runner = run_tools ? llm_agent_runner(provider, run_tools, rounds)
+                          : llm_agent_runner(provider, rounds);
   auto& worker = pending_[id];
   llm_agent_run_options options;
   options.context = std::move(context);
   options.stop_token = worker.stop.get_token();
   options.runtime = runtime_;
   options.approval_service = approvals_;
+  policy.configure(options, config_);
   // The framework deliberately excludes pixels from durable continuations.
   // Keep the current turn available through tool approvals in this live Host only.
   if (!revision && !request.messages.empty() && !request.messages.back().images.empty())
     log->turn_images = std::make_shared<const std::vector<llm_image_input>>(request.messages.back().images);
-  if (!analysis_model_.empty() || (revision && log->turn_images) || log->suggestions) {
-    options.callbacks.prepare_model_request = [model = analysis_model_, images = log->turn_images,
-        suggest = bool(log->suggestions)](llm_request next) {
+  if (!config_.analysis_model.empty() || (revision && log->turn_images) || log->suggestions) {
+    llm_agent_callbacks presentation;
+    presentation.prepare_model_request = [model = config_.analysis_model, images = log->turn_images,
+        planning = bool(policy.tool), suggest = bool(log->suggestions)](llm_request next) {
       // Only the provider-facing request receives this instruction, not the continuation.
       if (suggest) prepare_prompt_suggestions(next);
       if (images) {
-        auto user = std::find_if(next.messages.rbegin(), next.messages.rend(), [](const auto& m) { return m.role == "user"; });
+        // The runner can append a synthetic user turn for tools-off synthesis.
+        // Images belong to the original prompt, not that instruction.
+        const auto firstTool = std::find_if(next.messages.begin(), next.messages.end(),
+          [](const auto& m) { return m.role == "tool"; });
+        auto user = std::find_if(std::make_reverse_iterator(firstTool), next.messages.rend(),
+          [](const auto& m) { return m.role == "user"; });
         if (user != next.messages.rend() && user->images.empty()) user->images = *images;
       }
       // Only this turn's real tool results trigger analysis, including after approval.
-      if (!model.empty() && std::any_of(next.messages.begin(), next.messages.end(), [](const auto& m) { return m.role == "tool"; }))
+      if (!model.empty() && std::any_of(next.messages.begin(), next.messages.end(), [&](const auto& m) {
+            return m.role == "tool" && (!planning || m.name != plans::plan_tool::name);
+          }))
         next.model = model;
       return next;
     };
+    options.callbacks = compose_llm_agent_callbacks(std::move(options.callbacks), std::move(presentation));
   }
   if (tools_) {
     options.callbacks.authorize_tool_call = [has_policy = bool(approvals_)](const agent::tools::tool_invocation& call) {
@@ -273,7 +317,8 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   auto signal = [started, once = std::make_shared<std::once_flag>()] {
     std::call_once(*once, [&] { started->set_value(); });
   };
-  options.callbacks.on_event = [signal, log, id, runtime = runtime_](const llm_agent_event& e) {
+  options.callbacks.on_event = [signal, log, id, runtime = runtime_, planning = bool(policy.tool)](const llm_agent_event& e) {
+    if (planning && e.tool_call && e.tool_call->name == plans::plan_tool::name) return;
     if (e.type == llm_agent_event_type::model_started ||
         e.type == llm_agent_event_type::agent_resumed)
       signal();

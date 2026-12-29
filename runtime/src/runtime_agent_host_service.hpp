@@ -21,13 +21,34 @@
 
 namespace wuwe::runtime {
 
+struct task_planning_options {
+  bool enabled = false;
+  std::size_t max_corrections = 8;
+};
+
+struct agent_host_options {
+  std::size_t max_tool_rounds = 4;
+  std::size_t max_tool_round_windows = 1;
+  std::string analysis_model;
+  std::string skill_directory;
+  task_planning_options planning;
+};
+
 class agent_host_service final : public agent::host::agent_host_service {
 public:
+  // A single strict window by default. Only active plans can extend it;
+  // explicit multi-window budgets include all plan updates.
+  agent_host_service(agent_host_options options, std::shared_ptr<llm_client> client,
+    std::shared_ptr<composite_tool_provider> tools = {},
+    std::shared_ptr<agent::approval::approval_service> approvals = {},
+    std::shared_ptr<agent::runtime::agent_run_store> store = {});
+  // Source compatibility with the original positional constructor.
   explicit agent_host_service(std::shared_ptr<llm_client> client,
     std::shared_ptr<composite_tool_provider> tools = {},
     std::shared_ptr<agent::approval::approval_service> approvals = {},
     std::size_t max_tool_rounds = 4, std::shared_ptr<agent::runtime::agent_run_store> store = {},
-    std::string analysis_model = {});
+    std::string analysis_model = {}, std::size_t max_tool_round_windows = 1,
+    std::string skill_directory = {}, bool task_planning = false);
   // Domain executors own their policy and tools, not scheduling or durable state.
   // The sink is valid during this call only. Never publish private model state.
   using event_sink = std::function<void(std::string, nlohmann::json)>;
@@ -79,8 +100,7 @@ private:
   std::shared_ptr<llm_client> client_;
   std::shared_ptr<composite_tool_provider> tools_;
   std::shared_ptr<agent::approval::approval_service> approvals_;
-  std::size_t max_tool_rounds_ {};
-  std::string analysis_model_;
+  agent_host_options config_;
   executor execute_;
   std::shared_ptr<agent::runtime::agent_run_runtime> runtime_;
   mutable std::mutex mutex_;
