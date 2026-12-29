@@ -217,6 +217,8 @@ struct tool_descriptor {
   std::vector<tool_capability_requirement> capabilities;
   std::map<std::string, std::string> metadata;
   agent::llm::tool_output_projection_constraints model_output_projection;
+  // Control transfers may need a complete observation boundary before other calls.
+  bool requires_own_round = false;
 
   [[nodiscard]] llm_tool model_tool() const {
     validate_tool_descriptor(*this);
@@ -393,7 +395,7 @@ inline nlohmann::json tool_descriptor_to_json(const tool_descriptor& value) {
   for (const auto category : value.retry.retryable_categories) {
     retryable_categories.push_back(to_string(category));
   }
-  return {
+  nlohmann::json descriptor = {
     { "schema_version", 3 },
     { "name", value.name },
     { "version", value.version },
@@ -445,6 +447,10 @@ inline nlohmann::json tool_descriptor_to_json(const tool_descriptor& value) {
       } },
     { "metadata", value.metadata },
   };
+  // Preserve the catalog identity of existing tools and suspended runs.
+  if (value.requires_own_round)
+    descriptor["requires_own_round"] = true;
+  return descriptor;
 }
 
 inline std::string tool_descriptor_digest(const tool_descriptor& value) {

@@ -68,7 +68,14 @@ Framework and host policy use the richer `agent::tools::tool_descriptor`:
 - optimistic resource-version preconditions and returned versions;
 - explicit compensation and long-running heartbeat policies;
 - capability requirements and host metadata;
-- optional per-tool model-output projection ceilings.
+- optional per-tool model-output projection ceilings;
+- `requires_own_round` for tools that must observe a separate model turn.
+
+When a descriptor sets `requires_own_round`, `llm_agent_runner` rejects a mixed
+batch (including duplicate control calls) before any approval or execution. This
+also applies to resumed batches. The flag affects the catalog digest only when
+enabled, so existing descriptors retain their identity. This is a runner rule,
+not an authorization grant or a constraint on direct provider calls.
 
 Specialize `wuwe::tool_contract<T>` without changing the reflected tool type:
 

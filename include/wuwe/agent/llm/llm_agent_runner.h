@@ -1233,6 +1233,15 @@ private:
         }
       }
     }
+    // Reject mixed control batches before *any* authorization or execution,
+    // including batches recovered from a previous version of the host.
+    if (calls.size() > 1) {
+      for (const auto& call : calls) {
+        const auto descriptor = descriptor_for(call.name, request);
+        if (descriptor && descriptor->requires_own_round)
+          return invalid_tool_call_response(call, "this tool must be called alone");
+      }
+    }
     for (const auto& call : calls) {
       if (std::find(approved_tool_call_ids.begin(), approved_tool_call_ids.end(), call.id) !=
           approved_tool_call_ids.end()) {

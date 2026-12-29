@@ -648,6 +648,10 @@ void test_tool_catalog_digest_is_stable_and_changes_with_contract() {
 
   auto descriptors = provider.descriptors();
   const auto original_descriptors = descriptors;
+  descriptors.front().requires_own_round = true;
+  require(agent::tools::tool_descriptor_digest_set(descriptors) != first,
+    "tool catalog must bind the isolated-round contract");
+  descriptors = original_descriptors;
   descriptors.front().description = "changed contract";
   const auto changed = agent::tools::tool_descriptor_digest_set(descriptors);
   require(changed != first, "tool catalog digest must change when the contract changes");
