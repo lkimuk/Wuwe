@@ -56,6 +56,7 @@ enum class llm_agent_event_type {
   agent_failed,
   agent_cancelled,
   tool_output_truncated,
+  interaction_required,
 };
 
 enum class llm_tool_authorization_kind {
@@ -553,15 +554,7 @@ public:
     }
     auto continuation =
       agent::runtime::llm_continuation_from_json(stored_continuation->continuation);
-    if (!options.pricing) {
-      options.pricing = continuation.pricing;
-    }
-    if (options.tool_output_projection) {
-      continuation.tool_output_projection = agent::llm::tighten_tool_output_projection_policy(
-        continuation.tool_output_projection, *options.tool_output_projection);
-    }
-    options.tool_output_projection = continuation.tool_output_projection;
-    validate_run_options(options);
+    restore_options(continuation, options);
     const auto claim =
       options.runtime->claim_approved_continuation(run_id, expected_revision, continuation_token);
     if (!claim) {
@@ -585,6 +578,42 @@ public:
     const auto stop_token = options.stop_token;
     const auto is_cancelled = [stop_token] { return stop_token.stop_requested(); };
     return resume_impl(continuation, std::move(options), stop_token, is_cancelled, claim.revision);
+  }
+
+  // Answer one suspended human-only tool call. This entry point cannot
+  // consume an approval token or authorize any provider invocation.
+  llm_response respond(const std::string& run_id, std::uint64_t expected_revision,
+    const std::string& interaction_id, const agent::runtime::interaction_response& response,
+    llm_agent_run_options options, const agent::runtime::interaction_retry& retry = {}) const {
+    if (!options.runtime)
+      throw std::invalid_argument("respond requires a durable runtime");
+    const auto stored = options.runtime->get(run_id);
+    if (!stored || stored->revision != expected_revision || !stored->pending_interaction ||
+        stored->pending_interaction->request.id != interaction_id)
+      return run_state_conflict_response(run_id, stored ? stored->revision : 0);
+    const auto& pending = *stored->pending_interaction;
+    auto continuation = agent::runtime::llm_continuation_from_json(pending.continuation);
+    const auto descriptor = interaction_descriptor(*stored, continuation);
+    restore_options(continuation, options);
+    agent::runtime::validate(pending.request, response);
+    auto encoded_reply = nlohmann::json(response).dump();
+    if (auto failure = check_reply_budget(
+          continuation.pending_calls.front(), descriptor, encoded_reply, options))
+      return std::move(*failure);
+    const auto claim = options.runtime->claim_interaction(
+      run_id, expected_revision, interaction_id, response, retry);
+    if (!claim)
+      return run_state_conflict_response(run_id, claim.revision);
+    options.context = stored->context;
+    options.context.stop_token = options.stop_token;
+    const auto stop = options.stop_token;
+    return resume_impl(
+      std::move(continuation),
+      std::move(options),
+      stop,
+      [stop] { return stop.stop_requested(); },
+      claim.revision,
+      std::move(encoded_reply));
   }
 
   llm_agent_run run_async(llm_request request, llm_agent_run_options options = {}) const {
@@ -778,9 +807,122 @@ private:
       durable);
   }
 
+  agent::tools::tool_descriptor interaction_descriptor(
+    const agent::runtime::agent_run_record& stored,
+    const agent::runtime::llm_tool_continuation& continuation) const {
+    const auto& pending = *stored.pending_interaction;
+    if (continuation.pending_calls.size() != 1 || !continuation.approved_call_ids.empty() ||
+        continuation.pending_calls.front().id != pending.tool_call_id ||
+        stored.admitted_tool_results.contains(pending.tool_call_id))
+      throw std::invalid_argument("Invalid interaction continuation");
+    const auto& call = continuation.pending_calls.front();
+    const auto& messages = continuation.request.messages;
+    if (messages.empty() || messages.back().role != "assistant" ||
+        messages.back().tool_calls.size() != 1 ||
+        messages.back().tool_calls.front().id != call.id ||
+        messages.back().tool_calls.front().name != call.name ||
+        messages.back().tool_calls.front().arguments_json != call.arguments_json)
+      throw std::invalid_argument("Interaction does not match the original assistant call");
+    auto descriptor = descriptor_for(call.name, continuation.request);
+    if (!descriptor || agent::runtime::interaction_tools::parse(
+                         *descriptor, call.arguments_json, pending.request.id) != pending.request)
+      throw std::invalid_argument("Interaction contract changed");
+    return std::move(*descriptor);
+  }
+
+  static std::optional<llm_response> check_reply_budget(const llm_tool_call& call,
+    const agent::tools::tool_descriptor& descriptor, const std::string& encoded_reply,
+    const llm_agent_run_options& options) {
+    // Unlike a log preview, a partial answer can reverse the user's decision.
+    // Check the exact wire value before consuming the form or its retry key.
+    const auto policy = agent::llm::effective_tool_output_projection_policy(
+      *options.tool_output_projection, descriptor.model_output_projection);
+    const auto preview = agent::llm::try_project_tool_output_for_model(
+      { .content = encoded_reply }, policy, tool_output_estimator(options));
+    if (!preview)
+      return tool_output_projection_failure_response(call, preview.error);
+    if (preview.projection.report.truncated) {
+      return llm_response { .content =
+                              "Shorten the answer to fit the model-visible tool result budget.",
+        .error_code = agent::make_error_code(agent::llm_error_code::tool_output_projection_failed),
+        .stop_reason = "interaction_response_too_large" };
+    }
+    return std::nullopt;
+  }
+
+  static llm_response suspend_interaction(const llm_tool_call& call,
+    const agent::tools::tool_descriptor& descriptor, nlohmann::json continuation,
+    durable_run_state& durable, const llm_agent_callbacks& callbacks) {
+    const auto id = agent::runtime::agent_run_runtime::make_identifier("interaction");
+    agent::runtime::interaction_request prompt;
+    try {
+      prompt = agent::runtime::interaction_tools::parse(descriptor, call.arguments_json, id);
+    }
+    catch (const std::invalid_argument&) {
+      return invalid_tool_call_response(call, "invalid human interaction arguments");
+    }
+    catch (const nlohmann::json::exception&) {
+      return invalid_tool_call_response(call, "invalid human interaction JSON");
+    }
+    const auto write = durable.runtime->suspend_for_input(
+      durable.run_id, durable.revision, { std::move(prompt), call.id, std::move(continuation) });
+    if (!write)
+      return run_state_conflict_response(durable.run_id, write.revision);
+    durable.revision = write.revision;
+    emit_agent_event(
+      callbacks, { .type = llm_agent_event_type::interaction_required, .tool_call = &call });
+    llm_response response { .error_code =
+                              agent::make_error_code(agent::llm_error_code::input_required),
+      .stop_reason = "input_required" };
+    response.metadata["interaction_id"] = id;
+    return response;
+  }
+
+  struct tool_trace {
+    llm_tool_call call;
+    std::string projection;
+  };
+
+  // Borrow the model response for a new round only. A resumed round already
+  // has its canonical assistant message, including provider-specific state.
+  struct tool_batch {
+    const std::vector<llm_tool_call>& calls;
+    int used_tool_rounds;
+    const llm_usage& accumulated_usage;
+    const llm_response* assistant {};
+    bool assistant_persisted {};
+    std::vector<std::string> approved_call_ids;
+    // Only for a single, preflighted human response; never an authorization.
+    std::optional<std::string> encoded_human_reply;
+
+    void append_assistant(llm_request& request) const {
+      if (assistant)
+        request.messages.push_back({ .role = "assistant",
+          .content = assistant->content,
+          .reasoning_content = assistant->reasoning_summary,
+          .tool_calls = calls,
+          .context_source = llm_context_source::tool_result,
+          .provider_state = assistant->provider_state });
+    }
+  };
+
+  static void restore_options(
+    agent::runtime::llm_tool_continuation& continuation, llm_agent_run_options& options) {
+    if (!options.pricing) {
+      options.pricing = continuation.pricing;
+    }
+    if (options.tool_output_projection) {
+      continuation.tool_output_projection = agent::llm::tighten_tool_output_projection_policy(
+        continuation.tool_output_projection, *options.tool_output_projection);
+    }
+    options.tool_output_projection = continuation.tool_output_projection;
+    validate_run_options(options);
+  }
+
   llm_response resume_impl(agent::runtime::llm_tool_continuation continuation,
     llm_agent_run_options options, std::stop_token client_stop_token,
-    const std::function<bool()>& is_cancelled, std::uint64_t revision) const {
+    const std::function<bool()>& is_cancelled, std::uint64_t revision,
+    std::optional<std::string> encoded_human_reply = std::nullopt) const {
     validate_run_options(options);
     durable_run_state durable {
       .runtime = options.runtime,
@@ -815,15 +957,12 @@ private:
     const bool use_streaming = should_stream(options.callbacks);
     llm_response batch_response;
     if (auto terminal = process_tool_batch(continuation.request,
-          continuation.pending_calls,
-          continuation.used_tool_rounds,
-          std::string {},
-          std::string {},
-          std::nullopt,
-          true,
-          continuation.assistant_persisted,
-          continuation.accumulated_usage,
-          continuation.approved_call_ids,
+          { .calls = continuation.pending_calls,
+            .used_tool_rounds = continuation.used_tool_rounds,
+            .accumulated_usage = continuation.accumulated_usage,
+            .assistant_persisted = continuation.assistant_persisted,
+            .approved_call_ids = std::move(continuation.approved_call_ids),
+            .encoded_human_reply = std::move(encoded_human_reply) },
           options,
           client_stop_token,
           is_cancelled,
@@ -858,8 +997,7 @@ private:
   llm_response continue_tool_loop(llm_request request, llm_response response, int used_tool_rounds,
     llm_usage accumulated_usage, llm_agent_run_options options, std::stop_token client_stop_token,
     const std::function<bool()>& is_cancelled, durable_run_state& durable) const {
-    llm_tool_call last_tool_call;
-    std::string last_tool_projection;
+    tool_trace last_tool;
     std::set<std::string> seen_tool_call_ids;
     auto& used_model_continuations = durable.used_model_continuations;
     // An approved batch already consumed its round before suspension. At an exact
@@ -970,7 +1108,8 @@ private:
               }
               emit_nonstreaming_content(options.callbacks, final_response, use_streaming);
               if (options.persist_assistant_messages) {
-                observe_assistant_response(final_response, nullptr, options.context);
+                observe_assistant_message(
+                  final_response.content, final_response.tool_calls, options.context);
               }
               emit_done(options.callbacks, final_response);
               return finalize_durable_run(std::move(final_response), durable);
@@ -1035,7 +1174,7 @@ private:
         response.metadata["max_tool_round_windows"] =
           std::to_string(options.max_tool_round_windows);
         if (options.persist_assistant_messages) {
-          observe_assistant_response(response, nullptr, options.context);
+          observe_assistant_message(response.content, response.tool_calls, options.context);
         }
         emit_done(options.callbacks, response);
         return finalize_durable_run(std::move(response), durable);
@@ -1117,7 +1256,8 @@ private:
             }
             emit_nonstreaming_content(options.callbacks, final_response, use_streaming);
             if (options.persist_assistant_messages) {
-              observe_assistant_response(final_response, nullptr, options.context);
+              observe_assistant_message(
+                final_response.content, final_response.tool_calls, options.context);
             }
             emit_done(options.callbacks, final_response);
             return finalize_durable_run(std::move(final_response), durable);
@@ -1133,10 +1273,10 @@ private:
             std::to_string(completed_tool_round_windows);
           response.metadata["max_tool_round_windows"] =
             std::to_string(options.max_tool_round_windows);
-          response.metadata["last_tool_call"] = last_tool_call.name;
-          response.metadata["last_tool_call_id"] = last_tool_call.id;
-          response.metadata["last_tool_arguments"] = last_tool_call.arguments_json;
-          response.metadata["last_tool_result"] = last_tool_projection;
+          response.metadata["last_tool_call"] = last_tool.call.name;
+          response.metadata["last_tool_call_id"] = last_tool.call.id;
+          response.metadata["last_tool_arguments"] = last_tool.call.arguments_json;
+          response.metadata["last_tool_result"] = last_tool.projection;
           response.metadata["last_model_response"] = response.content;
           response.content = "Agent tool round budget exceeded before producing a final answer.";
           emit_error(options.callbacks, response);
@@ -1146,7 +1286,7 @@ private:
       if (!invoke_) {
         response.usage = accumulated_usage;
         if (options.persist_assistant_messages) {
-          observe_assistant_response(response, nullptr, options.context);
+          observe_assistant_message(response.content, response.tool_calls, options.context);
         }
         emit_done(options.callbacks, response);
         return finalize_durable_run(std::move(response), durable);
@@ -1205,21 +1345,15 @@ private:
         }
       }
       if (auto terminal = process_tool_batch(request,
-            prepared_calls,
-            used_tool_rounds,
-            response.content,
-            response.reasoning_summary,
-            response.provider_state,
-            false,
-            false,
-            accumulated_usage,
-            {},
+            { .calls = prepared_calls,
+              .used_tool_rounds = used_tool_rounds,
+              .accumulated_usage = accumulated_usage,
+              .assistant = &response },
             options,
             client_stop_token,
             is_cancelled,
             durable,
-            &last_tool_call,
-            &last_tool_projection)) {
+            &last_tool)) {
         terminal->usage = accumulated_usage;
         return finalize_durable_run(std::move(*terminal), durable);
       }
@@ -1243,16 +1377,13 @@ private:
     }
   }
 
-  std::optional<llm_response> process_tool_batch(llm_request& request,
-    const std::vector<llm_tool_call>& calls, int used_tool_rounds,
-    const std::string& assistant_content, const std::string& assistant_reasoning_content,
-    const std::optional<llm_provider_state>& assistant_provider_state,
-    bool assistant_already_in_request, bool assistant_persisted, const llm_usage& accumulated_usage,
-    const std::vector<std::string>& approved_tool_call_ids, const llm_agent_run_options& options,
-    std::stop_token client_stop_token, const std::function<bool()>& is_cancelled,
-    durable_run_state& durable, llm_tool_call* last_tool_call = nullptr,
-    std::string* last_tool_projection = nullptr) const {
-    if (durable.runtime && !assistant_already_in_request) {
+  std::optional<llm_response> process_tool_batch(llm_request& request, const tool_batch& batch,
+    const llm_agent_run_options& options, std::stop_token client_stop_token,
+    const std::function<bool()>& is_cancelled, durable_run_state& durable,
+    tool_trace* last_tool = nullptr) const {
+    const auto& calls = batch.calls;
+    const auto& approved_tool_call_ids = batch.approved_call_ids;
+    if (durable.runtime && batch.assistant) {
       const auto record = durable.runtime->get(durable.run_id);
       if (!record) {
         return run_state_conflict_response(durable.run_id, 0);
@@ -1269,6 +1400,8 @@ private:
     if (calls.size() > 1) {
       for (const auto& call : calls) {
         const auto descriptor = descriptor_for(call.name, request);
+        if (descriptor && agent::runtime::interaction_tools::handles(*descriptor))
+          return invalid_tool_call_response(call, "human interaction must be called alone");
         if (descriptor && descriptor->requires_own_round)
           return invalid_tool_call_response(call, "this tool must be called alone");
       }
@@ -1291,6 +1424,11 @@ private:
         emit_error(options.callbacks, failed);
         return failed;
       }
+      if (batch.encoded_human_reply) {
+        if (!agent::runtime::interaction_tools::handles(*descriptor))
+          return denied_tool_response(call, "interaction tool changed during resume");
+        continue;
+      }
       const agent::tools::tool_invocation invocation {
         .call_id = call.id,
         .name = call.name,
@@ -1306,23 +1444,31 @@ private:
         emit_error(options.callbacks, denied);
         return denied;
       }
-      if (authorization.kind == llm_tool_authorization_kind::suspend) {
+      const bool interaction = agent::runtime::interaction_tools::handles(*descriptor);
+      if (interaction && authorization.kind != llm_tool_authorization_kind::allow)
+        return denied_tool_response(call, "an interaction cannot be an approval");
+      if (interaction || authorization.kind == llm_tool_authorization_kind::suspend) {
         if (!durable.runtime) {
-          auto denied = denied_tool_response(call, "tool approval requires a durable runtime");
+          auto denied = denied_tool_response(call, "suspension requires a durable runtime");
           emit_error(options.callbacks, denied);
           return denied;
         }
-        if (!assistant_already_in_request) {
-          request.messages.push_back({
-            .role = "assistant",
-            .content = assistant_content,
-            .reasoning_content = assistant_reasoning_content,
-            .tool_calls = calls,
-            .context_source = llm_context_source::tool_result,
-            .provider_state = assistant_provider_state,
-          });
-          assistant_already_in_request = true;
-        }
+        batch.append_assistant(request);
+        auto continuation = agent::runtime::llm_continuation_to_json({
+          .request = request,
+          .pending_calls = calls,
+          .approved_call_ids = approved_tool_call_ids,
+          .used_tool_rounds = batch.used_tool_rounds,
+          .assistant_persisted = batch.assistant_persisted,
+          .accumulated_usage = batch.accumulated_usage,
+          .pricing = durable.pricing,
+          .tool_output_projection = *options.tool_output_projection,
+          .used_model_continuations = durable.used_model_continuations,
+          .last_continuation_key = durable.last_continuation_key,
+        });
+        if (interaction)
+          return suspend_interaction(
+            call, *descriptor, std::move(continuation), durable, options.callbacks);
         agent::runtime::agent_run_suspension suspension {
           .approval_id = agent::runtime::agent_run_runtime::make_identifier("approval"),
           .continuation_token = agent::runtime::agent_run_runtime::make_secret_token(),
@@ -1330,18 +1476,7 @@ private:
           .tool_name = call.name,
           .reason =
             authorization.reason.empty() ? "tool call requires approval" : authorization.reason,
-          .continuation = agent::runtime::llm_continuation_to_json({
-            .request = request,
-            .pending_calls = calls,
-            .approved_call_ids = approved_tool_call_ids,
-            .used_tool_rounds = used_tool_rounds,
-            .assistant_persisted = assistant_persisted,
-            .accumulated_usage = accumulated_usage,
-            .pricing = durable.pricing,
-            .tool_output_projection = *options.tool_output_projection,
-            .used_model_continuations = durable.used_model_continuations,
-            .last_continuation_key = durable.last_continuation_key,
-          }),
+          .continuation = std::move(continuation),
           .metadata = authorization.metadata,
         };
         const auto write =
@@ -1371,39 +1506,19 @@ private:
       }
     }
 
-    if (!assistant_already_in_request) {
-      request.messages.push_back({
-        .role = "assistant",
-        .content = assistant_content,
-        .reasoning_content = assistant_reasoning_content,
-        .tool_calls = calls,
-        .context_source = llm_context_source::tool_result,
-        .provider_state = assistant_provider_state,
-      });
-    }
-    if (!assistant_persisted && options.persist_assistant_messages) {
-      llm_response assistant_response {
-        .content = assistant_content,
-        .reasoning_summary = assistant_reasoning_content,
-        .tool_calls = calls,
-      };
-      if (assistant_response.content.empty() && !request.messages.empty()) {
-        assistant_response.content = request.messages.back().content;
-      }
-      observe_assistant_response(assistant_response, &calls, options.context);
+    batch.append_assistant(request);
+    if (!batch.assistant_persisted && options.persist_assistant_messages && memory_) {
+      // Both fresh and resumed batches use the canonical assistant message.
+      const std::string empty;
+      observe_assistant_message(
+        request.messages.empty() ? empty : request.messages.back().content, calls, options.context);
     }
 
     for (const auto& call : calls) {
-      if (is_cancelled()) {
-        auto cancelled = cancelled_response(options.callbacks);
-        cancelled.usage = accumulated_usage;
-        return cancelled;
-      }
-      if (options.context.deadline_reached()) {
-        auto timed_out = timeout_response(options.callbacks);
-        timed_out.usage = accumulated_usage;
-        return timed_out;
-      }
+      if (is_cancelled())
+        return cancelled_response(options.callbacks);
+      if (options.context.deadline_reached())
+        return timeout_response(options.callbacks);
       const auto descriptor = descriptor_for(call.name, request);
       if (!descriptor) {
         return denied_tool_response(call, "tool is not registered in the active tool contract");
@@ -1425,23 +1540,29 @@ private:
 
       if (!reused_result) {
         emit_tool_start(options.callbacks, call);
-        auto invocation_context = options.context;
-        if (descriptor->timeout > std::chrono::milliseconds::zero()) {
-          const auto tool_deadline = std::chrono::system_clock::now() + descriptor->timeout;
-          if (!invocation_context.deadline || tool_deadline < *invocation_context.deadline) {
-            invocation_context.deadline = tool_deadline;
-          }
+        if (batch.encoded_human_reply) {
+          tool_result.content = *batch.encoded_human_reply;
+          tool_result.metadata["human_response"] = "1";
         }
-        const agent::tools::tool_invocation invocation {
-          .call_id = call.id,
-          .name = call.name,
-          .arguments_json = call.arguments_json,
-          .idempotency_key = idempotency_key,
-          .descriptor = *descriptor,
-          .context = invocation_context,
-          .stop_token = client_stop_token,
-        };
-        tool_result = invoke_tool(invocation, options);
+        else {
+          auto invocation_context = options.context;
+          if (descriptor->timeout > std::chrono::milliseconds::zero()) {
+            const auto tool_deadline = std::chrono::system_clock::now() + descriptor->timeout;
+            if (!invocation_context.deadline || tool_deadline < *invocation_context.deadline) {
+              invocation_context.deadline = tool_deadline;
+            }
+          }
+          const agent::tools::tool_invocation invocation {
+            .call_id = call.id,
+            .name = call.name,
+            .arguments_json = call.arguments_json,
+            .idempotency_key = idempotency_key,
+            .descriptor = *descriptor,
+            .context = std::move(invocation_context),
+            .stop_token = client_stop_token,
+          };
+          tool_result = invoke_tool(invocation, options);
+        }
         normalize_tool_outcome(tool_result);
         auto prepared_result = prepare_tool_result(options.callbacks, call, std::move(tool_result));
         if (!prepared_result) {
@@ -1470,8 +1591,8 @@ private:
         }
       }
 
-      if (last_tool_call) {
-        *last_tool_call = call;
+      if (last_tool) {
+        last_tool->call = call;
       }
       emit_tool_result(options.callbacks, call, tool_result);
       const auto projection_policy = agent::llm::effective_tool_output_projection_policy(
@@ -1484,6 +1605,11 @@ private:
         return failed;
       }
       auto projection = std::move(projection_result.projection);
+      // A custom preparation hook or estimator must not turn an accepted
+      // human response into a different decision or a truncated preview.
+      if (batch.encoded_human_reply &&
+          (projection.report.truncated || projection.content != *batch.encoded_human_reply))
+        return denied_tool_response(call, "human response changed during tool result preparation");
       if (durable.runtime) {
         auto recording = durable.runtime->record_tool_output_projection(durable.run_id,
           durable.revision,
@@ -1498,8 +1624,8 @@ private:
         }
         durable.revision = recording.revision;
       }
-      if (last_tool_projection) {
-        *last_tool_projection = projection.content;
+      if (last_tool) {
+        last_tool->projection = projection.content;
       }
       emit_tool_output_projection(options.callbacks, call, projection.report);
       chat_message tool_message {
@@ -1554,7 +1680,8 @@ private:
       return response;
     }
     response.metadata["run_id"] = durable.run_id;
-    if (response.error_code == agent::llm_error_code::approval_required) {
+    if (response.error_code == agent::llm_error_code::approval_required ||
+        response.error_code == agent::llm_error_code::input_required) {
       response.metadata["revision"] = std::to_string(durable.revision);
       return response;
     }
@@ -2469,7 +2596,8 @@ private:
       // (which also contains history, retrieved memory and tool messages).
       if (memory_ && !batch.empty()) {
         if (preceding_answer && options.persist_assistant_messages)
-          observe_assistant_response(*preceding_answer, nullptr, options.context);
+          observe_assistant_message(
+            preceding_answer->content, preceding_answer->tool_calls, options.context);
         if (options.persist_request_messages) {
           const auto scope =
             agent::memory::memory_scope_from_execution_context(options.context, memory_->scope());
@@ -2720,16 +2848,14 @@ private:
     }
   }
 
-  void observe_assistant_response(const llm_response& response,
-    const std::vector<llm_tool_call>* tool_calls,
+  void observe_assistant_message(const std::string& content,
+    const std::vector<llm_tool_call>& tool_calls,
     const agent::core::agent_execution_context& context) const {
     if (!memory_) {
       return;
     }
 
-    memory_->observe({ .role = "assistant",
-                       .content = response.content,
-                       .tool_calls = tool_calls == nullptr ? response.tool_calls : *tool_calls },
+    memory_->observe({ .role = "assistant", .content = content, .tool_calls = tool_calls },
       agent::memory::memory_scope_from_execution_context(context, memory_->scope()));
   }
 

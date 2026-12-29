@@ -33,6 +33,7 @@ enum class llm_error_code {
   tool_output_projection_failed,
   model_list_limit_exceeded,
   response_limit_exceeded,
+  input_required,
 };
 
 [[nodiscard]] const ::std::error_category& llm_category() noexcept;

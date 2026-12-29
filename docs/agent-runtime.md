@@ -180,6 +180,7 @@ Tool Contract, approval, cancellation, and audit path.
 
 ```text
 created -> running -> waiting_for_approval -> running
+                   -> waiting_for_input    -> running
                    -> completed | failed | cancelled | timed_out
 ```
 
@@ -228,6 +229,49 @@ They also persist the resolved Tool-output projection policy. A resume override
 may tighten either ceiling but cannot widen the policy that governed the original
 run.
 
+## Human interactions
+
+Register `std::make_shared<wuwe::agent::runtime::interaction_tools>()` on the
+same tool provider for start and resume. A durable `llm_agent_runner` returns
+`llm_error_code::input_required` and `metadata["interaction_id"]` instead of
+holding an execution thread while waiting. Read `record.pending_interaction->request`;
+never expose its private continuation. `runner.respond(run_id, revision,
+interaction_id, response, options)` validates and claims that specific request,
+then delivers the response in the original tool slot. The complete encoded response
+must fit both the byte and token limits of the effective tool-output policy. If it
+would be truncated, the runner returns `tool_output_projection_failed` with stop
+reason `interaction_response_too_large` **before** claiming the form; shorten the
+reply and resubmit against the unchanged revision. Custom result preparation must
+preserve the original response. Keep the same run store,
+policy, budgets and tool scope. Cancellation and competing answers race for the
+same revision. A committed answer is recorded even if the next model request
+fails. Do not replay a claimed run after a crash. Interaction rounds consume the
+ordinary tool budget. See the [Host protocol](agent-host-protocol.md#human-input-and-feedback)
+for request and answer formats. Existing run documents without interaction fields
+remain readable. Rebuild C++ consumers and upgrade all writers sharing a store.
+
+For C++ clients, include `<wuwe/agent/runtime/interaction_types.hpp>` for value
+objects only, or `<wuwe/agent/runtime/interaction.hpp>` for validation, JSON
+conversion and checked reply builders. The builders validate against the actual
+pending request and throw `std::invalid_argument` for an incompatible decision.
+For example, when the user explicitly chooses to revise a pending proposal:
+
+```cpp
+namespace ar = wuwe::agent::runtime;
+const auto& proposal = record.pending_interaction->request;
+auto reply = ar::replies::revise(proposal, "Keep the existing file names.");
+auto result = runner.respond(record.id, record.revision, proposal.id, reply, options);
+```
+
+Use `replies::answer` for questions (one `question_answer` per question),
+`replies::confirm` or `replies::revise` for proposals, `replies::feedback` for
+requested reviews, and `replies::decline` for any form. `make_human_feedback`
+validates a kind string and comment without a JSON round trip. Aggregate DTOs
+remain supported; use `validate(request, response)` to check a pair. Text limits
+in `interaction_limits` count UTF-8 bytes, not characters. The shared
+`agent::core::feedback_kind` is also available as `agent::learning::feedback_kind`.
+Automatic `outcome` records are never accepted as human feedback.
+
 ## Cross-request approval continuation
 
 Tools whose descriptor requires approval are authorized before any tool in the
@@ -255,9 +299,9 @@ it in ordinary logs or model-visible content. Approval callbacks cannot weaken a
 `always`/`policy` requirement declared by the tool contract.
 
 The runner also checkpoints the number of model continuations and the most recent
-`llm_agent_model_continuation::deduplication_key` across approval suspensions.
+`llm_agent_model_continuation::deduplication_key` across approvals and questions.
 Returning the same nonempty key suppresses another correction without consuming
-budget. An empty key keeps the default behavior.
+budget or displacing pending user input. An empty key keeps the default behavior.
 Use a short, non-sensitive key; it is stored privately, not sent to the model.
 
 This token-bearing API is the trusted in-process Runtime contract. The public

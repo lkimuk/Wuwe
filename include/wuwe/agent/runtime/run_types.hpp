@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include <wuwe/agent/core/execution_context.hpp>
+#include <wuwe/agent/runtime/interaction.hpp>
 #include <wuwe/agent/runtime/run_input.hpp>
 #include <wuwe/agent/tools/tool_contract.hpp>
 
@@ -26,6 +27,7 @@ enum class agent_run_status {
   failed,
   cancelled,
   timed_out,
+  waiting_for_input,
 };
 
 enum class approval_resolution {
@@ -40,6 +42,8 @@ enum class approval_resolution {
       return "created";
     case agent_run_status::running:
       return "running";
+    case agent_run_status::waiting_for_input:
+      return "waiting_for_input";
     case agent_run_status::waiting_for_approval:
       return "waiting_for_approval";
     case agent_run_status::completed:
@@ -59,6 +63,8 @@ enum class approval_resolution {
     return agent_run_status::created;
   if (value == "running")
     return agent_run_status::running;
+  if (value == "waiting_for_input")
+    return agent_run_status::waiting_for_input;
   if (value == "waiting_for_approval") {
     return agent_run_status::waiting_for_approval;
   }
@@ -119,6 +125,18 @@ struct tool_output_projection_audit {
   std::chrono::system_clock::time_point recorded_at { std::chrono::system_clock::now() };
 };
 
+struct interaction_suspension {
+  interaction_request request;
+  std::string tool_call_id;
+  nlohmann::json continuation; // Private to the runner. Never included in Host views or events.
+};
+
+// Private per-run retry ledger; no raw client keys or previous comments.
+struct interaction_receipt {
+  std::string request_digest;
+  std::uint64_t revision {};
+};
+
 struct agent_run_record {
   std::string id;
   std::uint64_t revision { 0 };
@@ -135,6 +153,10 @@ struct agent_run_record {
   std::string error;
   std::map<std::string, std::string> metadata;
   run_input_log inputs;
+  std::optional<interaction_suspension> pending_interaction;
+  std::vector<interaction_exchange> interactions;
+  std::optional<human_feedback> feedback;
+  std::map<std::string, interaction_receipt> interaction_receipts;
 };
 
 struct agent_run_event {
@@ -409,6 +431,20 @@ inline nlohmann::json agent_run_record_to_json(const agent_run_record& value) {
     { "error", value.error },
     { "metadata", value.metadata },
   };
+  if (value.pending_interaction) {
+    const auto& pending = *value.pending_interaction;
+    output["pending_interaction"] = { { "request", pending.request },
+      { "tool_call_id", pending.tool_call_id },
+      { "continuation", pending.continuation } };
+  }
+  if (!value.interactions.empty())
+    output["interactions"] = value.interactions;
+  if (value.feedback)
+    output["feedback"] = *value.feedback;
+  for (const auto& [key, receipt] : value.interaction_receipts) {
+    output["interaction_receipts"][key] = { { "digest", receipt.request_digest },
+      { "revision", receipt.revision } };
+  }
   if (value.inputs.generation)
     output["run_inputs"] = value.inputs;
   output["completed_at_unix_ms"] = value.completed_at
@@ -485,6 +521,39 @@ inline agent_run_record agent_run_record_from_json(const nlohmann::json& value) 
   record.metadata = value.value("metadata", std::map<std::string, std::string> {});
   if (record.id.empty()) {
     throw std::invalid_argument("persisted agent run requires an id");
+  }
+  if (value.contains("interaction_receipts")) {
+    const auto& receipts = value.at("interaction_receipts");
+    if (!receipts.is_object())
+      throw std::invalid_argument("Invalid interaction receipts");
+    for (const auto& [key, entry] : receipts.items()) {
+      const auto digest = entry.at("digest").get<std::string>();
+      const auto revision = entry.at("revision").get<std::uint64_t>();
+      if (!detail::canonical_sha256(key) || !detail::canonical_sha256(digest) || !revision ||
+          revision > record.revision)
+        throw std::invalid_argument("Invalid interaction receipt");
+      record.interaction_receipts.emplace(key, interaction_receipt { digest, revision });
+    }
+  }
+  if (value.contains("pending_interaction")) {
+    const auto& pending = value.at("pending_interaction");
+    record.pending_interaction =
+      interaction_suspension { pending.at("request").get<interaction_request>(),
+        pending.at("tool_call_id").get<std::string>(),
+        pending.at("continuation") };
+    if (record.pending_interaction->tool_call_id.empty() ||
+        !record.pending_interaction->continuation.is_object())
+      throw std::invalid_argument("Invalid pending interaction");
+  }
+  if ((record.status == agent_run_status::waiting_for_input) !=
+      record.pending_interaction.has_value())
+    throw std::invalid_argument("Pending interaction does not match run status");
+  if (value.contains("interactions"))
+    value.at("interactions").get_to(record.interactions);
+  if (value.contains("feedback")) {
+    if (record.status != agent_run_status::completed)
+      throw std::invalid_argument("Feedback requires a completed run");
+    record.feedback = value.at("feedback").get<human_feedback>();
   }
   if (record.status == agent_run_status::waiting_for_approval && !record.suspension) {
     throw std::invalid_argument("waiting agent run requires a suspended approval");

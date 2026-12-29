@@ -53,6 +53,8 @@ public:
         return "Timeout";
       case llm_error_code::agent_loop_budget_exceeded:
         return "Agent tool round budget exceeded before producing a final answer";
+      case llm_error_code::input_required:
+        return "Human input required";
       case llm_error_code::approval_required:
         return "Tool approval required";
       case llm_error_code::tool_call_denied:

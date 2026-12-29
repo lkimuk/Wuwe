@@ -13,6 +13,11 @@
 
 namespace wuwe::agent::runtime {
 
+struct interaction_retry {
+  std::string key_digest;
+  std::string request_digest;
+};
+
 struct approval_claim_result {
   run_store_write_status status { run_store_write_status::not_found };
   std::uint64_t revision { 0 };
@@ -129,6 +134,7 @@ public:
     record->status = status;
     record->updated_at = std::chrono::system_clock::now();
     if (terminal(status)) {
+      record->pending_interaction.reset();
       record->completed_at = record->updated_at;
       record->suspension.reset();
       record->active_continuation.reset();
@@ -164,6 +170,7 @@ public:
                              to_string(record->status) + " to " + to_string(status));
     }
     record->status = status;
+    record->pending_interaction.reset();
     record->result = result;
     record->error = std::move(error);
     record->updated_at = std::chrono::system_clock::now();
@@ -217,6 +224,69 @@ public:
         .data = std::move(data),
         .metadata = std::move(metadata),
       });
+  }
+
+  run_store_write_result suspend_for_input(
+    const std::string& id, std::uint64_t revision, interaction_suspension pending) {
+    validate(pending.request);
+    if (pending.tool_call_id.empty() || !pending.continuation.is_object())
+      throw std::invalid_argument("Interaction requires a tool call and continuation");
+    auto run = get(id);
+    if (!run)
+      return { .status = run_store_write_status::not_found };
+    if (run->revision != revision || run->status != agent_run_status::running)
+      return { .status = run_store_write_status::conflict, .revision = run->revision };
+    run->active_continuation.reset();
+    run->status = agent_run_status::waiting_for_input;
+    run->updated_at = std::chrono::system_clock::now();
+    agent_run_event event { .type = "interaction_required",
+      .tool_call_id = pending.tool_call_id,
+      .data = {
+        { "interaction_id", pending.request.id }, { "kind", to_string(pending.request.kind) } } };
+    run->pending_interaction = std::move(pending);
+    return store_->update(revision, std::move(*run), std::move(event));
+  }
+
+  // The worker owns the original continuation before this CAS. No intermediate
+  // approval, replayable grant or additional worker can be created by answering.
+  run_store_write_result claim_interaction(const std::string& id, std::uint64_t revision,
+    const std::string& interaction_id, const interaction_response& response,
+    const interaction_retry& retry = {}) {
+    auto run = get(id);
+    if (!run)
+      return { .status = run_store_write_status::not_found };
+    if (run->revision != revision || run->status != agent_run_status::waiting_for_input ||
+        !run->pending_interaction || run->pending_interaction->request.id != interaction_id)
+      return { .status = run_store_write_status::conflict, .revision = run->revision };
+    const auto& pending = *run->pending_interaction;
+    validate(pending.request, response);
+    agent_run_event event { .type = "interaction_answered",
+      .tool_call_id = pending.tool_call_id,
+      .data = {
+        { "interaction_id", interaction_id }, { "kind", to_string(pending.request.kind) } } };
+    remember_interaction(*run, retry);
+    run->interactions.push_back({ pending.request, response });
+    run->pending_interaction.reset();
+    run->status = agent_run_status::running;
+    run->updated_at = std::chrono::system_clock::now();
+    return store_->update(revision, std::move(*run), std::move(event));
+  }
+
+  // One editable rating per final answer. This write never enters the model loop.
+  run_store_write_result record_feedback(const std::string& id, std::uint64_t revision,
+    const human_feedback& feedback, const interaction_retry& retry = {}) {
+    validate(feedback);
+    auto run = get(id);
+    if (!run)
+      return { .status = run_store_write_status::not_found };
+    if (run->status != agent_run_status::completed || run->revision != revision)
+      return { .status = run_store_write_status::conflict, .revision = run->revision };
+    if (run->feedback == feedback && retry.key_digest.empty())
+      return { .revision = revision };
+    remember_interaction(*run, retry);
+    run->feedback = feedback;
+    run->updated_at = std::chrono::system_clock::now();
+    return store_->update(revision, std::move(*run), { .type = "feedback_recorded" });
   }
 
   run_store_write_result suspend_for_approval(
@@ -490,6 +560,18 @@ public:
   }
 
 private:
+  static void remember_interaction(agent_run_record& record, const interaction_retry& retry) {
+    if (retry.key_digest.empty() && retry.request_digest.empty())
+      return;
+    if (!detail::canonical_sha256(retry.key_digest) ||
+        !detail::canonical_sha256(retry.request_digest) ||
+        !record.interaction_receipts
+           .emplace(
+             retry.key_digest, interaction_receipt { retry.request_digest, record.revision + 1 })
+           .second)
+      throw std::invalid_argument("Invalid or reused interaction key");
+  }
+
   [[nodiscard]] static bool same_tool_output_projection(
     const tool_output_projection_audit& lhs, const tool_output_projection_audit& rhs) noexcept {
     const auto& left = lhs.report;
@@ -513,6 +595,9 @@ private:
         return to == agent_run_status::running || to == agent_run_status::cancelled;
       case agent_run_status::running:
         return to == agent_run_status::waiting_for_approval || terminal(to);
+      case agent_run_status::waiting_for_input:
+        return to == agent_run_status::cancelled || to == agent_run_status::failed ||
+               to == agent_run_status::timed_out;
       case agent_run_status::waiting_for_approval:
         return to == agent_run_status::running || to == agent_run_status::failed ||
                to == agent_run_status::cancelled || to == agent_run_status::timed_out;
