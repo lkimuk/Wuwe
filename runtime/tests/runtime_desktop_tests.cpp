@@ -779,7 +779,9 @@ int main(int argc, char** argv) {
       oldStore.load(oldChat->id)->permission_mode == workspace_mode::manual, "Legacy reconnect did not migrate");
     engine.rootContext()->setContextProperty("runtime", ui.get());
     check(!ui->createSession().isEmpty(), "Cannot start plan conversation");
+    list = window->findChild<QObject*>("agentChatList");
     auto* chat = qobject_cast<QQuickItem*>(list);
+    check(chat, "Missing chat list after desktop restart");
     const auto beforePlan = server.requests.size();
     ui->setDraftPrompt("checklist fixture");
     ui->submit();
