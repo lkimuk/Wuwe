@@ -79,6 +79,7 @@ qt_add_qml_module(wuwe_runtime
         qml/ChatModelSelector.qml
         qml/Composer.qml
         qml/WorkspaceBar.qml
+        qml/GitBranchMenu.qml
         qml/WorkspacePermissionDialog.qml
         qml/ImageStrip.qml
         qml/ConversationSearchWindow.qml
@@ -162,7 +163,7 @@ if(WUWE_RUNTIME_BUILD_TESTS)
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:${lib}>")
         endforeach()
     endif()
-    target_sources(wuwe_runtime_desktop_tests PRIVATE src/image_attachments.hpp ${runtime_markdown_sources})
+    target_sources(wuwe_runtime_desktop_tests PRIVATE src/image_attachments.hpp src/window_chrome.hpp ${runtime_markdown_sources})
     runtime_test(settings runtime_settings_tests Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network)
     set_tests_properties(wuwe_runtime_desktop_tests wuwe_runtime_settings_tests wuwe_runtime_terminal_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
     runtime_test(service_flow runtime_service_flow_tests Qt6::Network)

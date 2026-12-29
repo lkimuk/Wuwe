@@ -3,6 +3,7 @@
 #include "runtime_desktop.hpp"
 #include "runtime_settings.hpp"
 #include "image_attachments.hpp"
+#include "window_chrome.hpp"
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QKeyEvent>
@@ -185,7 +186,9 @@ int main(int argc, char** argv) {
       "Markdown exposed an image resource or lost escaped code");
     ui->setImageDirectory(temp.filePath("images"));
     ImageAttachments attachments(*ui);
+    WindowChrome chrome;
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("windowChrome", &chrome);
     engine.rootContext()->setContextProperty("imageAttachments", &attachments);
     engine.rootContext()->setContextProperty("markdownRenderer", &markdown);
     engine.rootContext()->setContextProperty("desktopLayoutUrl", QUrl::fromLocalFile(temp.filePath("desktop.ini")));
@@ -669,14 +672,68 @@ int main(int argc, char** argv) {
         check(file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size() && file.commit(),
           "Cannot update Git fixture");
       };
+      check(QDir().mkpath(gitDir + "/refs/heads/feature"), "Cannot prepare local branches");
+      write(gitDir + "/refs/heads/feature/runtime", "0123456789abcdef0123456789abcdef01234567\n");
+      write(gitDir + "/refs/heads/main", "1123456789abcdef0123456789abcdef01234567\n");
       write(gitDir + "/HEAD", "ref: refs/heads/feature/runtime\n");
       write(projects.filePath("first/.git"), "gitdir: ../metadata\n");
       ui->refreshGitBranch();
       branchLabel = window->findChild<QQuickItem*>("composerGitBranch");
       until([&] { return branchLabel->isVisible() && branchLabel->property("text") == "feature/runtime"; },
         "Git branch missing in composer");
+      const auto requestsBeforePicker = server.requests.size();
+      const auto savedDraft = ui->draftPrompt();
+      auto branchPopup = window->findChild<QObject*>("gitBranchMenu");
+      auto picker = window->findChild<QObject*>("gitBranchPicker");
+      auto branchSearch = window->findChild<QQuickItem*>("gitBranchSearch");
+      auto branchList = window->findChild<QQuickItem*>("gitBranchList");
+      check(branchPopup && picker && branchSearch && branchList, "Branch picker missing");
+      if (QGuiApplication::platformName() == "offscreen") {
+        click("composerGitBranch");
+        click("copyGitBranch");
+        check(QGuiApplication::clipboard()->text() == "feature/runtime" && !branchPopup->property("visible").toBool(),
+          "Did not copy the full branch name");
+      }
+      click("composerGitBranch");
+      click("switchGitBranch");
+      until([&] { return branchList->property("count").toInt() == 2 && branchSearch->hasActiveFocus(); },
+        "Local branch search unavailable");
+      auto currentBranch = findVisible(findVisible, branchList, "gitBranchOption_0");
+      check(currentBranch && currentBranch->property("chosen").toBool() && !ui->draftBranchSwitch("not-a-branch") &&
+        !ui->draftBranchSwitch("feature/runtime"), "Current or unknown branch accepted");
+      branchSearch->setProperty("text", "none");
+      check(branchList->property("count").toInt() == 0, "Unmatched search kept results");
+      branchSearch->setProperty("text", "MAI");
+      until([&] { return branchList->property("count").toInt() == 1 &&
+        findVisible(findVisible, branchList, "gitBranchOption_0"); }, "Case-insensitive branch search failed");
+      auto target = findVisible(findVisible, branchList, "gitBranchOption_0");
+      check(target->property("modelData") == "main" && QMetaObject::invokeMethod(target, "clicked") &&
+        !picker->property("visible").toBool() && !branchPopup->property("visible").toBool() &&
+        ui->draftPrompt().startsWith(savedDraft + "\n") && ui->draftPrompt().contains("main") &&
+        !ui->running() && server.requests.size() == requestsBeforePicker && ui->gitBranch() == "feature/runtime",
+        "Branch choice sent a request, lost a draft or directly changed HEAD");
+      ui->setDraftPrompt(savedDraft);
+      const auto originalWidth = window->width();
+      window->setWidth(window->minimumWidth());
+      auto modeButton = window->findChild<QQuickItem*>("composerPermissions");
+      auto modelButton = window->findChild<QQuickItem*>("chatModelSelector");
+      until([&] {
+        return modeButton && modeButton->isVisible() && modeButton->width() >= modeButton->implicitWidth() &&
+          modelButton && modelButton->x() >= modeButton->x() + modeButton->width() &&
+          modelButton->x() + modelButton->width() <= modelButton->parentItem()->width() + 1;
+      }, "Permission selector overlaps the model at minimum width");
+      click("composerGitBranch");
+      click("switchGitBranch");
+      until([&] { return branchList->property("count").toInt() == 2; }, "Could not reopen branch list");
+      const auto actionRow = window->findChild<QQuickItem*>("switchGitBranch");
+      check(actionRow && (branchList->mapToScene({0, 0}).x() > actionRow->mapToScene({actionRow->width(), 0}).x() ||
+        branchList->mapToScene({branchList->width(), 0}).x() < actionRow->mapToScene({0, 0}).x()),
+        "Branch chooser overlapped the parent menu at minimum width");
+      window->setWidth(originalWidth);
       write(gitDir + "/HEAD", "ref: refs/heads/feature/changed\n");
       until([&] { return ui->gitBranch() == "feature/changed"; }, "Atomic checkout did not refresh Git branch");
+      check(!branchPopup->property("visible").toBool() && !picker->property("visible").toBool(),
+        "Stale branch menu survived a checkout");
       write(gitDir + "/HEAD", "0123456789abcdef0123456789abcdef01234567\n");
       until([&] { return ui->gitBranch().endsWith("0123456789"); }, "Detached HEAD missing");
       click("composerConnection");

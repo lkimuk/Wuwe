@@ -6,6 +6,7 @@ import QtQuick.Layouts
 RowLayout {
     id: bar
     required property var agent
+    property var clipboard: null
     required property var projects
     required property var currentProject
     required property var settings
@@ -229,30 +230,31 @@ RowLayout {
             }
         }
     }
-    RowLayout {
+    Field {
         id: git
-        objectName: "composerGit"
+        objectName: "composerGitBranch"
         visible: !!bar.branch
-        Layout.minimumWidth: 78
-        Layout.maximumWidth: bar.width * 0.34
-        spacing: 6
-        Layout.leftMargin: 6
-        Accessible.role: Accessible.StaticText
-        Accessible.name: qsTr("Git branch: %1").arg(bar.branch)
-        MessageIcon {
-            Layout.preferredWidth: 14; Layout.preferredHeight: 14
-            name: "branch"; color: bar.ink
+        Layout.fillWidth: true
+        Layout.minimumWidth: 52
+        Layout.maximumWidth: Math.min(implicitWidth, bar.width * 0.27)
+        iconName: copied.running ? "check" : "branch"
+        text: bar.branch
+        hint: copied.running ? qsTr("Copied") : qsTr("Git branch: %1").arg(bar.branch)
+        active: branchMenu.visible
+        onClicked: {
+            copied.stop()
+            if (branchMenu.visible) branchMenu.close()
+            else branchMenu.open()
         }
-        Label {
-            objectName: "composerGitBranch"
-            Layout.fillWidth: true; Layout.minimumWidth: 0
-            text: bar.branch; textFormat: Text.PlainText; color: bar.ink
-            font.pixelSize: 12; elide: Text.ElideMiddle; maximumLineCount: 1
-        }
-        HoverHandler { id: branchHover }
-        ToolTip {
-            delay: 400; visible: branchHover.hovered
-            contentItem: Label { text: git.Accessible.name; textFormat: Text.PlainText }
+        onTextChanged: { copied.stop(); branchMenu.close() }
+        Timer { id: copied; interval: 1300 }
+        GitBranchMenu {
+            id: branchMenu
+            agent: bar.agent
+            dark: bar.dark
+            clipboard: bar.clipboard
+            onCopied: copied.restart()
+            onDrafted: bar.selected()
         }
     }
     Field {

@@ -201,7 +201,22 @@
     </message>
 </context>
 <context>
+    <name>GitBranchMenu</name>
+    <message><source>Switch branch</source><translation>切换分支</translation></message>
+    <message><source>Ask Agent</source><translation>交给助手</translation></message>
+    <message><source>Copy branch name</source><translation>复制分支名</translation></message>
+    <message><source>Copy commit ID</source><translation>复制提交 ID</translation></message>
+    <message><source>Search branches…</source><translation>搜索分支…</translation></message>
+    <message><source>Loading branches…</source><translation>正在读取分支…</translation></message>
+    <message><source>Could not read local branches</source><translation>无法读取本地分支</translation></message>
+    <message><source>No matching branches</source><translation>没有匹配的分支</translation></message>
+    <message><source>No local branches</source><translation>没有本地分支</translation></message>
+    <message><source>Current branch</source><translation>当前分支</translation></message>
+    <message><source>Draft a switch request</source><translation>在输入框中填写分支切换请求</translation></message>
+</context>
+<context>
     <name>WorkspaceBar</name>
+    <message><source>Copied</source><translation>已复制</translation></message>
     <message>
         <source>Choose project</source>
         <translation>选择项目</translation>
@@ -1394,6 +1409,10 @@
 </context>
 <context>
     <name>wuwe::runtime::controller</name>
+    <message>
+        <source>Switch to the local Git branch “%1”. Keep my uncommitted changes and stop if there is a conflict.</source>
+        <translation>请切换到本地 Git 分支“%1”。保留我未提交的改动，遇到冲突请停止。</translation>
+    </message>
     <message>
         <source>Reconnect once to trust this project.</source>
         <translation>请重新连接一次以信任此项目。</translation>

@@ -10,18 +10,21 @@
 
 namespace wuwe::runtime {
 
-// Local desktop metadata only. Neither the session store nor the model receives it.
+// HEAD and the branch picker are local. Nothing is sent when browsing branches.
 class workspace_git final : public QObject {
   Q_OBJECT
 public:
   explicit workspace_git(QObject* parent = nullptr);
   void setFolder(const QString& folder);
   void refresh();
+  void loadBranches();
+  bool hasBranch(const QString& name) const { return branches_.contains(name); }
   static std::optional<QStringList> localBranches(const QString& folder);
   QString branch() const { return branch_; }
 
 signals:
   void branchChanged();
+  void branchesReady(const QStringList& branches, bool ok);
 
 private:
   struct result {
@@ -33,6 +36,9 @@ private:
   void publish(const QString& label);
   QString folder_;
   QString branch_;
+  QStringList branches_;
+  bool listing_ {};
+  bool listAgain_ {};
   QFileSystemWatcher files_;
   QFutureWatcher<result> query_;
   QTimer debounce_;

@@ -288,7 +288,11 @@ output is sent to the model.
 With Git on PATH, the desktop reads the branch of the connected worktree in
 the background and refreshes it when HEAD changes or the window regains focus.
 Detached HEAD shows a short commit ID; non-repositories and disconnected chats
-show no branch. This is a local, read-only indicator, not a checkout control.
+show no branch. Click the label to copy its full value or open **Switch branch**.
+Search local branches, then click a name or use the arrow keys and Enter. The current
+branch has a check mark. Choosing another branch appends an editable request to the
+composer. It does not submit, fetch or run Git checkout. Send the request to ask the
+agent to switch under the chat's normal permissions. Browsing stays local.
 In Manual and Auto the model can request `git_branches` with no arguments. It
 returns the local branch count and up to 256 names, marking truncated lists.
 Remote-tracking refs and tags are excluded. No shell, checkout or fetch is involved.

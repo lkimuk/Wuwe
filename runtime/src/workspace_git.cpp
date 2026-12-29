@@ -81,6 +81,31 @@ workspace_git::workspace_git(QObject* parent) : QObject(parent) {
   });
 }
 
+void workspace_git::loadBranches() {
+  if (folder_.isEmpty()) return;
+  if (listing_) {
+    listAgain_ = true;
+    return;
+  }
+  listing_ = true;
+  const auto folder = folder_;
+  auto* watcher = new QFutureWatcher<std::optional<QStringList>>(this);
+  connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, folder] {
+    watcher->deleteLater();
+    listing_ = false;
+    if (listAgain_) {
+      listAgain_ = false;
+      loadBranches();
+      return;
+    }
+    if (folder != folder_) return;
+    const auto names = watcher->result();
+    branches_ = names.value_or(QStringList{});
+    emit branchesReady(branches_, names.has_value());
+  });
+  watcher->setFuture(QtConcurrent::run(&workspace_git::localBranches, folder));
+}
+
 void workspace_git::publish(const QString& label) {
   if (branch_ == label) return;
   branch_ = label;
@@ -90,6 +115,8 @@ void workspace_git::publish(const QString& label) {
 void workspace_git::setFolder(const QString& folder) {
   if (folder == folder_) return;
   folder_ = folder;
+  branches_.clear();
+  listAgain_ = false;
   debounce_.stop();
   if (!files_.files().isEmpty()) files_.removePaths(files_.files());
   publish({});

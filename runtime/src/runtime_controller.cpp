@@ -64,6 +64,7 @@ controller::controller(
     this,
     &controller::activeSessionChanged);
   connect(&git_, &workspace_git::branchChanged, this, &controller::gitBranchChanged);
+  connect(&git_, &workspace_git::branchesReady, this, &controller::gitBranchesReady);
   connect(this, &controller::statusChanged, this, [this] {
     git_.setFolder(workspaceConnected() ? workspace_ : QString{});
   });
@@ -241,6 +242,25 @@ void controller::setWorkspaceFactory(workspace_factory factory) {
   // the selected project, never open every saved project at startup.
   if (factory_ && !workspace_.isEmpty() && !backend_ && !running_ && !save_pending_)
     restore(true);
+}
+
+void controller::loadGitBranches() {
+  if (workspace_.isEmpty() || !workspaceConnected() || !workspaceFolderMatches() || gitBranch().isEmpty()) {
+    emit gitBranchesReady({}, false);
+    return;
+  }
+  git_.loadBranches();
+}
+
+bool controller::draftBranchSwitch(const QString& branch) {
+  if (!canSubmit() || workspace_.isEmpty() || !workspaceFolderMatches() || gitBranch().isEmpty() ||
+      branch == gitBranch() || !git_.hasBranch(branch)) return false;
+  // A branch name is repository data, never a shell command. Only prepare a
+  // visible draft; submission and tool approvals stay on the normal chat path.
+  const auto request = tr("Switch to the local Git branch “%1”. Keep my uncommitted changes and stop if there is a conflict.")
+    .arg(branch);
+  setDraftPrompt(draft_prompt_.isEmpty() ? request : draft_prompt_ + "\n" + request);
+  return true;
 }
 
 bool controller::trustedProject(const QUrl& folder) const {

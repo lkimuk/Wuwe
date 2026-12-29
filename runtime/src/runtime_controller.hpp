@@ -75,6 +75,8 @@ public:
   bool workspaceConnected() const { return workspace_.isEmpty() || backend_ != nullptr; }
   QString gitBranch() const { return git_.branch(); }
   Q_INVOKABLE void refreshGitBranch() { git_.refresh(); }
+  Q_INVOKABLE void loadGitBranches();
+  Q_INVOKABLE bool draftBranchSwitch(const QString& branch);
   Q_INVOKABLE QString workspaceDisplayPath(const QUrl& folder) const;
   Q_INVOKABLE bool createProjectChat(const QUrl& folder);
   Q_INVOKABLE bool openWorkspace(const QUrl& folder, bool fromComposer = false);
@@ -99,6 +101,7 @@ public:
 
 signals:
   void gitBranchChanged();
+  void gitBranchesReady(const QStringList& branches, bool ok);
   void draftPromptChanged();
   void draftImagesChanged();
   void promptSuggestionChanged();

@@ -342,6 +342,7 @@ ApplicationWindow {
         WorkspaceBar {
             id: workspaceBar
             objectName: "workspaceBar"
+            clipboard: typeof windowChrome !== "undefined" ? windowChrome : null
             anchors { top: composer.bottom; topMargin: 4; horizontalCenter: composer.horizontalCenter }
             width: composer.width - 10
             agent: runtime
