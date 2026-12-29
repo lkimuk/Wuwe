@@ -82,7 +82,7 @@ AgentMessageList {
     clip: true
     function groupTurns(messages, running) {
         const result = []
-        let steps = [], started = 0
+        let steps = [], started = 0, taskPlan = null
         for (let i = 0; i < messages.length; ++i) {
             const m = messages[i]
             if (m.role === "tool") {
@@ -90,14 +90,20 @@ AgentMessageList {
                             duration: m.startedAt ? Math.max(0, m.timestamp - m.startedAt) : 0})
                 continue
             }
-            if (m.role === "user") started = m.timestamp || 0
+            if (m.role === "user" && !m.inputId) {
+                started = m.timestamp || 0
+                taskPlan = m.taskPlan && m.taskPlan.steps ? m.taskPlan : null
+            }
             result.push({row: i, role: m.role, text: m.content, images: m.imageIds || [], timestamp: m.timestamp || 0,
-                         state: m.state, streaming: !!m.streaming, started: m.startedAt || started, steps: steps})
-            steps = []
+                         taskPlan: m.role === "user" ? null : taskPlan,
+                         state: m.state, streaming: !!m.streaming, started: m.startedAt || started, steps: m.inputId ? [] : steps})
+            if (!m.inputId) steps = []
+            if (m.role !== "user") taskPlan = null
         }
         const last = result[result.length - 1]
-        if (steps.length || (running && last && last.role === "user"))
-            result.push({row: -1, role: "assistant", text: "", timestamp: 0, streaming: running, started: started, steps: steps})
+        if (taskPlan || steps.length || (running && last && last.role === "user"))
+            result.push({row: -1, role: "assistant", text: "", timestamp: 0, streaming: running,
+                         started: started, steps: steps, taskPlan: taskPlan})
         return result
     }
     Timer { interval: 1000; repeat: true; running: chatList.agent.running; onTriggered: chatList.now = Date.now() }
@@ -248,6 +254,7 @@ AgentMessageList {
             function onActiveSessionChanged() {
                 messageDelegate.messageExpanded = false
                 timeline.expanded = timeline.running
+                if (taskPlanView.item) taskPlanView.item.resetExpansion()
             }
         }
         width: chatList.width
@@ -257,6 +264,18 @@ AgentMessageList {
             width: chatList.columnWidth
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 7
+            Loader {
+                id: taskPlanView
+                Layout.fillWidth: true
+                active: !!messageDelegate.entry.taskPlan
+                visible: active
+                sourceComponent: AgentTaskPlan {
+                    theme: chatList
+                    plan: messageDelegate.entry.taskPlan || null
+                    running: messageDelegate.streaming
+                    runStatus: running ? chatList.agent.status : (messageDelegate.entry.state || "")
+                }
+            }
             AgentRunTimeline {
                 id: timeline
                 theme: chatList

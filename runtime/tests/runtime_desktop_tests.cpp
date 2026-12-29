@@ -70,6 +70,11 @@ public:
         stream = socket;
         socket->write(
           "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n");
+        if (requests.back()["messages"].back().value("content", json{}) == "checklist fixture") {
+          socket->write(R"({"message":{"role":"assistant","content":"","tool_calls":[{"id":"p1","function":{"name":"update_plan","arguments":{"action":"start","goal":"Check both clocks","steps":["Check UTC","Compare clocks"]}}}]},"done":true})" "\n");
+          socket->disconnectFromHost();
+          return;
+        }
         if (requests.size() == 2) {
           socket->write(
             "{\"message\":{\"role\":\"assistant\",\"content\":\"part\"},\"done\":false}\n");
@@ -773,6 +778,22 @@ int main(int argc, char** argv) {
       !migrated->legacyWorkspace() && migrated->permissionMode() == "manual" &&
       oldStore.load(oldChat->id)->permission_mode == workspace_mode::manual, "Legacy reconnect did not migrate");
     engine.rootContext()->setContextProperty("runtime", ui.get());
+    check(!ui->createSession().isEmpty(), "Cannot start plan conversation");
+    auto* chat = qobject_cast<QQuickItem*>(list);
+    const auto beforePlan = server.requests.size();
+    ui->setDraftPrompt("checklist fixture");
+    ui->submit();
+    until([&] { return !ui->running(); }, "Checklist request did not finish");
+    check(server.requests.size() == beforePlan + 3 && ui->status() == "completed", "Expected start, early answer and correction");
+    check(!ui->messages().first().toMap()["taskPlan"].toMap().isEmpty(), "Plan missing from original prompt");
+    until([&] { return findVisible(findVisible, chat, "agentTaskPlan"); }, "Checklist not visible");
+    auto* plan = findVisible(findVisible, chat, "agentTaskPlan");
+    auto* firstStep = plan ? findVisible(findVisible, plan, "taskPlanStep0") : nullptr;
+    check(firstStep && firstStep->property("status") == "unfinished" &&
+      findVisible(findVisible, plan, "taskPlanStep1"), "Incomplete plan not shown in transcript");
+    auto* summary = findVisible(findVisible, plan, "taskPlanSummary");
+    check(summary && QMetaObject::invokeMethod(summary, "clicked") && !plan->property("expanded").toBool(),
+      "Plan collapse failed");
     return 0;
   }
   catch (const std::exception& error) {

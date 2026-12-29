@@ -89,6 +89,7 @@ qt_add_qml_module(wuwe_runtime
         qml/AgentMessageList.qml
         qml/AgentConversationOutline.qml
         qml/AgentRunTimeline.qml
+        qml/AgentTaskPlan.qml
         qml/MarkdownMessage.qml
         qml/MarkdownCodeBlock.qml
         qml/TerminalCommandDialog.qml

@@ -2,6 +2,21 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="zh_CN">
 <context>
+    <name>AgentTaskPlan</name>
+    <message><source>Task plan: %1. %2 of %3 completed.</source><translation>任务计划：%1。已完成 %2 项，共 %3 项。</translation></message>
+    <message><source>Collapse plan</source><translation>收起计划</translation></message>
+    <message><source>Expand plan</source><translation>展开计划</translation></message>
+    <message><source>Completed</source><translation>已完成</translation></message>
+    <message><source>In progress</source><translation>进行中</translation></message>
+    <message><source>Waiting</source><translation>等待中</translation></message>
+    <message><source>Blocked</source><translation>受阻</translation></message>
+    <message><source>Failed</source><translation>失败</translation></message>
+    <message><source>Skipped</source><translation>已跳过</translation></message>
+    <message><source>Stopped</source><translation>已停止</translation></message>
+    <message><source>Unfinished</source><translation>未完成</translation></message>
+    <message><source>Pending</source><translation>待处理</translation></message>
+</context>
+<context>
     <name>AgentRunTimeline</name>
     <message>
         <source>Working for %1</source>

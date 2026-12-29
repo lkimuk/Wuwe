@@ -285,6 +285,81 @@ Use Auto only with trusted models and projects. The file tools reject Auto edits
 outside the project and access the network with your account permissions. Command
 output is sent to the model.
 
+### Live task plans
+
+In ordinary and project chats, a tool-capable model can start a checklist for
+multi-stage work with `update_plan`. No separate classification request is made:
+the model decides whether a plan is useful. For example, ask it to inspect a
+project, implement a change and verify it, showing a live plan. An existing extension named `update_plan`
+keeps its own meaning; a suspended built-in plan cannot resume into a collision.
+
+The desktop tracks 2–8 ordered steps, one active at a time. Each `update_plan`
+must occupy its own round. A mixed batch is rejected before any call is authorized
+or executed. A step can span multiple ordinary tool rounds. After a failed operation,
+`complete` is rejected until a successful operation or a change of plan. The private
+ledger distinguishes a model report without tools (`reported`) from a completion
+associated with the last successful operation of this step (`tool_result` and
+`evidence_call_id`). This does not independently verify that the operation proves
+the user's acceptance criteria. The model can revise the unfinished portion, skip
+an unnecessary step or retry a blocked one by revising it. Progress is separate
+from the tool timeline.
+The Host nudges a premature answer once per unchanged active step, with a bounded
+continuation budget. A final reply, timeout or cancellation never checks off
+unfinished work.
+
+The session saves only the public goal, titles and statuses. The Host reconstructs
+progress from committed tool outcomes when resuming an approval.
+Restarting during an ordinary action does not replay it. Plan updates consume
+regular tool rounds; ordinary chats with an active plan can use up to 32 rounds.
+Only a running step can extend a single window. A finished, blocked or failed
+plan can still receive a final tools-disabled summary. A reminder's deduplication
+key survives approval suspensions and stays out of model history.
+
+C++ Hosts opt in explicitly (the positional constructor remains source-compatible):
+
+```cpp
+wuwe::runtime::agent_host_options options{
+  .max_tool_rounds = 4,
+  .max_tool_round_windows = 1,
+  .planning = {.enabled = true, .max_corrections = 8},
+};
+wuwe::runtime::agent_host_service host(options, client, tools, approvals, store);
+```
+
+`wuwe::agent::planning::task_progress` is the Qt-free linear state machine. It
+can be used without a Host, independently of the SDK's DAG-based `plan_runner`.
+Call `start`, `finish` or `revise` and inspect `current()` (one-based) and
+`running()`. `restore` validates a resolved prefix, at most one current step and
+a pending tail. The step count and reminder budget are independent.
+
+A successful update produces a `plan_updated` Host event. Replace the current
+run's checklist with `event.data` rather than appending rows. For example:
+
+```json
+{
+  "goal": "Verify the change",
+  "steps": [
+    {"title": "Create the report", "status": "completed"},
+    {"title": "Read the report back", "status": "running"}
+  ]
+}
+```
+
+Only the current, 1-based step can advance. `plan_update_rejected` leaves the
+previous snapshot intact. `pending`, `running`, `completed`, `skipped`, `blocked`
+and `failed` describe steps, not the overall run. Render a running step as waiting
+while the run is suspended, and as unfinished if the run ends without recording
+a result. Neither the event nor the checklist grants permission to invoke tools.
+
+### Tool round limits
+
+Project chats use up to eight windows of four tool rounds, independent of whether
+external services are configured. One round can contain several calls. At a window
+boundary, four consecutive failed calls or the overall limit trigger one last model
+request with tools disabled. It asks for the available evidence and limitations;
+the extra proposed calls are not executed. Approval and restart do not reset the
+round counter. SDK Hosts default to a single strict window unless explicitly configured.
+
 With Git on PATH, the desktop reads the branch of the connected worktree in
 the background and refreshes it when HEAD changes or the window regains focus.
 Detached HEAD shows a short commit ID; non-repositories and disconnected chats
