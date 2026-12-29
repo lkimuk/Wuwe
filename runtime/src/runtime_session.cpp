@@ -1,4 +1,5 @@
 #include "runtime_session.hpp"
+#include "runtime_plan_projection.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -29,6 +30,7 @@ QJsonObject toJson(const session_record& session) {
     if (!message.tool_name.isEmpty()) item.insert("toolName", message.tool_name);
     if (message.started_at > 0) item.insert("startedAt", message.started_at);
     if (!message.image_ids.isEmpty()) item.insert("imageIds", QJsonArray::fromStringList(message.image_ids));
+    if (!message.task_plan.isEmpty()) item.insert("taskPlan", QJsonObject::fromVariantMap(message.task_plan));
     messages.append(item);
   }
   QJsonObject object {
@@ -87,6 +89,9 @@ session_record fromJson(const QJsonObject& object) {
     });
     auto& row = session.messages.back();
     if (row.role == "user") {
+      if (message.value("taskPlan").isObject()) {
+        row.task_plan = plans::project(message.value("taskPlan").toObject());
+      }
       static const QRegularExpression validId(QStringLiteral("^[a-f0-9]{32}$"));
       for (const auto& image : message.value("imageIds").toArray()) {
         if (row.image_ids.size() == 8) break;

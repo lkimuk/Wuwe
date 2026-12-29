@@ -70,6 +70,8 @@ struct fixture : QTcpServer {
   std::vector<json> chat;
   std::string tool;
   json arguments;
+  std::vector<std::pair<std::string, json>> sequence;
+  std::size_t next = 0;
 
   fixture() {
     check(listen(QHostAddress::LocalHost), "loopback");
@@ -133,6 +135,10 @@ struct fixture : QTcpServer {
               raw.find("--child") == std::string::npos;
             chat.push_back(json::parse(raw));
             json message = {{"role", "assistant"}, {"content", "finished"}};
+            if (next < sequence.size() && !chat.back().value("tools", json::array()).empty()) {
+              tool = sequence[next].first;
+              arguments = sequence[next++].second;
+            }
             if (!tool.empty()) {
               message["content"] = "";
               message["tool_calls"] = json::array({{{"id", "call_" + std::to_string(chat.size())},
@@ -150,6 +156,137 @@ struct fixture : QTcpServer {
     });
   }
 };
+
+void live_task_plan() {
+  QTemporaryDir data;
+  fixture server;
+  provider_settings profile {
+    "Ollama", "fixture", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())
+  };
+  profile.analysisModel = "analysis";
+  auto open = [&] {
+    auto sessions = std::make_shared<session_manager>(
+      std::make_shared<file_session_store>(data.filePath("sessions")));
+    return std::make_unique<controller>(
+      configured_backend(profile, data.path(), {}, false, nullptr, nullptr), sessions);
+  };
+  auto steps = [](controller& ui) {
+    return ui.messages().first().toMap()["taskPlan"].toMap()["steps"].toList();
+  };
+  server.sequence = { { "update_plan",
+                        { { "action", "start" },
+                          { "goal", "Clock comparison" },
+                          { "steps", { "UTC", "Compare" } } } },
+    { "utc_time", json::object() },
+    { "update_plan",
+      { { "action", "complete" }, { "step", 1 }, { "result", "private observation" } } },
+    { "update_plan",
+      { { "action", "revise" }, { "step", 2 }, { "steps", { "Local clock", "Verify" } } } },
+    { "local_time", json::object() },
+    { "update_plan", { { "action", "complete" }, { "step", 2 }, { "result", "Compared times" } } },
+    { "update_plan",
+      { { "action", "complete" }, { "step", 3 }, { "result", "Verified offset" } } } };
+  {
+    auto ui = open();
+    ui->setDraftPrompt("Check both clocks and verify the offset");
+    ui->submit();
+    until([&] { return !ui->approvalText().isEmpty() || !ui->running(); });
+    const auto rows = steps(*ui);
+    check(ui->approvalText().contains("local_time") && server.chat.size() == 5 &&
+            rows.size() == 3 && rows[0].toMap()["status"] == "completed" &&
+            rows[1].toMap()["status"] == "running" && rows[2].toMap()["status"] == "pending",
+      "Plan did not reach the expected approval");
+    check(server.chat[0].at("tools").dump().find("update_plan") != std::string::npos &&
+            server.chat[1].at("model") == "fixture" && server.chat[2].at("model") == "analysis",
+      "Plan control changed model routing");
+    for (const auto& row : ui->messages())
+      check(row.toMap()["toolName"] != "update_plan", "Plan control leaked into activity");
+  }
+  {
+    auto ui = open();
+    until([&] { return !ui->approvalText().isEmpty() || !ui->running(); });
+    check(server.chat.size() == 5 && steps(*ui).size() == 3 && !ui->approvalText().isEmpty(),
+      "Resume lost or replayed the plan");
+    ui->decide(true);
+    until([&] { return !ui->running(); });
+    check(ui->status() == "completed" && server.chat.size() == 8, "Resume or final answer failed");
+    const auto rows = steps(*ui);
+    check(rows.size() == 3, "Final plan missing");
+    for (const auto& step : rows)
+      check(step.toMap()["status"] == "completed", "Unfinished step");
+  }
+  auto ui = open();
+  check(steps(*ui).size() == 3 && steps(*ui).last().toMap()["status"] == "completed",
+    "History lost the plan");
+  QFile file(data.filePath("sessions/" + ui->activeSessionId() + ".json"));
+  check(file.open(QIODevice::ReadOnly) && !file.readAll().contains("private observation"),
+    "Private plan data in session");
+  file.close();
+  check(ui->canSubmit(), "Reopened history is locked");
+  ui->setDraftPrompt("hello");
+  ui->submit();
+  until([&] { return !ui->running(); });
+  check(ui->status() == "completed" && server.chat.size() == 9, "Simple answer did not use exactly one request");
+  check(server.chat.back().at("messages").dump().find("Clock comparison") == std::string::npos,
+    "Simple answer inherited a plan");
+  server.sequence.push_back({ "update_plan",
+    { { "action", "start" }, { "goal", "Unfinished" }, { "steps", { "A", "B" } } } });
+  check(!ui->createSession().isEmpty(), "New conversation");
+  ui->setDraftPrompt("Start work");
+  ui->submit();
+  until([&] { return !ui->running(); });
+  check(server.chat.size() == 12 && steps(*ui).size() == 2 &&
+          steps(*ui).first().toMap()["status"] == "running",
+    "Early answer either looped or marked work completed");
+}
+
+void project_tool_rounds() {
+  QTemporaryDir data, project;
+  fixture server;
+  provider_settings profile{"Ollama", "fixture", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())};
+  auto sessions = std::make_shared<session_manager>(std::make_shared<file_session_store>(data.filePath("sessions")));
+  controller ui({}, sessions);
+  ui.setWorkspaceFactory([&](const QString& folder, workspace_catalog catalog) {
+    return configured_backend(profile, data.path(), folder, catalog, nullptr, nullptr);
+  });
+  check(ui.openWorkspace(QUrl::fromLocalFile(project.path())) && ui.setPermissionMode("auto"), "Project fixture");
+  const auto run = [&] {
+    server.next = 0;
+    server.chat.clear();
+    ui.setDraftPrompt("Inspect the project and report what you verified.");
+    ui.submit();
+    until([&] { return !ui.running() || !ui.approvalText().isEmpty(); });
+    check(server.valid && !server.chat.empty() && ui.status() == "completed" && ui.approvalText().isEmpty() &&
+      ui.messages().last().toMap()["content"] == "finished", "Tool loop failed before producing an answer");
+  };
+  server.sequence = { { "update_plan",
+                        { { "action", "start" },
+                          { "goal", "Write and verify" },
+                          { "steps", { "Create report", "Read back" } } } },
+    { "write_file", { { "path", "plan-result.txt" }, { "content", "verified content" } } },
+    { "update_plan", { { "action", "complete" }, { "step", 1 }, { "result", "Created report" } } },
+    { "read_file", { { "path", "plan-result.txt" } } },
+    { "update_plan",
+      { { "action", "complete" }, { "step", 2 }, { "result", "Content matches" } } } };
+  run();
+  check(server.chat.front().at("messages").front().at("role") == "system" &&
+          server.chat.front().at("messages").front().at("content").get<std::string>().find("update_plan") != std::string::npos,
+    "Project model missing automatic planning instructions");
+  QFile report(project.filePath("plan-result.txt"));
+  check(
+    report.open(QIODevice::ReadOnly) && report.readAll() == "verified content" &&
+      server.chat.size() == 6 &&
+      server.chat.at(4).at("messages").back().dump().find("verified content") != std::string::npos,
+    "Planned work did not execute the project write and verification");
+  const auto completed = sessions->active();
+  const auto planned = std::find_if(completed->messages.rbegin(),
+    completed->messages.rend(),
+    [](const auto& m) { return m.role == "user"; });
+  check(planned != completed->messages.rend() &&
+          planned->task_plan.value("steps").toList().size() == 2 &&
+          planned->task_plan.value("steps").toList().last().toMap()["status"] == "completed",
+    "Project plan did not advance");
+}
 
 void pending_workspace_recovery(workspace_catalog original, bool editsOnly = false) {
   QTemporaryDir data, project;
@@ -651,6 +788,8 @@ int main(int argc, char** argv) try {
     parts[1] == parts[2], "OpenAI-compatible request missing images");
   check(models.deleteModelProfile(secondProfile).isEmpty() && !live.canSubmit(), "deleted profile remains active");
   check(server.valid && secondServer.valid, "invalid service traffic");
+  live_task_plan();
+  project_tool_rounds();
   for (auto catalog : {workspace_catalog::legacy_files, workspace_catalog::legacy_commands,
       workspace_catalog::legacy_auto, workspace_catalog::legacy_system_path,
       workspace_catalog::legacy_developer_path, workspace_catalog::current})

@@ -22,6 +22,7 @@ struct session_message {
   QString tool_name;
   qint64 started_at {};
   QStringList image_ids; // Opaque local attachment IDs, never source paths or bytes.
+  QVariantMap task_plan; // Public snapshot on the original prompt, never part of model history.
 };
 
 struct session_record {

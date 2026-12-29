@@ -165,6 +165,7 @@ private:
   std::uint64_t generation_ {};
   bool cancel_requested_ {};
   bool recovering_ {};
+  QVariantMap pending_plan_; // Publish only the latest snapshot after draining an event page chain.
   QString active_run_id_;
   // Local errors must never overwrite the durable run status.
   QString operation_error_;

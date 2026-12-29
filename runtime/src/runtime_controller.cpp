@@ -1,4 +1,6 @@
 #include "runtime_controller.hpp"
+#include "runtime_plan_projection.hpp"
+#include "runtime_plan_snapshot.hpp"
 #include "prompt_suggestion.hpp"
 
 #include <QCoreApplication>
@@ -169,6 +171,7 @@ QVariantList controller::messages() const {
   QVariantList result;
   for (const auto& m : messages_)
     result.append(QVariantMap { { "role", m.role }, { "content", m.content }, { "imageIds", m.image_ids }, { "timestamp", m.timestamp },
+      { "taskPlan", m.task_plan },
       { "state", m.state }, { "toolName", m.tool_name }, { "startedAt", m.started_at } });
   if (!partial_.isEmpty() && status_ != "cancelled")
     result.append(QVariantMap { { "role", "assistant" }, { "content", partial_ }, { "streaming", running_ } });
@@ -452,6 +455,7 @@ void controller::restore(bool keepDraft) {
   if (!active_run_id_.isEmpty() && connection.recovery) backend_ = connection.recovery;
   status_ = record->status;
   revision_ = record->revision;
+  pending_plan_.clear();
   event_sequence_ = 0; // A fresh host rebuilds the presentation journal from durable events.
   partial_.clear();
   approval_.reset();
@@ -701,6 +705,7 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
   if (request.prompt_suggestions) suggestion_.run_id = request.run_id;
   messages_ = std::move(candidate);
   active_run_id_ = id;
+  pending_plan_.clear();
   revision_ = event_sequence_ = 0;
   running_ = true;
   status_ = "submitting";
@@ -781,6 +786,7 @@ void controller::applySnapshot(run_snapshot snapshot) {
       messages_.pop_back();
     recovering_ = false;
   }
+  bool planChanged = false;
   qint64 finished = 0;
   for (const auto& event : snapshot.events) {
     if (event.sequence <= event_sequence_)
@@ -790,6 +796,11 @@ void controller::applySnapshot(run_snapshot snapshot) {
       event.timestamp.time_since_epoch()).count();
     const auto time = millis > 0 ? millis : QDateTime::currentMSecsSinceEpoch();
     if (agent::runtime::terminal(event.status)) finished = time;
+    if (event.type == plans::updated_event && !active_run_id_.isEmpty() &&
+        event.run_id == active_run_id_.toStdString()) {
+      auto plan = plans::project(event.data);
+      if (!plan.isEmpty()) pending_plan_ = std::move(plan);
+    }
     if (event.type == "model_started")
       partial_.clear();
     if (event.type == "model_content_delta")
@@ -824,6 +835,17 @@ void controller::applySnapshot(run_snapshot snapshot) {
   }
   event_sequence_ = (std::max)(event_sequence_, snapshot.next_sequence);
   const bool draining = snapshot.has_more || snapshot.drain_events;
+  // During journal replay a saved plan can be newer than the first page.
+  // Publish once, on the original prompt, after the last page arrives.
+  if (!draining && !pending_plan_.isEmpty()) {
+    const auto prompt = std::find_if(messages_.rbegin(), messages_.rend(),
+      [](const auto& m) { return m.role == "user"; });
+    if (prompt != messages_.rend() && prompt->task_plan != pending_plan_) {
+      prompt->task_plan = std::move(pending_plan_);
+      planChanged = true;
+    }
+    pending_plan_.clear();
+  }
   status_ = cancelled ? QStringLiteral("cancelled") : draining ? QStringLiteral("running")
     : QString::fromStdString(snapshot.status);
   running_ = draining || status_ == "created" || status_ == "running" || status_ == "waiting_for_approval";
@@ -851,7 +873,7 @@ void controller::applySnapshot(run_snapshot snapshot) {
       messages_.push_back({ "system", text, finished, status_, {}, start });
     }
   }
-  if (!running_ || approval_ || previous != revision_ || before != messages_.size() ||
+  if (!running_ || approval_ || planChanged || previous != revision_ || before != messages_.size() ||
       (cancelled && oldStatus != status_))
     save();
   if (!running_ && !save_pending_ && model_change_pending_) {
@@ -863,7 +885,7 @@ void controller::applySnapshot(run_snapshot snapshot) {
   else if (running_ && !approval_)
     poll_timer_.start(draining ? 0 : 120);
   if (!running_ || before != messages_.size() || oldPartial != partial_ || oldStatus != status_ ||
-      approval_)
+      approval_ || planChanged)
     present();
 }
 

@@ -421,11 +421,50 @@ void prompt_suggestions_only_survive_the_current_turn() {
   require(ui.promptSuggestion().isEmpty(), "opt-out revived a pending suggestion");
 }
 
+void paged_plan_updates() {
+  auto host = std::make_shared<fake_backend>();
+  auto sessions =
+    std::make_shared<wuwe::runtime::session_manager>(std::make_shared<fake_session_store>());
+  wuwe::runtime::controller ui(host, sessions);
+  ui.setDraftPrompt("plan");
+  ui.submit();
+  QThreadPool::globalInstance()->waitForDone();
+  const auto id = host->submitted.run_id;
+  auto plan = [](const char* goal) {
+    return nlohmann::json { { "goal", goal },
+      { "steps",
+        { { { "title", "read" }, { "status", "running" } },
+          { { "title", "write" }, { "status", "pending" } } } } };
+  };
+  host->submit_callback({ .run_id = id,
+    .status = "running",
+    .revision = 1,
+    .has_more = true,
+    .events = { { .run_id = id, .sequence = 1, .type = "plan_updated", .data = plan("old") } } });
+  wait_for(std::chrono::milliseconds(30));
+  QThreadPool::globalInstance()->waitForDone();
+  require(bool(host->poll_callback) && sessions->active()->messages.front().task_plan.isEmpty(),
+    "intermediate recovery plan persisted");
+  host->poll_callback({ .run_id = id,
+    .status = "completed",
+    .revision = 2,
+    .events = { { .run_id = id, .sequence = 2, .type = "plan_updated", .data = plan("latest") },
+      { .run_id = "foreign", .sequence = 3, .type = "plan_updated", .data = plan("wrong") },
+      { .run_id = id,
+        .sequence = 4,
+        .type = "assistant_message",
+        .data = { { "content", "ok" } } } } });
+  process_events();
+  require(
+    sessions->active()->messages.front().task_plan.value("goal") == "latest", "latest plan lost");
+}
+
 void controller_tracks_run_and_event_cursor() {
   int argc = 1;
   char name[] = "runtime-tests";
   char* argv[] = { name, nullptr };
   QCoreApplication application(argc, argv);
+  paged_plan_updates();
   prompt_suggestions_only_survive_the_current_turn();
   permission_change_is_atomic();
   trusted_projects_reconnect_on_demand();
