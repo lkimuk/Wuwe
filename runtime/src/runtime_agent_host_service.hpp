@@ -63,6 +63,12 @@ public:
   agent_host_service(executor execute, std::shared_ptr<agent::runtime::agent_run_store> store);
   ~agent_host_service() override;
 
+  // Reconcile only the expected owner. A live worker or unavailable lease
+  // leaves the record nonterminal; callers must keep unread inputs reserved.
+  [[nodiscard]] static std::optional<agent::runtime::agent_run_record> recover_run(
+    const std::shared_ptr<agent::runtime::agent_run_store>& store,
+    const agent::core::agent_execution_context& expected);
+
   [[nodiscard]] agent::host::host_result<agent::host::run_submission> create_run(
     const agent::host::host_call_context&, const agent::host::create_run_request&) override;
   [[nodiscard]] agent::host::host_result<agent::host::run_view> get_run(
@@ -79,6 +85,8 @@ public:
 private:
   struct journal;
   struct pending_run {
+    // A completed future may survive until the next poll, but owns no lease.
+    std::weak_ptr<void> lease;
     std::future<void> future;
     std::stop_source stop;
   };
@@ -102,6 +110,7 @@ private:
   std::shared_ptr<agent::approval::approval_service> approvals_;
   agent_host_options config_;
   executor execute_;
+  std::shared_ptr<agent::runtime::agent_run_store> store_;
   std::shared_ptr<agent::runtime::agent_run_runtime> runtime_;
   mutable std::mutex mutex_;
   std::unordered_map<std::string, std::shared_ptr<journal>> journals_;

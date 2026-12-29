@@ -352,6 +352,46 @@ void domain_write_failure_stays_visible() {
     "terminal write failure lost after worker cleanup");
 }
 
+void peer_resumes_without_owner_polling(const std::shared_ptr<wuwe::agent::runtime::agent_run_store>& store,
+    const std::shared_ptr<wuwe::agent::runtime::agent_run_store>& peer_store) {
+  namespace ar = wuwe::agent::runtime;
+  using host = wuwe::runtime::agent_host_service;
+  using status = ar::agent_run_status;
+  using namespace std::chrono_literals;
+  auto tools = wuwe::compose_tool_providers(std::make_shared<test_tool_provider>());
+  auto approvals = std::make_shared<manual_approval>();
+  auto resumed = std::make_shared<fake_client>();
+  host first(std::make_shared<approval_client>(), tools, approvals, 4, store);
+  host peer(resumed, tools, approvals, 4, peer_store);
+  wuwe::agent::host::create_run_request request;
+  request.context.run_id = "handoff";
+  request.input = {{"prompt", "use the tool"}};
+  require(static_cast<bool>(first.create_run({}, request)), "handoff run not created");
+  // Only read the store: polling first would reap its future and mask a retained lease.
+  auto waiting = store->load("handoff");
+  for (int i = 0; i < 300 && waiting && !waiting->suspension; ++i) {
+    std::this_thread::sleep_for(5ms);
+    waiting = store->load("handoff");
+  }
+  require(waiting && waiting->suspension, "handoff did not suspend");
+  const auto token = waiting->suspension->approval_id;
+  const auto approved = peer.resolve_approval({},
+    {"handoff", waiting->revision, token, ar::approval_resolution::approved});
+  require(static_cast<bool>(approved), "peer could not resolve approval");
+  for (int i = 0; i < 300; ++i) {
+    const auto claim = peer.resume_run({}, {"handoff", approved.value_if()->revision, token});
+    if (claim) break;
+    require(claim.error_if()->code == wuwe::agent::host::host_error_code::unavailable,
+      "unexpected peer resume error");
+    std::this_thread::sleep_for(5ms);
+  }
+  require(resumed->wait_started(), "peer resume required polling the original Host");
+  const auto revision = store->load("handoff")->revision;
+  const auto stopped = peer.cancel_run({}, {"handoff", revision});
+  resumed->release();
+  require(stopped && stopped.value_if()->status == status::cancelled, "peer could not stop the resumed run");
+}
+
 void domain_execution_has_one_owner() {
   namespace ar = wuwe::agent::runtime;
   using host = wuwe::runtime::agent_host_service;
@@ -477,6 +517,14 @@ int main() {
   try {
     completed_journals_are_bounded();
     domain_execution_has_one_owner();
+    namespace ar = wuwe::agent::runtime;
+    auto memory = std::make_shared<ar::in_memory_agent_run_store>();
+    peer_resumes_without_owner_polling(memory, memory);
+    QTemporaryDir temp;
+    require(temp.isValid(), "Missing handoff directory");
+    const auto db = QFileInfo(temp.filePath("handoff.sqlite")).filesystemFilePath();
+    peer_resumes_without_owner_polling(std::make_shared<ar::sqlite_agent_run_store>(db),
+      std::make_shared<ar::sqlite_agent_run_store>(db));
     domain_write_failure_stays_visible();
     interrupted_worker_is_not_replayed();
     suggestions_are_run_local_and_transient();

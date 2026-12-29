@@ -60,6 +60,8 @@ public:
     };
   }
 
+  [[nodiscard]] const std::filesystem::path& database_path() const noexcept { return path_; }
+
   [[nodiscard]] int schema_version() const {
     std::scoped_lock lock(mutex_);
     return current_schema_version().value_or(0);

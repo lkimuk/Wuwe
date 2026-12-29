@@ -1,11 +1,15 @@
 #include "runtime_agent_host_service.hpp"
 #include "prompt_suggestion_client.hpp"
 #include "runtime_plan_policy.hpp"
-#include <iterator>
-
+#include <wuwe/agent/runtime/sqlite_agent_run_store.hpp>
+#include <QCryptographicHash>
+#include <QFileInfo>
+#include <QLockFile>
 #include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <utility>
 
@@ -16,6 +20,43 @@ namespace ar = agent::runtime;
 
 host::host_error make_error(host::host_error_code code, std::string message) {
   return { .code = code, .message = std::move(message) };
+}
+
+// A missing journal is not evidence of a crash: another Host or process
+// can own the same database. Lock a canonical path and an opaque per-run key.
+std::shared_ptr<void> acquire_worker(const std::shared_ptr<ar::agent_run_store>& store,
+    const std::string& id) {
+  if (const auto sqlite = std::dynamic_pointer_cast<ar::sqlite_agent_run_store>(store)) {
+    const auto path = QFileInfo(sqlite->database_path()).canonicalFilePath();
+    if (path.isEmpty()) return {};
+    const auto key = QCryptographicHash::hash(QByteArray::fromStdString(id), QCryptographicHash::Sha256).toHex();
+    auto lock = std::make_shared<QLockFile>(path + "." + QString::fromLatin1(key) + ".worker.lock");
+    lock->setStaleLockTime(0); // Long-running tools must never expire a live lease.
+    if (!lock->tryLock(0)) return {};
+    return lock;
+  }
+  // Process-local stores can be shared by multiple Host instances too.
+  static std::mutex mutex;
+  static std::map<std::pair<const void*, std::string>, std::weak_ptr<void>> owners;
+  std::scoped_lock guard(mutex);
+  std::erase_if(owners, [](const auto& pair) { return pair.second.expired(); });
+  auto& owner = owners[{store.get(), id}];
+  if (!owner.expired()) return {};
+  auto lease = std::make_shared<int>(0);
+  owner = lease;
+  return lease;
+}
+
+// std::async may retain the callable in its shared state until future.get().
+// Move the lease onto the worker stack so every exit (including suspension and
+// exceptions) releases it after the last store write, independently of reap().
+template<class Work>
+std::future<void> run_with_lease(std::shared_ptr<void> lease, Work work) {
+  return std::async(std::launch::async,
+    [lease = std::move(lease), work = std::move(work)]() mutable {
+      const auto ownership = std::move(lease);
+      work();
+    });
 }
 
 std::string event_type(llm_agent_event_type type) {
@@ -75,8 +116,8 @@ agent_host_service::agent_host_service(agent_host_options options, std::shared_p
   std::shared_ptr<ar::agent_run_store> store)
     : client_(std::move(client)), tools_(std::move(tools)), approvals_(std::move(approvals)),
       config_(std::move(options)),
-      runtime_(std::make_shared<ar::agent_run_runtime>(
-        store ? std::move(store) : std::make_shared<ar::in_memory_agent_run_store>())) {
+      store_(store ? std::move(store) : std::make_shared<ar::in_memory_agent_run_store>()),
+      runtime_(std::make_shared<ar::agent_run_runtime>(store_)) {
   if (tools_ && !tools_->validate_contract().empty())
     throw std::invalid_argument("Invalid tool contract");
   const auto max_tool_round_windows = config_.max_tool_round_windows;
@@ -154,7 +195,8 @@ struct agent_host_service::journal {
 };
 
 agent_host_service::agent_host_service(executor execute, std::shared_ptr<ar::agent_run_store> store)
-    : execute_(std::move(execute)), runtime_(std::make_shared<ar::agent_run_runtime>(std::move(store))) {
+    : execute_(std::move(execute)), store_(std::move(store)),
+      runtime_(std::make_shared<ar::agent_run_runtime>(store_)) {
   if (!execute_)
     throw std::invalid_argument("Missing domain executor");
 }
@@ -247,6 +289,8 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
     previous->second.future.wait();
     pending_.erase(previous);
   }
+  auto lease = acquire_worker(store_, id);
+  if (!lease) return submission_result::failure(make_error(code::unavailable, "Run worker lease unavailable"));
   const auto saved = revision ? runtime_->get(id) : std::nullopt;
   if (revision && (!saved || saved->revision != revision))
     return submission_result::failure(make_error(code::conflict, "Run changed before resume"));
@@ -264,6 +308,7 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   auto runner = run_tools ? llm_agent_runner(provider, run_tools, rounds)
                           : llm_agent_runner(provider, rounds);
   auto& worker = pending_[id];
+  worker.lease = lease;
   llm_agent_run_options options;
   options.context = std::move(context);
   options.stop_token = worker.stop.get_token();
@@ -347,7 +392,7 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
     log->events.push_back(std::move(event));
   };
   try {
-    worker.future = std::async(std::launch::async,
+    worker.future = run_with_lease(std::move(lease),
       [runner = std::move(runner),
         options = std::move(options),
         runtime = runtime_,
@@ -400,6 +445,8 @@ submission_result agent_host_service::create_run(
   if (execute_) {
     reap();
     const auto id = context.run_id;
+    auto lease = acquire_worker(store_, id);
+    if (!lease) return submission_result::failure(make_error(code::unavailable, "Run worker lease unavailable"));
     const auto record = runtime_->start(context);
     const auto started = runtime_->transition(id, record.revision, status::running, "run_started");
     if (!started)
@@ -408,7 +455,8 @@ submission_result agent_host_service::create_run(
       auto log = journals_[id] = std::make_shared<journal>();
       log->collect(*runtime_, id);
       auto& worker = pending_[id];
-      worker.future = std::async(std::launch::async,
+      worker.lease = lease;
+      worker.future = run_with_lease(std::move(lease),
         [runtime = runtime_, log, execute = execute_, stop = worker.stop.get_token(),
           revision = started.revision, id, job = host::create_run_request{
             .context = std::move(context), .input = request.input, .metadata = request.metadata }] {
@@ -486,6 +534,25 @@ submission_result agent_host_service::create_run(
   return launch(std::move(context), std::move(model), 0, {}, prompt_suggestions_requested(request));
 }
 
+std::optional<ar::agent_run_record> agent_host_service::recover_run(
+    const std::shared_ptr<ar::agent_run_store>& store, const agent::core::agent_execution_context& expected) {
+  ar::agent_run_runtime runtime(store);
+  auto record = runtime.get(expected.run_id);
+  if (!record || record->context.application_id != expected.application_id ||
+      record->context.conversation_id != expected.conversation_id || record->context.agent_id != expected.agent_id ||
+      record->context.user_id != expected.user_id || record->context.tenant_id != expected.tenant_id ||
+      record->context.workspace_id != expected.workspace_id) return {};
+  if (record->status != status::created && record->status != status::running) return record;
+  if (!std::dynamic_pointer_cast<ar::sqlite_agent_run_store>(store) &&
+      store->capabilities().coordination_scope != ar::run_store_coordination_scope::process_local) return record;
+  const auto lease = acquire_worker(store, record->id);
+  if (!lease) return record;
+  // The revision check protects a concurrent status change. Input writes have
+  // their own generation and are merged by the terminal store transaction.
+  (void)runtime.cancel(record->id, record->revision, "Interrupted by restart; no actions replayed.");
+  return runtime.get(record->id);
+}
+
 host::host_result<host::run_view> agent_host_service::get_run(
   const host::host_call_context&, const host::get_run_request& request) {
   std::scoped_lock lock(mutex_);
@@ -495,13 +562,11 @@ host::host_result<host::run_view> agent_host_service::get_run(
   auto record = runtime_->get(request.run_id);
   if (!record)
     return host::host_result<host::run_view>::failure(make_error(code::not_found, "Run not found"));
-  // This desktop owns its store exclusively. A run without a worker after
-  // restart cannot safely replay model calls or already-dispatched tools.
   if (!journals_.contains(request.run_id)) {
     if (record->status == status::created || record->status == status::running) {
-      runtime_->cancel(
-        record->id, record->revision, "Interrupted by restart; no actions replayed.");
-      record = runtime_->get(request.run_id);
+      record = recover_run(store_, record->context);
+      if (!record) return host::host_result<host::run_view>::failure(make_error(code::not_found, "Run not found"));
+      if (!ar::terminal(record->status)) return view(*record);
     }
     // Looking up a historical result does not subscribe to its event stream.
     if (!ar::terminal(record->status)) journals_[request.run_id] = std::make_shared<journal>();
