@@ -2159,6 +2159,7 @@ private:
         { "run_id", options.context.run_id },
         { "trace_id", options.context.trace_id },
         { "tool_call_id", invocation.call_id },
+        { "tool_name", invocation.descriptor.name },
         { "tool_version", invocation.descriptor.version },
         { "side_effect", agent::tools::to_string(invocation.descriptor.side_effect) },
       });
