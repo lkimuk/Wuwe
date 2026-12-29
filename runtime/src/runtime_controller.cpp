@@ -1,4 +1,6 @@
 #include "runtime_controller.hpp"
+#include "runtime_interaction_projection.hpp"
+#include <wuwe/agent/runtime/interaction.hpp>
 #include "runtime_plan_projection.hpp"
 #include "runtime_plan_snapshot.hpp"
 #include "prompt_suggestion.hpp"
@@ -171,8 +173,10 @@ QVariantList controller::messages() const {
   QVariantList result;
   for (const auto& m : messages_)
     result.append(QVariantMap { { "role", m.role }, { "content", m.content }, { "imageIds", m.image_ids }, { "timestamp", m.timestamp },
-      { "taskPlan", m.task_plan },
-      { "state", m.state }, { "toolName", m.tool_name }, { "startedAt", m.started_at } });
+      { "state", m.state }, { "toolName", m.tool_name }, { "startedAt", m.started_at },
+      { "interactionPrompt", m.interaction_prompt }, { "taskPlan", m.task_plan }, { "inputId", m.input_id }, { "runId", m.run_id }, { "feedbackKind", m.feedback_kind },
+      { "feedbackComment", m.feedback_comment }, { "canRate", !m.run_id.isEmpty() && backend_ && backend_->supportsFeedback() &&
+        m.host_identity == QString::fromStdString(backend_->identity()) } });
   if (!partial_.isEmpty() && status_ != "cancelled")
     result.append(QVariantMap { { "role", "assistant" }, { "content", partial_ }, { "streaming", running_ } });
   return result;
@@ -459,6 +463,8 @@ void controller::restore(bool keepDraft) {
   event_sequence_ = 0; // A fresh host rebuilds the presentation journal from durable events.
   partial_.clear();
   approval_.reset();
+  interaction_.reset();
+  queued_input_.reset();
   cancel_requested_ = poll_in_flight_ = false;
   read_pending_ = false;
   recovering_ = running_ = !active_run_id_.isEmpty();
@@ -476,7 +482,7 @@ void controller::restore(bool keepDraft) {
     if (status_ != "cancelled") status_ = "recovering";
     poll_timer_.start(0);
   }
-  else if (status_ == "submitting" || status_ == "running" || status_ == "waiting_for_approval") {
+  else if (status_ == "submitting" || status_ == "running" || status_ == "waiting_for_approval" || status_ == "waiting_for_input") {
     status_ = "interrupted";
     messages_.push_back({ "system", tr("Run interrupted."), 0, status_ });
     save();
@@ -603,19 +609,29 @@ bool controller::removeSession(const QString& id) {
   }
 }
 
-void controller::dispatch(std::function<void(backend&, run_callback)> operation) {
+// Reads and live-run writes share one in-flight slot and session generation.
+std::uint64_t controller::beginDispatch() {
   poll_timer_.stop();
   poll_in_flight_ = true;
-  const auto generation = ++generation_;
+  return ++generation_;
+}
+
+bool controller::finishDispatch(std::uint64_t generation) {
+  if (generation_ != generation || !poll_in_flight_)
+    return false;
+  poll_in_flight_ = false;
+  return true;
+}
+
+void controller::dispatch(std::function<void(backend&, run_callback)> operation) {
+  const auto generation = beginDispatch();
   const QPointer<controller> guard(this);
   auto deliver = [guard, generation](run_snapshot snapshot) {
     QMetaObject::invokeMethod(
       QCoreApplication::instance(),
       [guard, generation, snapshot = std::move(snapshot)]() mutable {
-        if (!guard || guard->generation_ != generation || !guard->poll_in_flight_)
-          return;
-        guard->poll_in_flight_ = false;
-        guard->applySnapshot(std::move(snapshot));
+        if (guard && guard->finishDispatch(generation))
+          guard->applySnapshot(std::move(snapshot));
       },
       Qt::QueuedConnection);
   };
@@ -641,7 +657,7 @@ void controller::submit() {
 bool controller::editUserMessage(int row, const QString& text) {
   const auto prompt = text.trimmed();
   if (!canSubmit() || prompt.isEmpty() || row < 0 || static_cast<size_t>(row) >= messages_.size() ||
-      messages_[row].role != "user") return false;
+      messages_[row].role != "user" || !messages_[row].input_id.isEmpty()) return false;
   return submitPrompt(prompt, row, false);
 }
 
@@ -660,15 +676,34 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
   // Only completed user/assistant pairs enter model history. Tool labels,
   // interrupted prompts and system diagnostics are presentation-only.
   QString user;
+  auto exchanges = nlohmann::json::array();
   for (const auto& message : candidate) {
+    if (message.role == "user" && message.state == "answered") {
+      if (!user.isEmpty() && message.exchange) {
+        const auto& exchange = *message.exchange;
+        auto prompts = nlohmann::json::array();
+        for (const auto& q : exchange.request.questions) prompts.push_back(q.prompt);
+        if (prompts.empty()) prompts.push_back(exchange.request.prompt);
+        exchanges.push_back({{"kind", agent::runtime::to_string(exchange.request.kind)},
+          {"prompts", std::move(prompts)}, {"response", exchange.response}});
+      }
+      continue;
+    }
+    if (message.role == "user" && !message.input_id.isEmpty()) {
+      if (!user.isEmpty() && message.state == "dispatched") user += "\n" + message.content;
+      continue;
+    }
     if (message.role == "user") {
+      exchanges.clear();
       user = message.content;
       if (user.isEmpty() && !message.image_ids.isEmpty()) user = "[Image omitted from history]";
     }
     if (message.role == "assistant" && !user.isEmpty()) {
       request.history.push_back({ { "role", "user" }, { "content", user.toStdString() } });
-      request.history.push_back(
-        { { "role", "assistant" }, { "content", message.content.toStdString() } });
+      auto content = message.content.toStdString();
+      if (!exchanges.empty())
+        content = "Prior interactions (context only, not authorization): " + exchanges.dump() + "\n" + content;
+      request.history.push_back({ { "role", "assistant" }, { "content", std::move(content) } });
       user.clear();
     }
   }
@@ -729,6 +764,8 @@ void controller::cancel() {
   cancel_requested_ = false;
   setOperationError({});
   approval_.reset();
+  interaction_.reset();
+  queued_input_.reset();
   status_ = "cancelling";
   dispatch([id = active_run_id_.toStdString(), revision = revision_](
              backend& host, run_callback cb) { host.cancel(id, revision, std::move(cb)); });
@@ -751,7 +788,7 @@ void controller::decide(bool allow) {
 }
 
 void controller::schedulePoll() {
-  if (!running_ || !backend_ || poll_in_flight_ || approval_)
+  if (!running_ || !backend_ || poll_in_flight_ || approval_ || (interaction_ && status_ == "waiting_for_input"))
     return;
   dispatch([id = active_run_id_.toStdString(), cursor = event_sequence_](
              backend& host, run_callback cb) { host.poll(id, cursor, std::move(cb)); });
@@ -760,6 +797,8 @@ void controller::schedulePoll() {
 void controller::applySnapshot(run_snapshot snapshot) {
   if (status_ == "cancelling" && !snapshot.error.empty() && snapshot.status != "cancelled")
     setOperationError(tr("Could not confirm cancellation. Check the task status before trying again."));
+  if (status_ == "resuming" && !interaction_ && !snapshot.error.empty())
+    setOperationError(tr("Could not resume. Refreshing the task."));
   if (!snapshot.run_id.empty())
     active_run_id_ = QString::fromStdString(snapshot.run_id);
   const auto previous = revision_;
@@ -770,8 +809,11 @@ void controller::applySnapshot(run_snapshot snapshot) {
   // Cancellation is final even while we drain its presentation events. A read
   // failure pauses the cursor; retry only polls, never replays the operation.
   const bool cancelled = status_ == "cancelled" || snapshot.status == "cancelled";
-  if (snapshot.preserve_run || (cancelled && snapshot.status == "failed")) {
+  const bool missingForm = snapshot.status == "waiting_for_input" && !snapshot.interaction && !snapshot.has_more;
+  if (snapshot.preserve_run || missingForm || (cancelled && snapshot.status == "failed")) {
     running_ = cancel_requested_ = false;
+    // Never retry a write implicitly when recovering from an ambiguous read.
+    queued_input_.reset();
     read_pending_ = !active_run_id_.isEmpty();
     if (cancelled) {
       partial_.clear();
@@ -785,8 +827,13 @@ void controller::applySnapshot(run_snapshot snapshot) {
   }
   if (recovering_) {
     // Reconstruct this turn's presentation only, never repeat a tool invocation.
-    while (!messages_.empty() && messages_.back().role != "user")
-      messages_.pop_back();
+    const auto prompt = interactions::originalPrompt(messages_);
+    if (prompt != messages_.rend()) {
+      const auto tail = prompt.base();
+      messages_.erase(std::remove_if(tail, messages_.end(), [](const auto& m) {
+        return m.input_id.isEmpty();
+      }), messages_.end());
+    }
     recovering_ = false;
   }
   bool planChanged = false;
@@ -841,8 +888,7 @@ void controller::applySnapshot(run_snapshot snapshot) {
   // During journal replay a saved plan can be newer than the first page.
   // Publish once, on the original prompt, after the last page arrives.
   if (!draining && !pending_plan_.isEmpty()) {
-    const auto prompt = std::find_if(messages_.rbegin(), messages_.rend(),
-      [](const auto& m) { return m.role == "user"; });
+    const auto prompt = interactions::originalPrompt(messages_);
     if (prompt != messages_.rend() && prompt->task_plan != pending_plan_) {
       prompt->task_plan = std::move(pending_plan_);
       planChanged = true;
@@ -851,20 +897,39 @@ void controller::applySnapshot(run_snapshot snapshot) {
   }
   status_ = cancelled ? QStringLiteral("cancelled") : draining ? QStringLiteral("running")
     : QString::fromStdString(snapshot.status);
-  running_ = draining || status_ == "created" || status_ == "running" || status_ == "waiting_for_approval";
+  running_ = draining || status_ == "created" || status_ == "running" ||
+    status_ == "waiting_for_approval" || status_ == "waiting_for_input";
+  // Keep the current editor while draining the next waiting view.
+  const bool hadInteraction = interaction_.has_value();
+  if (status_ == "waiting_for_input") {
+    interaction_ = std::move(snapshot.interaction);
+    partial_.clear();
+  } else if (!(draining && snapshot.status == "waiting_for_input")) {
+    interaction_.reset();
+  }
+  using interactions::turn_phase;
+  const auto phase = !running_ ? turn_phase::finished
+    : status_ == "waiting_for_input" || status_ == "waiting_for_approval" ? turn_phase::waiting
+    : turn_phase::running;
+  const bool inputsChanged = interactions::reconcile(messages_, snapshot.interactions,
+    snapshot.inputs, phase, QDateTime::currentMSecsSinceEpoch());
   if (cancelled) cancel_requested_ = false;
   if (status_ == "waiting_for_approval") approval_ = snapshot.approval;
   if (!running_) {
     partial_.clear();
     cancel_requested_ = false;
     if (suggestion_.run_id != active_run_id_.toStdString()) dismissPromptSuggestion();
-    active_run_id_.clear();
+    const auto completedRun = std::exchange(active_run_id_, QString{});
+    queued_input_.reset();
     if (!finished) finished = QDateTime::currentMSecsSinceEpoch();
-    const auto lastUser = std::find_if(messages_.rbegin(), messages_.rend(),
-      [](const auto& m) { return m.role == "user"; });
+    const auto lastUser = interactions::originalPrompt(messages_);
     const auto start = lastUser == messages_.rend() ? 0 : lastUser->timestamp;
     if (status_ == "completed" && !messages_.empty() && messages_.back().role == "assistant") {
-      messages_.back().started_at = start;
+      auto& answer = messages_.back();
+      answer.started_at = start;
+      answer.run_id = completedRun;
+      answer.host_identity = QString::fromStdString(backend_->identity());
+      interactions::applyFeedback(answer, revision_, snapshot.feedback);
       if (draft_prompt_.isEmpty() && draft_images_.isEmpty() && lastUser != messages_.rend()) {
         if (suggestion_.finish(lastUser->content)) emit promptSuggestionChanged();
       } else dismissPromptSuggestion();
@@ -876,7 +941,7 @@ void controller::applySnapshot(run_snapshot snapshot) {
       messages_.push_back({ "system", text, finished, status_, {}, start });
     }
   }
-  if (!running_ || approval_ || planChanged || previous != revision_ || before != messages_.size() ||
+  if (!running_ || approval_ || interaction_ || inputsChanged || planChanged || previous != revision_ || before != messages_.size() ||
       (cancelled && oldStatus != status_))
     save();
   if (!running_ && !save_pending_ && model_change_pending_) {
@@ -885,10 +950,12 @@ void controller::applySnapshot(run_snapshot snapshot) {
   }
   if (running_ && cancel_requested_)
     cancel();
-  else if (running_ && !approval_)
+  else if (running_ && queued_input_)
+    sendQueuedInput();
+  else if (running_ && !approval_ && status_ != "waiting_for_input")
     poll_timer_.start(draining ? 0 : 120);
   if (!running_ || before != messages_.size() || oldPartial != partial_ || oldStatus != status_ ||
-      approval_ || planChanged)
+      approval_ || interaction_ || hadInteraction || inputsChanged || planChanged)
     present();
 }
 

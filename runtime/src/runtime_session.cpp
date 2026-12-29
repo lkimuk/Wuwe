@@ -1,4 +1,5 @@
 #include "runtime_session.hpp"
+#include <wuwe/agent/runtime/interaction.hpp>
 #include "runtime_plan_projection.hpp"
 
 #include <QDir>
@@ -30,7 +31,22 @@ QJsonObject toJson(const session_record& session) {
     if (!message.tool_name.isEmpty()) item.insert("toolName", message.tool_name);
     if (message.started_at > 0) item.insert("startedAt", message.started_at);
     if (!message.image_ids.isEmpty()) item.insert("imageIds", QJsonArray::fromStringList(message.image_ids));
+    if (!message.input_id.isEmpty()) item.insert("inputId", message.input_id);
+    if (!message.interaction_prompt.isEmpty()) item.insert("interactionPrompt", message.interaction_prompt);
+    if (message.exchange) {
+      const auto bytes = QByteArray::fromStdString(nlohmann::json(*message.exchange).dump());
+      item.insert("interactionExchange", QJsonDocument::fromJson(bytes).object());
+    }
     if (!message.task_plan.isEmpty()) item.insert("taskPlan", QJsonObject::fromVariantMap(message.task_plan));
+    if (!message.run_id.isEmpty()) {
+      item.insert("runId", message.run_id);
+      item.insert("hostIdentity", message.host_identity);
+      item.insert("runRevision", QString::number(message.run_revision));
+      if (!message.feedback_kind.isEmpty()) {
+        item.insert("feedbackKind", message.feedback_kind);
+        item.insert("feedbackComment", message.feedback_comment);
+      }
+    }
     messages.append(item);
   }
   QJsonObject object {
@@ -88,8 +104,31 @@ session_record fromJson(const QJsonObject& object) {
       .started_at = message.value("startedAt").toInteger(),
     });
     auto& row = session.messages.back();
+    row.input_id = message.value("inputId").toString();
+    if (row.role == "user" && row.state == "answered") {
+      row.interaction_prompt = message.value("interactionPrompt").toString();
+      if (message.value("interactionExchange").isObject()) {
+        const auto bytes = QJsonDocument(message.value("interactionExchange").toObject()).toJson(QJsonDocument::Compact);
+        try {
+          auto exchange = nlohmann::json::parse(bytes.toStdString()).get<agent::runtime::interaction_exchange>();
+          if (row.input_id == "interaction:" + QString::fromStdString(exchange.request.id))
+            row.exchange = std::move(exchange);
+        } catch (const nlohmann::json::exception&) {
+          // Invalid optional context never becomes a user instruction.
+        } catch (const std::invalid_argument&) {
+          // Keep display history even if an older record cannot be decoded.
+        }
+      }
+    }
+    if (row.role == "assistant") {
+      row.run_id = message.value("runId").toString();
+      row.host_identity = message.value("hostIdentity").toString();
+      row.run_revision = message.value("runRevision").toString().toULongLong();
+      row.feedback_kind = message.value("feedbackKind").toString();
+      row.feedback_comment = message.value("feedbackComment").toString();
+    }
     if (row.role == "user") {
-      if (message.value("taskPlan").isObject()) {
+      if (row.input_id.isEmpty() && message.value("taskPlan").isObject()) {
         row.task_plan = plans::project(message.value("taskPlan").toObject());
       }
       static const QRegularExpression validId(QStringLiteral("^[a-f0-9]{32}$"));

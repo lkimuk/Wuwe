@@ -2,6 +2,7 @@
 #define WUWE_RUNTIME_SESSION_HPP
 
 #include "workspace_permissions.hpp"
+#include <wuwe/agent/runtime/interaction_types.hpp>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -22,6 +23,14 @@ struct session_message {
   QString tool_name;
   qint64 started_at {};
   QStringList image_ids; // Opaque local attachment IDs, never source paths or bytes.
+  QString input_id; // A queued steering message or an answered interaction.
+  QString run_id;   // Final answers retain their target independently of the current chat turn.
+  QString host_identity;
+  std::uint64_t run_revision {};
+  QString feedback_kind;
+  QString feedback_comment;
+  QString interaction_prompt; // Display only; never promoted into a user instruction.
+  std::optional<agent::runtime::interaction_exchange> exchange; // Public decisions only, never a continuation.
   QVariantMap task_plan; // Public snapshot on the original prompt, never part of model history.
 };
 

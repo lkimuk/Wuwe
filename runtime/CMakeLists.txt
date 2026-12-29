@@ -19,6 +19,7 @@ add_library(wuwe_runtime_core STATIC
     src/workspace_git.cpp src/workspace_git.hpp
     src/workspace_environment.cpp src/workspace_environment.hpp
     src/workspace_permissions.cpp src/workspace_permissions.hpp
+    src/runtime_interactions.cpp src/runtime_interaction_projection.cpp src/runtime_interaction_projection.hpp
     src/runtime_plan.cpp src/runtime_plan.hpp src/runtime_plan_snapshot.hpp
     src/runtime_plan_projection.cpp src/runtime_plan_projection.hpp
     src/runtime_plan_policy.cpp src/runtime_plan_policy.hpp
@@ -185,6 +186,10 @@ if(WUWE_RUNTIME_BUILD_TESTS)
     runtime_test(backend runtime_backend_tests)
     runtime_test(agent_host runtime_agent_host_service_tests)
     runtime_test(steering runtime_steering_tests)
+    runtime_test(interaction runtime_interaction_tests)
+    if(MSVC)
+        target_compile_options(wuwe_runtime_interaction_tests PRIVATE /utf-8 /bigobj)
+    endif()
     runtime_test(session runtime_session_tests)
     runtime_test(session_migration runtime_session_migration_tests)
 endif()

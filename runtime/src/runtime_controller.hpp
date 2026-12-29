@@ -32,6 +32,9 @@ class controller final : public QObject {
   Q_PROPERTY(bool savePending READ savePending NOTIFY savePendingChanged)
   Q_PROPERTY(bool readPending READ readPending NOTIFY statusChanged)
   Q_PROPERTY(bool canSubmit READ canSubmit NOTIFY statusChanged)
+  Q_PROPERTY(QVariantMap interaction READ interaction NOTIFY statusChanged)
+  Q_PROPERTY(bool canSteer READ canSteer NOTIFY statusChanged)
+  Q_PROPERTY(bool savingFeedback READ savingFeedback NOTIFY feedbackChanged)
   Q_PROPERTY(QString approvalText READ approvalText NOTIFY statusChanged)
   Q_PROPERTY(bool approved READ approved NOTIFY statusChanged)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -89,6 +92,13 @@ public:
   bool canSubmit() const {
     return !save_pending_ && backend_ && !running_ && active_run_id_.isEmpty();
   }
+  QVariantMap interaction() const;
+  bool canSteer() const;
+  bool savingFeedback() const { return saving_feedback_; }
+  Q_INVOKABLE void respond(const QString& interactionId, const QVariantMap& response);
+  Q_INVOKABLE void steer();
+  Q_INVOKABLE void loadFeedback(int row, const QString& runId, bool useCorrection = false);
+  Q_INVOKABLE void rate(int row, const QString& runId, const QString& kind, const QString& comment);
   QString approvalText() const;
   bool approved() const;
   Q_INVOKABLE void decide(bool allow);
@@ -100,6 +110,10 @@ public:
   Q_INVOKABLE bool removeSession(const QString& id);
 
 signals:
+  void feedbackChanged();
+  void feedbackSaved();
+  void feedbackReady(int row, const QString& runId, const QString& kind, const QString& comment);
+  void feedbackConflict(const QString& kind, const QString& comment);
   void gitBranchChanged();
   void gitBranchesReady(const QStringList& branches, bool ok);
   void draftPromptChanged();
@@ -125,9 +139,22 @@ private:
   bool submitPrompt(const QString& prompt, std::size_t keep, bool clearDraft);
   bool save_pending_ {};
   bool read_pending_ {};
+  std::uint64_t beginDispatch();
+  bool finishDispatch(std::uint64_t generation);
   void dispatch(std::function<void(backend&, run_callback)> operation);
+  template<class Submit, class Apply>
+  void dispatchWrite(Submit submit, Apply apply);
   void applySnapshot(run_snapshot snapshot);
   void schedulePoll();
+  void sendQueuedInput();
+  std::optional<agent::runtime::interaction_request> interaction_;
+  std::optional<agent::host::steer_run_request> queued_input_;
+  void syncFeedback(int row, const QString& runId, std::optional<agent::runtime::human_feedback> change,
+    bool useCorrection);
+  void applyFeedbackResult(int row, const QString& runId, std::uint64_t revision,
+    const std::optional<agent::runtime::human_feedback>& change,
+    const std::optional<feedback_state>& current, bool useCorrection);
+  bool saving_feedback_ {};
 
   workspace_git git_;
   workspace_factory factory_;
