@@ -1544,6 +1544,10 @@
         <source>Run cancelled.</source>
         <translation>运行已取消。</translation>
     </message>
+    <message>
+        <source>Could not confirm cancellation. Check the task status before trying again.</source>
+        <translation>无法确认任务是否已停止。请检查任务状态后再试。</translation>
+    </message>
 </context>
 <context>
     <name>wuwe::runtime::desktop_settings</name>

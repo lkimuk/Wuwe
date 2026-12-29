@@ -525,6 +525,13 @@ void controller_tracks_run_and_event_cursor() {
   QThreadPool::globalInstance()->waitForDone();
   require(backend->cancelled_id == "run-2" && backend->cancelled_revision == 7,
     "cancel should use the current run revision");
+  backend->cancel_callback({ .run_id = "run-2", .status = "running", .error = "unavailable" });
+  process_events();
+  require(controller.running() && !controller.operationError().isEmpty(),
+    "unconfirmed Stop should be visible without closing the run");
+  controller.cancel();
+  QThreadPool::globalInstance()->waitForDone();
+  require(controller.operationError().isEmpty(), "explicit retry kept the previous Stop error");
   backend->cancel_callback({ .run_id = "run-2", .status = "cancelled", .revision = 8 });
   wait_for(std::chrono::milliseconds(1));
   require(!controller.running() && controller.status() == "cancelled",

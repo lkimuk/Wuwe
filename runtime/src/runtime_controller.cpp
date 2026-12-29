@@ -727,6 +727,7 @@ void controller::cancel() {
     return;
   }
   cancel_requested_ = false;
+  setOperationError({});
   approval_.reset();
   status_ = "cancelling";
   dispatch([id = active_run_id_.toStdString(), revision = revision_](
@@ -757,6 +758,8 @@ void controller::schedulePoll() {
 }
 
 void controller::applySnapshot(run_snapshot snapshot) {
+  if (status_ == "cancelling" && !snapshot.error.empty() && snapshot.status != "cancelled")
+    setOperationError(tr("Could not confirm cancellation. Check the task status before trying again."));
   if (!snapshot.run_id.empty())
     active_run_id_ = QString::fromStdString(snapshot.run_id);
   const auto previous = revision_;

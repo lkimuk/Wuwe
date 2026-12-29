@@ -153,26 +153,36 @@ void host_backend::cancel(
   const std::string& run_id, std::uint64_t expected_revision, run_callback callback) {
   if (!callback)
     return;
-  const auto result =
-    service_->cancel_run({ .request_id = next_id("request"), .idempotency_key = next_id("cancel") },
-      {
-        .run_id = run_id,
-        .expected_revision = expected_revision,
-        .reason = "cancelled by desktop operator",
-      });
-  if (!result) {
-    callback({ .run_id = run_id,
-      .status = "running",
-      .error = "Run changed. Refreshing before cancellation." });
-    return;
+  // A tool can advance the revision between the last UI poll and Stop. Keep
+  // the intent on this worker, but never replay an ambiguous failed write.
+  constexpr int max_attempts = 3;
+  for (int attempt = 0; attempt < max_attempts; ++attempt) {
+    const auto result = service_->cancel_run(
+      { .request_id = next_id("request"), .idempotency_key = next_id("cancel") },
+      { run_id, expected_revision, "cancelled by desktop operator" });
+    if (result) {
+      auto snapshot = submission_snapshot(*result.value_if(), {});
+      snapshot.drain_events = true;
+      callback(std::move(snapshot));
+      return;
+    }
+    if (result.error_if()->code != agent::host::host_error_code::conflict)
+      break;
+    const auto current = service_->get_run({ .request_id = next_id("request") }, { run_id });
+    if (!current || current.value_if()->run_id != run_id)
+      break;
+    const auto& view = *current.value_if();
+    if (agent::runtime::terminal(view.status)) {
+      // Completion won. Drain the journal instead of overwriting the result.
+      callback({ .run_id = run_id, .status = agent::runtime::to_string(view.status),
+        .revision = view.revision, .drain_events = true });
+      return;
+    }
+    if (view.revision <= expected_revision)
+      break;
+    expected_revision = view.revision;
   }
-  if (result.value_if()->status != agent::runtime::agent_run_status::cancelled)
-    callback({ .run_id = run_id, .status = "running" });
-  else {
-    auto snapshot = submission_snapshot(*result.value_if(), {});
-    snapshot.drain_events = true;
-    callback(std::move(snapshot));
-  }
+  callback({ .run_id = run_id, .status = "running", .error = "Cancellation not confirmed" });
 }
 
 void unavailable_backend::submit(run_request, run_callback callback) {

@@ -12,7 +12,8 @@ namespace runtime = wuwe::agent::runtime;
 
 class recording_service final : public host::agent_host_service {
 public:
-  bool fail_read {}, fail_events {};
+  bool fail_read {}, fail_events {}, cancelled {}, complete_on_conflict {}, unavailable {};
+  int conflicts {};
   int create_calls {};
   int get_calls {};
   int cancel_calls {};
@@ -39,7 +40,8 @@ public:
       .revision = revision,
       .status = runtime::agent_run_status::running,
     };
-    if (cancel_calls) view.status = runtime::agent_run_status::cancelled;
+    if (cancelled) view.status = runtime::agent_run_status::cancelled;
+    else if (complete_on_conflict && cancel_calls) view.status = runtime::agent_run_status::completed;
     view.context.conversation_id = "conversation-host";
     return host::host_result<host::run_view>::success(std::move(view));
   }
@@ -47,6 +49,12 @@ public:
   host::host_result<host::run_submission> cancel_run(
     const host::host_call_context&, const host::cancel_run_request& request) override {
     ++cancel_calls;
+    if (unavailable)
+      return host::host_result<host::run_submission>::failure({.code = host::host_error_code::unavailable});
+    if (cancel_calls <= conflicts) ++revision;
+    if (request.expected_revision != revision)
+      return host::host_result<host::run_submission>::failure({.code = host::host_error_code::conflict});
+    cancelled = true;
     return host::host_result<host::run_submission>::success({
       .run_id = request.run_id,
       .revision = ++revision,
@@ -89,6 +97,43 @@ public:
 void require(bool condition, const char* message) {
   if (!condition)
     throw std::runtime_error(message);
+}
+
+void cancellation_retries_only_revision_conflicts() {
+  const auto service = std::make_shared<recording_service>();
+  wuwe::runtime::host_backend backend(service, {});
+  auto stop = [&] {
+    service->cancel_calls = service->get_calls = 0;
+    service->cancelled = false;
+    int callbacks = 0;
+    wuwe::runtime::run_snapshot snapshot;
+    backend.cancel("run", service->revision, [&](auto value) {
+      ++callbacks;
+      snapshot = std::move(value);
+    });
+    require(callbacks == 1, "Stop must deliver exactly one response");
+    return snapshot;
+  };
+  service->conflicts = 2;
+  auto result = stop();
+  require(service->cancel_calls == 3 && service->get_calls == 2 && result.status == "cancelled" &&
+    result.drain_events && result.revision == service->revision, "Stop lost a refreshed revision");
+  service->conflicts = 10;
+  result = stop();
+  require(service->cancel_calls == 3 && !result.error.empty() && !service->cancelled,
+    "unbounded retry or false cancellation");
+  service->complete_on_conflict = true;
+  result = stop();
+  require(service->cancel_calls == 1 && result.status == "completed" && result.drain_events && !service->cancelled,
+    "Stop overwrote concurrent completion");
+  service->complete_on_conflict = false;
+  service->fail_read = true;
+  result = stop();
+  require(service->cancel_calls == 1 && !result.error.empty(), "retried after failed refresh");
+  service->unavailable = true;
+  result = stop();
+  require(service->cancel_calls == 1 && !service->get_calls && !result.error.empty(),
+    "retried a non-conflict error");
 }
 
 void host_backend_uses_typed_host_contract() {
@@ -134,6 +179,7 @@ int main() {
     char name[] = "runtime-backend-tests";
     char* argv[] = { name, nullptr };
     QCoreApplication application(argc, argv);
+    cancellation_retries_only_revision_conflicts();
     host_backend_uses_typed_host_contract();
     return 0;
   }
