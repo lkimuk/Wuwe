@@ -47,6 +47,10 @@ void host_backend::submit(run_request request, run_callback callback) {
   context.run_id = request.run_id.empty() ? next_id("run") : request.run_id;
   context.request_id = next_id("request");
   context.conversation_id = std::move(request.conversation_id);
+  // Snapshot trusted desktop policy in the durable context, not in the model
+  // prompt or tool arguments. Resume uses the original run's context.
+  if (!context.workspace_id.empty() && request.permission_mode)
+    context.metadata[workspace_mode_key] = *request.permission_mode == workspace_mode::automatic ? auto_commands_mode : "manual";
   const auto conversation_id = context.conversation_id;
   agent::host::create_run_request host_request {
     .context = std::move(context),

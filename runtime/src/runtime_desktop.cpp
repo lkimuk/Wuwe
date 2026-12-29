@@ -59,6 +59,13 @@ std::shared_ptr<backend> desktop_backend(const QString& directory, const QString
 std::shared_ptr<backend> configured_backend(const provider_settings& settings, const QString& directory,
   const QString& workspace, bool execution, const extension_registry* extensions,
   agent::skills::skill_registry* skills) {
+  return configured_backend(settings, directory, workspace,
+    execution ? workspace_catalog::legacy_commands : workspace_catalog::legacy_files, extensions, skills);
+}
+
+std::shared_ptr<backend> configured_backend(const provider_settings& settings, const QString& directory,
+  const QString& workspace, workspace_catalog catalog, const extension_registry* extensions,
+  agent::skills::skill_registry* skills) {
   if (!settings.validationError().isEmpty()) return std::make_shared<unavailable_backend>();
   const auto provider = settings.provider.toStdString();
   const auto model = settings.model.toStdString();
@@ -90,20 +97,25 @@ std::shared_ptr<backend> configured_backend(const provider_settings& settings, c
   auto tools = compose_tool_providers(std::make_shared<desktop_tools>());
   std::string scope;
   if (!workspace.isEmpty()) {
-    scope = register_workspace(*tools, directory, workspace, execution);
+    scope = register_workspace(*tools, directory, workspace, catalog);
     identity = common::sha256_hex(identity + scope);
   }
+  // Snapshot provenance before extensions or services can add tools, especially
+  // when the built-in Python interpreter is not configured.
+  const bool use_policy = !workspace.isEmpty() && has_workspace_policy(catalog);
+  const auto builtins = use_policy ? tools->descriptors() : std::vector<agent::tools::tool_descriptor>{};
   if (extensions) {
-    extensions->activate(*tools, directory, workspace, execution, skills);
-    identity = common::sha256_hex(identity + extensions->digest() + tools->descriptor_digest());
+    extensions->activate(*tools, directory, workspace, catalog == workspace_catalog::legacy_commands, skills);
+    identity = common::sha256_hex(identity + extensions->digest() + workspace_digest(*tools, catalog));
   }
   const auto services = register_services(*tools, directory);
-  if (!services.empty()) identity = common::sha256_hex(identity + services + tools->descriptor_digest());
+  if (!services.empty()) identity = common::sha256_hex(identity + services + workspace_digest(*tools, catalog));
   const auto path =
     QDir(directory).filePath("runs-" + QString::fromStdString(identity) + ".sqlite");
   auto store =
     std::make_shared<agent::runtime::sqlite_agent_run_store>(QFileInfo(path).filesystemFilePath());
-  auto service = std::make_shared<agent_host_service>(std::move(client), tools, nullptr, services.empty() ? 4 : 8, store,
+  auto approvals = use_policy ? workspace_approvals(*tools, builtins) : nullptr;
+  auto service = std::make_shared<agent_host_service>(std::move(client), tools, approvals, services.empty() ? 4 : 8, store,
     settings.analysisModel.toStdString());
   return std::make_shared<host_backend>(service,
     agent::core::agent_execution_context {

@@ -1,11 +1,16 @@
 #pragma once
 
+#include "workspace_permissions.hpp"
 #include <QString>
+#include <vector>
 #include <wuwe/agent/tools/tool.hpp>
+#include <wuwe/agent/approval/approval_service.hpp>
 
 namespace wuwe::runtime {
-// Register an immutable catalog on a single desktop Host. Returns the scope
-// fingerprint used to isolate durable continuations across policy changes.
+// Catalogs identify a tool contract, never the permission choice of a chat.
 std::string register_workspace(composite_tool_provider& tools, const QString& data_directory,
-  const QString& root, bool execution);
+  const QString& root, workspace_catalog catalog = workspace_catalog::current);
+std::string workspace_digest(const composite_tool_provider& tools, workspace_catalog catalog);
+std::shared_ptr<agent::approval::approval_service> workspace_approvals(const composite_tool_provider& tools,
+  const std::vector<agent::tools::tool_descriptor>& builtins);
 } // namespace wuwe::runtime

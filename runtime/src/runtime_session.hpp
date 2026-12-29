@@ -1,12 +1,14 @@
 #ifndef WUWE_RUNTIME_SESSION_HPP
 #define WUWE_RUNTIME_SESSION_HPP
 
+#include "workspace_permissions.hpp"
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace wuwe::runtime {
@@ -33,7 +35,13 @@ struct session_record {
   std::vector<session_message> messages;
   QString host_identity;
   QString workspace;
-  bool execution_enabled {false};
+  bool execution_enabled {false}; // Original SDK scope when no desktop mode was selected.
+  // Missing on legacy sessions. The desktop confirms migration on reconnect.
+  std::optional<workspace_mode> permission_mode;
+
+  workspace_mode workspaceMode() const noexcept {
+    return permission_mode.value_or(workspace_mode::manual);
+  }
 };
 
 class session_store {

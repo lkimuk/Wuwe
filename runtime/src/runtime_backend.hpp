@@ -1,11 +1,13 @@
 #ifndef WUWE_RUNTIME_BACKEND_HPP
 #define WUWE_RUNTIME_BACKEND_HPP
 
+#include "workspace_permissions.hpp"
 #include <wuwe/agent/core/execution_context.hpp>
 #include <wuwe/agent/host/host_service.hpp>
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,6 +21,7 @@ struct run_request {
   nlohmann::json history = nlohmann::json::array();
   std::vector<std::vector<std::uint8_t>> png_images;
   bool prompt_suggestions = false;
+  std::optional<workspace_mode> permission_mode;
 };
 
 struct run_snapshot {

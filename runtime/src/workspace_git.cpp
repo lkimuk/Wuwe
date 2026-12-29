@@ -1,36 +1,49 @@
 #include "workspace_git.hpp"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QtConcurrent/QtConcurrentRun>
 
 namespace wuwe::runtime {
 
-workspace_git::result workspace_git::inspect(const QString& folder) {
-  result info {folder, {}, {}};
-  // Resolve Git before selecting the workspace. Never launch a shell, run a
-  // project executable, or let an inherited GIT_DIR select a different repo.
-  const auto git = QStandardPaths::findExecutable(QStringLiteral("git"));
-  if (git.isEmpty()) return info;
+namespace {
+// No shell, model-supplied options, inherited GIT_DIR or project executable.
+std::optional<QByteArray> readGit(const QString& folder, const QStringList& args) {
+  const auto git = QFileInfo(QStandardPaths::findExecutable(QStringLiteral("git"))).canonicalFilePath();
+  if (git.isEmpty() || git.startsWith(folder + '/', Qt::CaseInsensitive)) return std::nullopt;
   auto env = QProcessEnvironment::systemEnvironment();
   for (const auto& key : env.keys())
     if (key.startsWith("GIT_", Qt::CaseInsensitive)) env.remove(key);
   env.insert("GIT_TERMINAL_PROMPT", "0");
   env.insert("GIT_NO_LAZY_FETCH", "1");
-  auto read = [&](const QStringList& args) -> QString {
-    QProcess process;
-    process.setProcessEnvironment(env);
-    process.setStandardInputFile(QProcess::nullDevice());
-    process.setStandardErrorFile(QProcess::nullDevice());
-    process.start(git, QStringList {"--no-optional-locks", "-C", folder} + args);
-    if (!process.waitForFinished(2500)) {
-      process.kill();
-      process.waitForFinished(500);
-      return {};
-    }
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) return {};
-    return QString::fromUtf8(process.readAllStandardOutput()).trimmed();
+  QProcess process;
+  process.setProcessEnvironment(env);
+  process.setStandardInputFile(QProcess::nullDevice());
+  process.setStandardErrorFile(QProcess::nullDevice());
+  process.start(git, QStringList {"--no-optional-locks", "-C", folder} + args);
+  if (!process.waitForFinished(2500)) {
+    process.kill();
+    process.waitForFinished(500);
+    return std::nullopt;
+  }
+  if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0 ||
+      process.bytesAvailable() > 1024 * 1024) return std::nullopt;
+  return process.readAllStandardOutput();
+}
+} // namespace
+
+std::optional<QStringList> workspace_git::localBranches(const QString& folder) {
+  const auto refs = readGit(folder, {"for-each-ref", "--format=%(refname:strip=2)", "refs/heads/"});
+  if (!refs) return std::nullopt;
+  return QString::fromUtf8(*refs).remove('\r').split('\n', Qt::SkipEmptyParts);
+}
+
+workspace_git::result workspace_git::inspect(const QString& folder) {
+  result info {folder, {}, {}};
+  auto read = [&](const QStringList& args) {
+    return QString::fromUtf8(readGit(folder, args).value_or(QByteArray{})).trimmed();
   };
   // Git resolves nested folders, submodules and linked worktrees. Watch the
   // per-worktree HEAD, not the common repository's HEAD or the entire tree.

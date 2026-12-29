@@ -5,6 +5,8 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QStringList>
+#include <optional>
 
 namespace wuwe::runtime {
 
@@ -15,6 +17,7 @@ public:
   explicit workspace_git(QObject* parent = nullptr);
   void setFolder(const QString& folder);
   void refresh();
+  static std::optional<QStringList> localBranches(const QString& folder);
   QString branch() const { return branch_; }
 
 signals:

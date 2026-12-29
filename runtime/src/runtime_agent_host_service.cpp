@@ -254,13 +254,15 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
       return next;
     };
   }
-  if (tools_ && !approvals_) {
-    options.callbacks.authorize_tool_call = [](const agent::tools::tool_invocation& call) {
+  if (tools_) {
+    options.callbacks.authorize_tool_call = [has_policy = bool(approvals_)](const agent::tools::tool_invocation& call) {
       if (call.descriptor.approval == agent::tools::tool_approval_mode::never)
         return llm_tool_authorization {};
       if ((!call.context.workspace_id.empty() || call.name == "knowledge_search" || call.name == "mcp_list_tools" ||
            call.name == "mcp_call_tool") && !nlohmann::json::parse(call.arguments_json, nullptr, false).is_object())
         return llm_tool_authorization { .kind = llm_tool_authorization_kind::deny, .reason = "Invalid tool arguments" };
+      // The runner consults the injected approval service after argument checks.
+      if (has_policy) return llm_tool_authorization {};
       return llm_tool_authorization { .kind = llm_tool_authorization_kind::suspend,
         .reason = call.descriptor.description };
     };

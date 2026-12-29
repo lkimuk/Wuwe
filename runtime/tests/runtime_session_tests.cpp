@@ -50,6 +50,15 @@ void file_store_round_trips_and_manager_switches() {
   legacy.close();
   const auto old = store->load("legacy");
   require(old && old->messages[0].state.isEmpty() && !old->messages[0].timestamp, "legacy message changed");
+  using mode = wuwe::runtime::workspace_mode;
+  require(!old->permission_mode && old->workspaceMode() == mode::manual && !old->execution_enabled, "Legacy session without a grant acquired commands");
+  old->execution_enabled = true;
+  store->save(*old);
+  require(store->load("legacy")->execution_enabled && !store->load("legacy")->permission_mode, "Old command catalog changed");
+  require(legacy.open(QIODevice::WriteOnly), "Invalid policy fixture");
+  legacy.write(R"({"id":"legacy","conversationId":"old","executionEnabled":true,"permissionMode":"unknown"})");
+  legacy.close();
+  require(!store->load("legacy")->execution_enabled && !store->load("legacy")->permission_mode, "Unknown mode inherited commands");
   store->remove("legacy");
   auto manager = std::make_shared<wuwe::runtime::session_manager>(store);
   require(manager->sessions().size() == 1, "manager should load persisted sessions");

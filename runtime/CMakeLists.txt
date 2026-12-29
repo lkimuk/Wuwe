@@ -17,6 +17,8 @@ add_library(wuwe_runtime_core STATIC
     src/prompt_suggestion.cpp src/prompt_suggestion.hpp
     src/prompt_suggestion_client.cpp src/prompt_suggestion_client.hpp
     src/workspace_git.cpp src/workspace_git.hpp
+    src/workspace_environment.cpp src/workspace_environment.hpp
+    src/workspace_permissions.cpp src/workspace_permissions.hpp
     src/runtime_controller.cpp src/runtime_agent_host_service.cpp src/runtime_desktop.cpp src/runtime_workspace.cpp src/runtime_extension.cpp src/runtime_session_migration.cpp
 )
 target_compile_features(wuwe_runtime_core PUBLIC cxx_std_20)
@@ -158,6 +160,7 @@ if(WUWE_RUNTIME_BUILD_TESTS)
     runtime_test(service_flow runtime_service_flow_tests Qt6::Network)
     runtime_test(services runtime_services_tests Qt6::Network)
     runtime_test(workspace runtime_workspace_tests)
+    runtime_test(environment runtime_environment_tests Qt6::Network)
     set_tests_properties(wuwe_runtime_workspace_tests PROPERTIES SKIP_RETURN_CODE 77)
     runtime_test(extension runtime_extension_tests)
     runtime_test(prompt_suggestion runtime_prompt_suggestion_tests)
@@ -189,6 +192,7 @@ if(WUWE_ENABLE_INSTALL)
         src/prompt_suggestion.hpp
         src/prompt_suggestion_client.hpp
         src/runtime_backend.hpp
+        src/workspace_permissions.hpp
         src/runtime_desktop.hpp
         src/runtime_settings.hpp
         src/service_settings.hpp

@@ -31,12 +31,12 @@ QJsonObject toJson(const session_record& session) {
     if (!message.image_ids.isEmpty()) item.insert("imageIds", QJsonArray::fromStringList(message.image_ids));
     messages.append(item);
   }
-  return {
+  QJsonObject object {
     { QStringLiteral("id"), session.id },
     { QStringLiteral("title"), session.title },
     { QStringLiteral("conversationId"), session.conversation_id },
     { QStringLiteral("workspace"), session.workspace },
-    { QStringLiteral("executionEnabled"), session.execution_enabled },
+    { QStringLiteral("executionEnabled"), !session.permission_mode && session.execution_enabled },
     { QStringLiteral("hostIdentity"), session.host_identity },
     { QStringLiteral("activeRunId"), session.active_run_id },
     { QStringLiteral("status"), session.status },
@@ -44,6 +44,9 @@ QJsonObject toJson(const session_record& session) {
     { QStringLiteral("eventSequence"), static_cast<qint64>(session.event_sequence) },
     { QStringLiteral("messages"), messages },
   };
+  if (session.permission_mode)
+    object.insert("permissionMode", *session.permission_mode == workspace_mode::automatic ? "auto" : "manual");
+  return object;
 }
 
 session_record fromJson(const QJsonObject& object) {
@@ -59,6 +62,12 @@ session_record fromJson(const QJsonObject& object) {
   };
   session.workspace = object.value(QStringLiteral("workspace")).toString();
   session.execution_enabled = object.value(QStringLiteral("executionEnabled")).toBool();
+  if (object.contains("permissionMode")) {
+    const auto mode = object.value("permissionMode").toString();
+    if (mode == "auto") session.permission_mode = workspace_mode::automatic;
+    else if (mode == "manual") session.permission_mode = workspace_mode::manual;
+    else session.execution_enabled = false; // Unknown policy: never infer a grant.
+  }
   session.host_identity = object.value(QStringLiteral("hostIdentity")).toString();
   const auto messages = object.value(QStringLiteral("messages")).toArray();
   session.messages.reserve(messages.size());
