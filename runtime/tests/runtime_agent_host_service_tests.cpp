@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <iostream>
 #include <mutex>
+#include <semaphore>
 #include <stdexcept>
 #include <thread>
 
@@ -387,9 +388,11 @@ void peer_resumes_without_owner_polling(const std::shared_ptr<wuwe::agent::runti
   }
   require(resumed->wait_started(), "peer resume required polling the original Host");
   const auto revision = store->load("handoff")->revision;
+  const auto stale = first.cancel_run({}, {"handoff", revision});
   const auto stopped = peer.cancel_run({}, {"handoff", revision});
   resumed->release();
-  require(stopped && stopped.value_if()->status == status::cancelled, "peer could not stop the resumed run");
+  require(!stale && stale.error_if()->code == wuwe::agent::host::host_error_code::unavailable &&
+    stopped && stopped.value_if()->status == status::cancelled, "old future retained control after handoff");
 }
 
 void domain_execution_has_one_owner() {
@@ -400,14 +403,14 @@ void domain_execution_has_one_owner() {
   require(temp.isValid(), "Missing domain run directory");
   const auto db = QFileInfo(temp.filePath("domain.sqlite")).filesystemFilePath();
   std::atomic_int calls {};
-  std::atomic_bool stopped {};
+  std::binary_semaphore stop_seen{0};
   host::executor execute = [&](const auto& job, std::stop_token stop, const host::event_sink& send) {
     ++calls;
     send("model_content_delta", {{"text", "preview"}});
     if (job.context.run_id == "cancel") {
-      for (int i = 0; !stop.stop_requested() && i < 500; ++i)
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-      stopped = stop.stop_requested();
+      std::binary_semaphore wake{0};
+      std::stop_callback notify(stop, [&] { wake.release(); });
+      if (wake.try_acquire_for(std::chrono::seconds(5))) stop_seen.release();
     }
     if (job.context.run_id == "error") throw std::runtime_error("private details");
     return host::execution_result{state::completed, "final"};
@@ -422,8 +425,16 @@ void domain_execution_has_one_owner() {
       require(run && !service.create_run({}, request), "duplicate domain submission");
       if (request.context.run_id == "cancel") {
         const auto revision = run.value_if()->revision;
+        host peer(execute, std::make_shared<ar::sqlite_agent_run_store>(db));
+        const auto live = peer.get_run({}, {id});
+        require(live && live.value_if()->status == state::running, "peer mistook a live worker for a restart");
+        const auto denied = peer.cancel_run({}, {id, revision});
+        require(!denied && denied.error_if()->code == wuwe::agent::host::host_error_code::unavailable,
+          "peer reported cancellation without the executor's stop source");
         require(!service.cancel_run({}, {id, revision - 1}) && service.cancel_run({}, {id, revision}),
           "domain cancellation revision");
+        require(stop_seen.try_acquire_for(std::chrono::seconds(3)),
+          "owner Stop did not reach the executor before Host destruction");
       }
       for (int i = 0; i < 500; ++i) {
         const auto page = service.list_events({}, {id});
@@ -439,7 +450,7 @@ void domain_execution_has_one_owner() {
   const auto cancelled = reopened.get_run({}, {"cancel"});
   require(ok && ok.value_if()->result.at("content") == "final" && failure &&
     failure.value_if()->status == state::failed && failure.value_if()->error == "Domain execution failed"
-    && cancelled && cancelled.value_if()->status == state::cancelled && stopped && calls == 3,
+    && cancelled && cancelled.value_if()->status == state::cancelled && calls == 3,
     "domain terminal state, cancellation or replay");
 }
 

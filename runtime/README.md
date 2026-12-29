@@ -482,6 +482,13 @@ approvals and retry decisions inside that one executor; do not start a second pr
 Only publish UI-safe data through the event sink. Approval prompts are live interactions,
 not resumable continuations in this mode.
 
+Send `cancel_run` for an active worker to the Host that started or resumed it.
+A different Host returns `unavailable` rather than marking live work cancelled
+without signalling the executor. Once a worker suspends and exits, its lease is
+released without polling the original Host. A peer can then claim the suspended
+run with the current revision. Desktop Stop refreshes on revision conflicts only,
+with at most three cancellation attempts for the same run.
+
 `list_events` returns a per-Host presentation cursor, **not** a durable run revision.
 Drain pages in order. `assistant_message` is a final snapshot, not another delta.
 The Host retains up to 32 terminal journals shared between status-only consumers and

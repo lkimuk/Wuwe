@@ -583,16 +583,29 @@ submission_result agent_host_service::cancel_run(
     return submission_result::failure(make_error(code::not_found, "Run not found"));
   if (ar::terminal(record->status))
     return submission(*record);
-  if (!runtime_->cancel(request.run_id, request.expected_revision, request.reason))
+  if (record->revision != request.expected_revision)
     return submission_result::failure(make_error(code::conflict, "Run revision conflict"));
-  auto result = submission(*runtime_->get(request.run_id));
-  cacheTerminal(request.run_id);
-  if (auto it = pending_.find(request.run_id); it != pending_.end()) {
-    auto stop = it->second.stop;
+
+  // A peer may have resumed this run while our old future is still pending
+  // collection. Only the live owner can signal a running executor. Suspended
+  // runs have no executing work and are protected by the revision CAS alone.
+  const auto worker = pending_.find(request.run_id);
+  const auto lease = worker != pending_.end() ? worker->second.lease.lock() : nullptr;
+  if (!lease && (record->status == status::created || record->status == status::running))
+    return submission_result::failure(make_error(code::unavailable, "Cancel on the active worker's Host"));
+
+  const auto written = runtime_->cancel(request.run_id, request.expected_revision, request.reason);
+  if (!written)
+    return submission_result::failure(make_error(code::conflict, "Run revision conflict"));
+  // Copy before unlocking: a synchronous stop callback can re-enter the Host.
+  if (lease) {
+    auto stop = worker->second.stop;
     lock.unlock();
     stop.request_stop();
+    lock.lock();
   }
-  return result;
+  cacheTerminal(request.run_id);
+  return submission_result::success({request.run_id, written.revision, status::cancelled});
 }
 
 submission_result agent_host_service::resolve_approval(
