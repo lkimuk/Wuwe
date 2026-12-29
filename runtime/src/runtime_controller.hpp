@@ -21,7 +21,8 @@ class controller final : public QObject {
   Q_OBJECT
   Q_PROPERTY(QString workspace READ workspace NOTIFY statusChanged)
   Q_PROPERTY(QString gitBranch READ gitBranch NOTIFY gitBranchChanged)
-  Q_PROPERTY(bool executionEnabled READ executionEnabled NOTIFY statusChanged)
+  Q_PROPERTY(QString permissionMode READ permissionMode NOTIFY statusChanged)
+  Q_PROPERTY(bool legacyWorkspace READ legacyWorkspace NOTIFY statusChanged)
   Q_PROPERTY(bool workspaceConnected READ workspaceConnected NOTIFY statusChanged)
   Q_PROPERTY(QString draftPrompt READ draftPrompt WRITE setDraftPrompt NOTIFY draftPromptChanged)
   Q_PROPERTY(QString promptSuggestion READ promptSuggestion NOTIFY promptSuggestionChanged)
@@ -61,18 +62,23 @@ public:
   [[nodiscard]] QVariantList sessions() const;
   [[nodiscard]] QString activeSessionId() const;
 
-  using workspace_factory = std::function<std::shared_ptr<backend>(const QString&, bool)>;
+  using workspace_factory = std::function<std::shared_ptr<backend>(const QString&, workspace_catalog)>;
   void reloadModel();
   void invalidateServices() { refresh_services_ = true; }
-  void setWorkspaceFactory(workspace_factory factory) { factory_ = std::move(factory); }
+  void setWorkspaceFactory(workspace_factory factory);
+  Q_INVOKABLE bool trustedProject(const QUrl& folder) const;
+  bool workspaceFolderMatches() const;
   QString workspace() const { return workspace_; }
-  bool executionEnabled() const { return execution_enabled_; }
+  QString permissionMode() const;
+  bool legacyWorkspace() const { return legacy_session_; }
+  Q_INVOKABLE bool setPermissionMode(const QString& mode);
   bool workspaceConnected() const { return workspace_.isEmpty() || backend_ != nullptr; }
   QString gitBranch() const { return git_.branch(); }
   Q_INVOKABLE void refreshGitBranch() { git_.refresh(); }
   Q_INVOKABLE QString workspaceDisplayPath(const QUrl& folder) const;
-  Q_INVOKABLE bool openWorkspace(const QUrl& folder, bool execution, bool fromComposer = false);
-  Q_INVOKABLE bool reconnectWorkspace();
+  Q_INVOKABLE bool createProjectChat(const QUrl& folder);
+  Q_INVOKABLE bool openWorkspace(const QUrl& folder, bool fromComposer = false);
+  Q_INVOKABLE bool reconnectWorkspace(bool confirmAuto = false);
   Q_INVOKABLE void disconnectWorkspace();
   bool savePending() const { return save_pending_; }
   Q_INVOKABLE void retrySave();
@@ -105,6 +111,10 @@ signals:
   void activeSessionChanged();
 
 private:
+  enum class workspace_entry { picker, composer, saved_project };
+  bool openWorkspaceImpl(const QUrl& folder, workspace_entry entry);
+  void connectWorkspace(const session_record& record, const QString& folderId);
+  QString restoreWorkspace(const session_record& record);
   void restore(bool keepDraft = false);
   void present();
   void setOperationError(const QString& message);
@@ -119,9 +129,15 @@ private:
   workspace_git git_;
   workspace_factory factory_;
   std::shared_ptr<backend> default_backend_;
-  QHash<QString, std::shared_ptr<backend>> connections_;
+  struct workspace_connection {
+    std::shared_ptr<backend> current;
+    std::shared_ptr<backend> recovery; // Only used until a pre-upgrade turn finishes.
+    QString folderId;
+  };
+  QHash<QString, workspace_connection> connections_;
   QString workspace_;
-  bool execution_enabled_ {};
+  workspace_mode mode_ {workspace_mode::manual};
+  bool legacy_session_ {};
   bool refresh_services_ {};
   bool model_change_pending_ {};
   std::shared_ptr<backend> backend_;

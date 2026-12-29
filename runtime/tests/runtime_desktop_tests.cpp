@@ -250,9 +250,10 @@ int main(int argc, char** argv) {
       "Reopened conversation locked after model change");
     auto profile = provider_settings::environment();
     profile.profileId = "saved";
-    ui->setWorkspaceFactory([&](const QString& folder, bool execution) {
-      return configured_backend(profile, temp.path(), folder, execution, nullptr, nullptr);
-    });
+    const auto workspaceFactory = [&](const QString& folder, workspace_catalog catalog) {
+      return configured_backend(profile, temp.path(), folder, catalog, nullptr, nullptr);
+    };
+    ui->setWorkspaceFactory(workspaceFactory);
     ui->reloadModel();
     auto send = engine.rootObjects().first()->findChild<QObject*>("sendMessage");
     check(send && send->property("enabled").toBool() && ui->draftPrompt() == "unsent" &&
@@ -463,10 +464,10 @@ int main(int argc, char** argv) {
     ui->setDraftPrompt("unfinished draft");
     check(attachments.addFile(QUrl::fromLocalFile(path)).isEmpty(), "Cannot stage a project attachment");
     const auto draft = ui->draftImages();
-    check(!ui->openWorkspace(QUrl::fromLocalFile(projects.filePath("missing")), false, true) &&
+    check(!ui->openWorkspace(QUrl::fromLocalFile(projects.filePath("missing")), true) &&
       ui->activeSessionId() == emptyId && ui->workspace().isEmpty() && ui->draftImages() == draft,
       "Failed project selection changed the draft");
-    check(ui->openWorkspace(projectUrl, false, true) && ui->activeSessionId() == emptyId &&
+    check(ui->openWorkspace(projectUrl, true) && ui->activeSessionId() == emptyId &&
       ui->draftPrompt() == "unfinished draft" && ui->draftImages() == draft && connection->isVisible() &&
       projectButton->property("text") == "demo #1", "Composer project selection lost the empty chat or draft");
     ui->discardImage(0);
@@ -474,29 +475,54 @@ int main(int argc, char** argv) {
     check(ui->renameSession(firstChat, "First project chat"), "Cannot name project chat");
     focusRow("projectRow");
     check(visible("newProjectChat") && visible("projectActions"), "Keyboard focus did not reveal project actions");
-    check(QMetaObject::invokeMethod(visible("newProjectChat"), "clicked"), "Project add failed");
     auto permission = window->findChild<QObject*>("workspacePermission");
-    check(permission && permission->property("visible").toBool() &&
-      permission->property("folder").toUrl() == projectUrl && ui->activeSessionId() == firstChat,
-      "Project chat bypassed confirmation or targeted another directory");
-    auto execution = permission->findChild<QQuickItem*>("workspaceExecution");
+    const auto otherUrl = QUrl::fromLocalFile(QFileInfo(otherFolder).canonicalFilePath());
+    check(permission && !ui->createProjectChat(otherUrl) && ui->activeSessionId() == firstChat,
+      "A same-name folder not in the sidebar opened without confirmation");
+    check(QMetaObject::invokeMethod(window, "confirmProject", Q_ARG(QVariant, QVariant(otherUrl)),
+      Q_ARG(QVariant, QVariant(false))) && permission->property("visible").toBool() &&
+      permission->property("folder").toUrl() == otherUrl && ui->activeSessionId() == firstChat,
+      "Opening an unregistered folder bypassed confirmation");
     auto warning = permission->findChild<QQuickItem*>("workspaceCommandWarning");
-    check(execution && warning && !execution->property("checked").toBool() && !warning->isVisible() &&
+    auto trustNotice = permission->findChild<QQuickItem*>("workspaceTrustNotice");
+    check(trustNotice && trustNotice->isVisible() && trustNotice->property("text").toString().contains("reconnect"),
+      "Folder trust prompt did not disclose automatic reconnection");
+    check(!permission->findChild<QObject*>("workspaceExecution") && warning && warning->isVisible() &&
       permission->property("folderName") == "demo #1" &&
-      permission->property("displayPath").toString() == QDir::toNativeSeparators(projectUrl.toLocalFile()),
-      "Project consent should show the decoded local path and default to files only");
-    check(execution->setProperty("checked", true) && warning->isVisible() &&
-      QMetaObject::invokeMethod(permission->findChild<QObject*>("cancelWorkspace"), "clicked") &&
-      ui->activeSessionId() == firstChat && !ui->executionEnabled(), "Cancel granted access or switched projects");
+      permission->property("displayPath").toString() == QDir::toNativeSeparators(otherUrl.toLocalFile()),
+      "Project consent missing warning or showing a second command switch");
+    check(QMetaObject::invokeMethod(permission->findChild<QObject*>("cancelWorkspace"), "clicked") &&
+      ui->activeSessionId() == firstChat && ui->permissionMode() == "manual" && ui->workspaceConnected(),
+      "Cancel changed permissions or chat");
+    check(ui->setPermissionMode("auto"), "Cannot select Auto");
+    click("composerConnection");
+    click("disconnectProject");
+    check(!ui->reconnectWorkspace() && !ui->workspaceConnected(), "Saved Auto silently enabled commands");
+    click("composerConnection");
+    check(permission->property("mode") == "auto" && warning->isVisible() &&
+      trustNotice->property("text").toString().contains("reconnects in Auto") &&
+      QMetaObject::invokeMethod(permission, "reject") && !ui->workspaceConnected(), "Cancel reconnected Auto");
+    click("composerConnection");
+    check(permission->property("mode") == "auto" && warning->isVisible() &&
+      QMetaObject::invokeMethod(permission, "accept") && ui->permissionMode() == "auto" &&
+      ui->workspaceConnected(), "Reconnect did not disclose or restore Auto");
     focusRow("projectRow");
-    check(QMetaObject::invokeMethod(visible("newProjectChat"), "clicked") && !execution->property("checked").toBool() &&
-      !warning->isVisible(), "Command consent leaked into the next project dialog");
-    check(QMetaObject::invokeMethod(permission->findChild<QObject*>("confirmWorkspace"), "clicked") &&
-      ui->workspace() == projectUrl.toLocalFile() &&
-      !ui->executionEnabled() && ui->activeSessionId() != firstChat && ui->messages().isEmpty(),
-      "Project chat did not open independently");
+    check(QMetaObject::invokeMethod(visible("newProjectChat"), "clicked") && !permission->property("visible").toBool() &&
+      ui->workspace() == projectUrl.toLocalFile() && ui->workspaceConnected() && ui->permissionMode() == "manual" &&
+      ui->activeSessionId() != firstChat && ui->messages().isEmpty() && ui->draftPrompt().isEmpty(),
+      "Connected project prompted again or inherited the Auto chat's state");
+    const auto secondChat = ui->activeSessionId();
+    check(ui->selectSession(firstChat) && ui->permissionMode() == "auto", "New chat changed the previous chat's permissions");
+    ui->disconnectWorkspace();
+    check(ui->selectSession(secondChat) && ui->permissionMode() == "manual", "New chat inherited Auto");
     check(sidebar->property("count").toInt() == regularRows + 3, "Two chats should share one project row");
-    for (int i = 0; i < 4; ++i) check(ui->openWorkspace(projectUrl, false), "Cannot add chat to project");
+    ui->disconnectWorkspace();
+    focusRow("projectRow");
+    check(QMetaObject::invokeMethod(visible("newProjectChat"), "clicked") && !permission->property("visible").toBool() &&
+      ui->workspaceConnected() && ui->permissionMode() == "manual" && ui->activeSessionId() != secondChat &&
+      ui->workspace() == projectUrl.toLocalFile() && ui->canSubmit(),
+      "Project plus prompted or failed after all chats disconnected");
+    for (int i = 0; i < 3; ++i) check(ui->openWorkspace(projectUrl), "Cannot add chat to project");
     until([&] { return visible("projectShowMore"); }, "Long project was not shortened");
     check(!visible("historyChat-" + firstChat) && QMetaObject::invokeMethod(visible("projectShowMore"), "clicked"),
       "Cannot expand long project");
@@ -534,7 +560,7 @@ int main(int argc, char** argv) {
       "Hiding a project lost history or left the row visible");
     check(QMetaObject::invokeMethod(visible("showHiddenProjects"), "clicked"), "Cannot show hidden projects");
     menuAction("projectRow", true, "hideProject");
-    check(ui->openWorkspace(QUrl::fromLocalFile(otherFolder), false) &&
+    check(ui->openWorkspace(QUrl::fromLocalFile(otherFolder)) &&
       sidebar->property("count").toInt() == regularRows + 10, "Same-name folders merged");
     const auto lastChat = ui->activeSessionId();
     menuAction(chatRow, false, "toggleUnread");
@@ -548,10 +574,12 @@ int main(int argc, char** argv) {
     until([&] { return visible("projectRow") && visible("projectRow")->property("pinned").toBool(); },
       "Cannot pin project");
     auto restarted = open();
-    check(restarted->activeSessionId() == lastChat && !restarted->workspaceConnected(),
-      "Project access was silently restored on restart");
+    restarted->setWorkspaceFactory(workspaceFactory);
+    check(restarted->activeSessionId() == lastChat && restarted->workspaceConnected() &&
+      restarted->permissionMode() == "manual" && restarted->canSubmit() && restarted->operationError().isEmpty(),
+      "Trusted project did not reconnect on restart");
     click("newChat");
-    check(ui->workspace().isEmpty() && ui->removeSession(lastChat) &&
+    check(ui->workspace().isEmpty() && ui->removeSession(lastChat) && !ui->createProjectChat(otherUrl) &&
       sidebar->property("count").toInt() == regularRows + 8, "Removed project lingered or global chat inherited a workspace");
     menuAction("projectRow", true, "pinProject");
     menuAction(chatRow, false, "pinChat");
@@ -575,6 +603,24 @@ int main(int argc, char** argv) {
     check(query && query->setProperty("text", "sample PROJECT") && QMetaObject::invokeMethod(query, "accepted") &&
       !search->isVisible() && ui->workspace() == projectUrl.toLocalFile(), "Project alias search failed");
 
+    // Explicit disconnect wins over saved trust and Auto permission, even after restart.
+    check(ui->selectSession(firstChat), "Cannot select the saved Auto chat");
+    auto fresh = open();
+    fresh->setWorkspaceFactory(workspaceFactory);
+    engine.rootContext()->setContextProperty("runtime", fresh.get());
+    check(fresh->activeSessionId() == firstChat && fresh->permissionMode() == "auto" && !fresh->workspaceConnected(),
+      "Explicitly disconnected Auto chat reconnected on restart");
+    permission = window->findChild<QObject*>("workspacePermission");
+    focusRow("projectRow");
+    check(QMetaObject::invokeMethod(visible("newProjectChat"), "clicked") && !permission->property("visible").toBool() &&
+      fresh->activeSessionId() != firstChat && fresh->workspace() == projectUrl.toLocalFile() && fresh->canSubmit() &&
+      fresh->permissionMode() == "manual" && fresh->messages().isEmpty(),
+      "Saved project plus after restart did not directly connect a new Manual chat");
+    const auto newId = fresh->activeSessionId();
+    check(fresh->selectSession(firstChat) && !fresh->workspaceConnected() && fresh->permissionMode() == "auto" &&
+      fresh->removeSession(newId), "Project plus reconnected or modified the original Auto chat");
+    engine.rootContext()->setContextProperty("runtime", ui.get());
+
     // The composer changes scope without moving history or reusing approvals.
     ui->setDraftPrompt("carry only this draft");
     click("composerProject");
@@ -594,7 +640,7 @@ int main(int argc, char** argv) {
       "Composer did not apply selected folder with explicit confirmation");
     check(ui->selectSession(original) && !ui->messages().isEmpty(), "Previous chat missing");
     ui->setDraftPrompt("new project question");
-    check(ui->openWorkspace(projectUrl, false, true) && ui->activeSessionId() != original && ui->messages().isEmpty() &&
+    check(ui->openWorkspace(projectUrl, true) && ui->activeSessionId() != original && ui->messages().isEmpty() &&
       ui->draftPrompt() == "new project question", "Existing chat was silently reassigned or history leaked");
 
     if (!QStandardPaths::findExecutable("git").isEmpty()) {
@@ -621,16 +667,37 @@ int main(int argc, char** argv) {
       check(!ui->workspaceConnected() && !branchLabel->isVisible() && ui->gitBranch().isEmpty(),
         "Stale branch shown after disconnect");
       click("composerConnection");
-      execution = permission->findChild<QQuickItem*>("workspaceExecution");
       check(permission->property("visible").toBool() && permission->property("reconnecting").toBool() &&
         permission->property("displayPath").toString() == QDir::toNativeSeparators(ui->workspace()) &&
-        execution && !execution->isEnabled() && !execution->property("checked").toBool() &&
+        permission->property("mode") == "manual" && !permission->findChild<QObject*>("workspaceExecution") &&
         QMetaObject::invokeMethod(permission, "accept"), "Reconnect did not preserve the saved permissions");
-      check(ui->openWorkspace(QUrl::fromLocalFile(otherFolder), false, true), "Cannot select non-Git project");
+      check(ui->openWorkspace(QUrl::fromLocalFile(otherFolder), true), "Cannot select non-Git project");
       QThreadPool::globalInstance()->waitForDone();
       QCoreApplication::processEvents();
       check(ui->gitBranch().isEmpty() && !branchLabel->isVisible(), "Late Git response crossed projects");
     }
+    // Exercise the actual reconnect popup against an old project record.
+    file_session_store oldStore(directory);
+    auto oldChat = oldStore.load(ui->activeSessionId());
+    check(oldChat && oldChat->active_run_id.isEmpty(), "Missing project fixture");
+    oldChat->permission_mode.reset();
+    oldChat->execution_enabled = false;
+    oldStore.save(*oldChat);
+    auto migrated = open();
+    migrated->setWorkspaceFactory([&](const QString& root, workspace_catalog catalog) {
+      return configured_backend(profile, temp.path(), root, catalog, nullptr, nullptr);
+    });
+    check(migrated->legacyWorkspace() && !migrated->workspaceConnected(), "Legacy project connected silently");
+    engine.rootContext()->setContextProperty("runtime", migrated.get());
+    click("composerConnection");
+    check(permission->property("migrating").toBool() && permission->property("mode") == "manual" &&
+      QMetaObject::invokeMethod(permission, "reject") && !migrated->workspaceConnected() &&
+      !oldStore.load(oldChat->id)->permission_mode, "Cancelling migration changed permissions");
+    click("composerConnection");
+    check(QMetaObject::invokeMethod(permission, "accept") && migrated->workspaceConnected() &&
+      !migrated->legacyWorkspace() && migrated->permissionMode() == "manual" &&
+      oldStore.load(oldChat->id)->permission_mode == workspace_mode::manual, "Legacy reconnect did not migrate");
+    engine.rootContext()->setContextProperty("runtime", ui.get());
     return 0;
   }
   catch (const std::exception& error) {

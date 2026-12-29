@@ -81,14 +81,14 @@ int main(int argc, char* argv[]) try {
   wuwe::runtime::extension_registry extensions;
   wuwe::agent::skills::skill_registry skills;
   wuwe::runtime::desktop_settings settings(root);
-  auto connectHost = [&](const QString& workspace, bool execution) -> std::shared_ptr<wuwe::runtime::backend> {
+  auto connectHost = [&](const QString& workspace, wuwe::runtime::workspace_catalog catalog) -> std::shared_ptr<wuwe::runtime::backend> {
     if (!settings.issue().isEmpty()) return {};
-    return wuwe::runtime::configured_backend(settings.current(), root, workspace, execution, &extensions, &skills);
+    return wuwe::runtime::configured_backend(settings.current(), root, workspace, catalog, &extensions, &skills);
   };
   auto store = std::make_shared<wuwe::runtime::file_session_store>(root + "/sessions");
   auto sessions = std::make_shared<wuwe::runtime::session_manager>(std::move(store));
-  wuwe::runtime::controller runtime(connectHost({}, false), sessions);
-  runtime.setWorkspaceFactory(connectHost);
+  auto initial = connectHost({}, wuwe::runtime::workspace_catalog::current);
+  wuwe::runtime::controller runtime(std::move(initial), sessions);
   runtime.setImageDirectory(root + "/images");
   ImageAttachments attachments(runtime);
   runtime.setPromptSuggestionsEnabled(settings.promptSuggestionsEnabled());
@@ -130,6 +130,8 @@ int main(int argc, char* argv[]) try {
     [] { QCoreApplication::exit(EXIT_FAILURE); },
     Qt::QueuedConnection);
   engine.loadFromModule("Wuwe.Runtime", "Main");
+  // The desktop has applied its saved language before we report connection errors.
+  runtime.setWorkspaceFactory(connectHost);
 
   if (engine.rootObjects().isEmpty()) return startupError("Cannot load the desktop. Extract the complete package again.");
   if (smoke) {

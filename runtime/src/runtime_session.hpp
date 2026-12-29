@@ -38,6 +38,9 @@ struct session_record {
   bool execution_enabled {false}; // Original SDK scope when no desktop mode was selected.
   // Missing on legacy sessions. The desktop confirms migration on reconnect.
   std::optional<workspace_mode> permission_mode;
+  // A path alone is not consent. Disconnect is per chat and survives restart.
+  QString trusted_folder_id;
+  bool stay_disconnected {false};
 
   workspace_mode workspaceMode() const noexcept {
     return permission_mode.value_or(workspace_mode::manual);

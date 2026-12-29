@@ -46,6 +46,8 @@ QJsonObject toJson(const session_record& session) {
   };
   if (session.permission_mode)
     object.insert("permissionMode", *session.permission_mode == workspace_mode::automatic ? "auto" : "manual");
+  if (!session.trusted_folder_id.isEmpty()) object.insert("trustedFolderId", session.trusted_folder_id);
+  if (session.stay_disconnected) object.insert("stayDisconnected", true);
   return object;
 }
 
@@ -61,6 +63,8 @@ session_record fromJson(const QJsonObject& object) {
       static_cast<std::uint64_t>(object.value(QStringLiteral("eventSequence")).toInteger()),
   };
   session.workspace = object.value(QStringLiteral("workspace")).toString();
+  session.trusted_folder_id = object.value("trustedFolderId").toString();
+  session.stay_disconnected = object.contains("stayDisconnected") && object.value("stayDisconnected").toBool(true);
   session.execution_enabled = object.value(QStringLiteral("executionEnabled")).toBool();
   if (object.contains("permissionMode")) {
     const auto mode = object.value("permissionMode").toString();

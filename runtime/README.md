@@ -115,8 +115,11 @@ this as secure erasure.
 
 Under **Projects**, open a trusted folder to start a workspace chat. Chats in
 that folder appear together, even after restart. Click the project name to
-collapse or expand it. Hover or focus the project for **+** (start a chat with a
-fresh permission prompt) and **…** (pin, rename or hide the project). Renaming
+collapse or expand it. Hover or focus the project for **+** (start a new Manual
+chat) and **…** (pin, rename or hide the project). **+** connects a new chat to
+the saved folder without another prompt if the folder still matches a trusted
+project. Otherwise it asks for confirmation. It never copies Auto permissions
+or reconnects chats you explicitly disconnected. Renaming
 only changes the sidebar label. Hiding never deletes a file or chat; use the eye
 beside **Projects** to show hidden projects and restore one from its menu.
 Each chat has its own history and connection. Projects are grouped by full
@@ -177,7 +180,7 @@ endpoints. Missing configuration does not trigger automatic provider selection.
 
 Default tools are `utc_time`, `sha256_text` and `local_time`. Sharing the computer's
 local time and zone requires approval once per invocation. Denial ends the run.
-File access, shell commands and other workspace operations are not registered.
+Outside a project, file access, shell commands and other workspace operations are not registered.
 Streaming text is a transient preview; only completed user/assistant pairs are sent
 as history within a conversation. Tool status labels are not model inputs.
 
@@ -215,34 +218,93 @@ The index and run database contain private data.
 ## Workspaces and general tools
 
 Use **Choose project** below the prompt to select a folder or pick a project
-from the sidebar list. Confirmation is required each time. An unused regular
-chat takes on the new workspace directly. Changing projects from an existing
+from the sidebar list. This composer action asks for confirmation, unlike **+**
+next to a saved project. An unused regular chat takes on the new workspace
+directly. Changing projects from an existing
 conversation starts a separate chat with the unsent prompt and draft images,
 not the message history. **New chat without a project** keeps the draft too.
-The folder tooltip shows the full path. Click **Local** to inspect permissions
-or disconnect. After restarting, explicitly reconnect before using the folder.
+The folder tooltip shows the full path. Click **Local** to inspect the connection
+or disconnect. **Disconnect** persists for that chat across restarts and model
+changes until you choose **Reconnect**.
+
+Opening or reconnecting a project remembers its canonical folder and filesystem
+identity in the chat record. Startup opens only the active chat; switching chats
+or models restores eligible connections on demand. Previously saved Manual chats
+can share trust for the same folder after its first confirmation. Old Auto chats,
+legacy catalogs and pending runs without their own trust record still need explicit
+confirmation. No trust is inferred from a folder name or saved permission mode.
+A missing or replaced folder stays offline; a pending task requires its original
+folder and Host. Reconnection does not submit a new prompt or grant an approval.
+
+New project chats start in **Manual**.
+
+Confirm **Reconnect in Manual** to migrate an older project chat in place. Cancelling
+keeps it disconnected. An unfinished run first uses its exact original tool scope,
+model and credentials; only subsequent turns use the unified catalog. Existing SDK
+callers that explicitly select a restricted catalog retain that restriction.
+
+- **Manual** asks before each file edit or command.
+- **Auto** approves the built-in project edits (`write_file`, `replace_text`,
+  `create_directory`) and local commands (`run_shell`, `run_process`, and configured
+  `run_python_snippet`) without prompting per call. External services and extensions
+  do not inherit this permission. Older Auto chats require explicit confirmation.
+
+Use Auto only with trusted models and projects. The file tools reject Auto edits under
+`.git`, but **commands are not sandboxed**: they can modify Git metadata, change files
+outside the project and access the network with your account permissions. Command
+output is sent to the model.
 
 With Git on PATH, the desktop reads the branch of the connected worktree in
 the background and refreshes it when HEAD changes or the window regains focus.
 Detached HEAD shows a short commit ID; non-repositories and disconnected chats
 show no branch. This is a local, read-only indicator, not a checkout control.
+In Manual and Auto the model can request `git_branches` with no arguments. It
+returns the local branch count and up to 256 names, marking truncated lists.
+Remote-tracking refs and tags are excluded. No shell, checkout or fetch is involved.
 
-Each workspace is scoped to the canonical directory. Files-only
-mode exposes `read_file`, `file_info`, `list_directory`, `glob_files`, `search_text`,
-`write_file`, `replace_text` and `create_directory`. Writes are always approval-gated;
-new writes cannot silently overwrite an existing file, and edits require the revision
+Each workspace is scoped to the canonical directory. Both modes expose `read_file`, `file_info`, `list_directory`, `glob_files`, `search_text`,
+`write_file`, `replace_text` and `create_directory`. New writes cannot silently overwrite an existing file, and edits require the revision
 returned by a prior read. Workspace paths are root-scoped and reject absolute paths,
 parent traversal, Windows device names, symlinks, junctions and hard-linked files.
 The application data directory cannot overlap the workspace.
 
-The optional `Files + commands` mode additionally exposes `run_process`, `run_shell`
+**Manual** and **Auto** additionally expose `run_process`, `run_shell`
 and, when `WUWE_RUNTIME_PYTHON` names an approved interpreter, `run_python_snippet`.
-Executables are explicitly allowlisted with `WUWE_RUNTIME_PROGRAMS` (a conservative
-platform fallback is used when it is unset). Commands are not sandboxed: they can
-access other folders and the network, so the mode is opt-in and every invocation is
-approval-gated. Shell and Python execution use bounded input/output and timeout
-limits, isolated environment handling, workspace working-directory checks and
-cancellation. Execution output and exit metadata are recorded in the run journal.
+`run_process` executables are allowlisted with `WUWE_RUNTIME_PROGRAMS` (a conservative
+platform fallback is used when it is unset). This list does not restrict commands
+inside the shell or Python. The desktop adds the installation directories of Git and
+CMake found outside the project to its minimal child PATH, without inheriting the
+parent environment. On Windows, child processes also receive the system temporary
+directory for build tools. `cmd.exe` does not implicitly search the working
+directory; use an explicit relative path for project scripts. Pending commands
+remain bound to the original environment policy. Execution output and exit
+metadata are recorded in the run journal.
+
+### Local command environment
+
+Git uses its normal user configuration, including URL-specific proxy rules and
+credential helpers. The desktop passes existing profile directories (`HOME`,
+`XDG_CONFIG_HOME` and, on Windows, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`), not
+arbitrary parent variables, Git overrides or API keys. Programs may access your
+on-disk profile with your account permissions. Git terminal prompts are disabled.
+
+Child processes receive standard `http_proxy`, `https_proxy`, `all_proxy` and
+`no_proxy` settings (lowercase or uppercase input). Without an explicit endpoint
+or `all_proxy`, Windows static proxy settings supply the missing protocol. Loopback
+addresses bypass the proxy. Common Windows bypass rules such as `*.example.org`
+and `192.168.*` become domain and CIDR entries for compatible clients. PAC/WPAD,
+`<local>` for arbitrary single-label hosts and proxy URLs containing credentials
+are not translated. A Git-only proxy is not applied to unrelated applications.
+Reconnect the project after changing the route; restart Runtime after changing its
+parent environment. Pending runs require matching profile paths, child proxy
+variables and timeout cap. Runtime does not snapshot the contents of Git's
+configuration files. Git reads them when it runs.
+
+Default command timeouts are two minutes for ordinary work, five for recognized
+network tools and fifteen for builds. Explicit `timeout_ms` takes precedence up to
+the host cap (30 minutes by default; set `WUWE_RUNTIME_MAX_COMMAND_SECONDS` to
+1–7200 before launching). Stop cancels the running process tree. A timeout is not
+a rollback: inspect local and remote state before retrying an operation.
 
 ## Extension API
 
@@ -346,6 +408,12 @@ Changing an environment API key selects a different run database, even for the s
 endpoint. Restore the original key before reopening the chat to resume. Older pending
 runs that did not distinguish environment keys from anonymous access cannot be safely
 resumed after upgrading. Completed chat history is unaffected.
+
+The command environment tests use a temporary Git profile and loopback proxy by
+default. `wuwe_runtime_environment_tests --live-github` explicitly contacts the
+public GitHub homepage and queries `git/git.git` HEAD using the workspace shell.
+`wuwe_runtime_workspace_tests --long-command` runs a 16-second local Python
+fixture to check that the old 15-second limit is gone.
 
 The desktop regression test uses a temporary directory, a loopback Ollama protocol fixture,
 the production HTTP client, a child process and offscreen QML. It needs no model or keys.

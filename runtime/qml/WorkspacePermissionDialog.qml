@@ -11,8 +11,10 @@ Dialog {
     property string displayPath: ""
     property bool fromComposer: false
     property bool reconnecting: false
+    property bool migrating: false
     property bool currentChat: false
-    readonly property bool commandsEnabled: execution.checked
+    property string mode: "manual"
+    property string chatId: ""
     readonly property string folderName: displayPath.split(Qt.platform.os === "windows" ? "\\" : "/").pop() || displayPath
     readonly property color ink: dark ? "#f1f1f2" : "#202124"
     readonly property color secondary: dark ? "#b6b6bc" : "#565d68"
@@ -26,16 +28,19 @@ Dialog {
         fromComposer = composer
         currentChat = inPlace
         reconnecting = false
-        execution.checked = false
+        migrating = false
+        mode = "manual"
         open()
     }
-    function showReconnect(path, commands) {
+    function showReconnect(id, path, savedMode, legacy) {
         folder = ""
+        chatId = id
         displayPath = path
         fromComposer = false
         currentChat = false
         reconnecting = true
-        execution.checked = commands
+        migrating = legacy
+        mode = savedMode
         open()
     }
 
@@ -123,66 +128,28 @@ Dialog {
         }
         Label {
             Layout.fillWidth: true; Layout.topMargin: 14
-            text: qsTr("The model can list, read and search files, including hidden files.")
+            objectName: "workspaceTrustNotice"
+            text: dialog.mode === "auto"
+                ? qsTr("This chat reconnects in Auto after restart. The model can read hidden files. Disconnect to stop automatic reconnection.")
+                : qsTr("Trust this folder to reconnect Manual chats automatically. The model can read and search files, including hidden files.")
             color: dialog.secondary; font.pixelSize: 13; lineHeight: 1.25
             wrapMode: Text.Wrap
         }
         Label {
             Layout.fillWidth: true; Layout.topMargin: 4
-            text: qsTr("Each edit requires your approval. Only open trusted folders without sensitive information.")
-            color: dialog.secondary; font.pixelSize: 13; lineHeight: 1.25
+            text: dialog.migrating
+                ? qsTr("Reconnect this older chat in Manual mode. The model can list Git branches and request commands. Edits and commands require approval. Pending requests keep their original permissions.")
+                : dialog.mode === "auto"
+                ? qsTr("Auto lets the model edit files and run local commands without asking on future turns. Pending requests keep their original permissions.")
+                : qsTr("Manual: review every edit and command. Open only trusted folders without sensitive information.")
+            color: dialog.mode === "auto" ? (dialog.dark ? "#efbc79" : "#8c500a") : dialog.secondary
+            font.pixelSize: 13; lineHeight: 1.25
             wrapMode: Text.Wrap
-        }
-        Rectangle {
-            Layout.fillWidth: true; Layout.topMargin: 16
-            implicitHeight: 1; color: dialog.line
-        }
-        Switch {
-            id: execution
-            objectName: "workspaceExecution"
-            Layout.fillWidth: true; Layout.topMargin: 8
-            implicitHeight: Math.max(38, contentItem.implicitHeight + 12)
-            padding: 0; rightPadding: 52
-            enabled: !dialog.reconnecting
-            hoverEnabled: true
-            text: qsTr("Allow local commands and Python")
-            Accessible.name: text
-            Accessible.description: dialog.reconnecting ? qsTr("Uses the permissions saved for this chat.") : ""
-            contentItem: Label {
-                text: execution.text; color: dialog.ink
-                font.pixelSize: 13; font.weight: Font.Medium
-                verticalAlignment: Text.AlignVCenter; wrapMode: Text.Wrap
-            }
-            indicator: Rectangle {
-                x: execution.width - width - 2
-                y: Math.round((execution.height - height) / 2)
-                width: 34; height: 20; radius: 10
-                opacity: execution.enabled ? 1 : 0.65
-                color: execution.checked ? "#386bc2" : execution.hovered
-                    ? (dialog.dark ? "#65656c" : "#a7aeb9") : (dialog.dark ? "#515158" : "#bcc2cc")
-                Rectangle {
-                    x: 3 + execution.visualPosition * 14; y: 3
-                    width: 14; height: 14; radius: 7; color: "white"
-                }
-                Rectangle {
-                    anchors.fill: parent; anchors.margins: -3
-                    visible: execution.visualFocus
-                    color: "transparent"; border.color: dialog.accent; radius: 13
-                }
-            }
-            background: null
-        }
-        Label {
-            Layout.fillWidth: true
-            visible: dialog.reconnecting
-            text: execution.Accessible.description
-            color: dialog.secondary; font.pixelSize: 12; wrapMode: Text.Wrap
         }
         Label {
             objectName: "workspaceCommandWarning"
-            Layout.fillWidth: true; Layout.topMargin: 4
-            visible: execution.checked
-            text: qsTr("Commands require approval and run without a sandbox. They can access other folders and the network with your account permissions. Output is sent to the model.")
+            Layout.fillWidth: true; Layout.topMargin: 10
+            text: qsTr("Commands run without a sandbox. They can change files outside this project and access the network with your account permissions. Output is sent to the model.")
             color: dialog.dark ? "#efbc79" : "#8c500a"
             font.pixelSize: 12; lineHeight: 1.35; wrapMode: Text.Wrap
         }
@@ -199,7 +166,9 @@ Dialog {
             AgentButton {
                 objectName: "confirmWorkspace"
                 Layout.minimumWidth: 96
-                text: dialog.reconnecting ? qsTr("Reconnect") : dialog.currentChat ? qsTr("Use project") : qsTr("Open project")
+                text: dialog.mode === "auto" ? qsTr("Reconnect in Auto")
+                    : dialog.migrating ? qsTr("Reconnect in Manual") : dialog.reconnecting ? qsTr("Reconnect")
+                    : dialog.currentChat ? qsTr("Use project") : qsTr("Open project")
                 primary: true
                 onClicked: dialog.accept()
             }

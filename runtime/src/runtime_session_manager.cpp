@@ -81,6 +81,14 @@ bool session_manager::contains(const QString& id) const {
     sessions_.begin(), sessions_.end(), [&](const auto& session) { return session.id == id; });
 }
 
+bool session_manager::trustsWorkspace(const QString& folder, const QString& folderId) const {
+  if (folder.isEmpty() || folderId.isEmpty()) return false;
+  std::scoped_lock lock(mutex_);
+  return std::any_of(sessions_.begin(), sessions_.end(), [&](const auto& chat) {
+    return chat.workspace == folder && chat.permission_mode && chat.trusted_folder_id == folderId;
+  });
+}
+
 QString session_manager::makeId() {
   return QUuid::createUuid().toString(QUuid::WithoutBraces);
 }
@@ -94,12 +102,24 @@ QString session_manager::create(const QString& title) {
 }
 
 QString session_manager::createWorkspace(const QString& title, const QString& folder, bool execution) {
+  return createWorkspaceRecord(title, folder, execution, std::nullopt);
+}
+
+QString session_manager::createWorkspace(const QString& title, const QString& folder, workspace_mode mode,
+    const QString& trustedFolderId) {
+  return createWorkspaceRecord(title, folder, false, mode, trustedFolderId);
+}
+
+QString session_manager::createWorkspaceRecord(const QString& title, const QString& folder, bool execution,
+  std::optional<workspace_mode> mode, const QString& trustedFolderId) {
   session_record session {
     .id = makeId(),
     .title = title.isEmpty() ? QStringLiteral("New session") : title,
     .conversation_id = makeId(),
   };
   session.workspace = folder;
+  session.permission_mode = mode;
+  session.trusted_folder_id = trustedFolderId;
   session.execution_enabled = execution;
   upsert(session, true);
   return session.id;

@@ -136,6 +136,10 @@
 <context>
     <name>WorkspacePermissionDialog</name>
     <message>
+        <source>Reconnect in Auto</source>
+        <translation>以自动模式重连</translation>
+    </message>
+    <message>
         <source>Reconnect to project</source>
         <translation>重新连接项目</translation>
     </message>
@@ -152,24 +156,32 @@
         <translation>关闭</translation>
     </message>
     <message>
-        <source>The model can list, read and search files, including hidden files.</source>
-        <translation>模型可以浏览、读取和搜索此文件夹，包括隐藏文件。</translation>
+        <source>Trust this folder to reconnect Manual chats automatically. The model can read and search files, including hidden files.</source>
+        <translation>信任此文件夹后，手动模式会话将自动重连。模型可以读取和搜索文件，包括隐藏文件。</translation>
     </message>
     <message>
-        <source>Each edit requires your approval. Only open trusted folders without sensitive information.</source>
-        <translation>每次修改都需你确认。请只打开可信且不含敏感信息的文件夹。</translation>
+        <source>This chat reconnects in Auto after restart. The model can read hidden files. Disconnect to stop automatic reconnection.</source>
+        <translation>重启后，本会话将以自动模式重连。模型可读取隐藏文件。主动断开连接可停止自动重连。</translation>
     </message>
     <message>
-        <source>Allow local commands and Python</source>
-        <translation>允许运行本地命令和 Python</translation>
+        <source>Reconnect this older chat in Manual mode. The model can list Git branches and request commands. Edits and commands require approval. Pending requests keep their original permissions.</source>
+        <translation>重新连接后，此旧会话将使用手动模式。模型可查询 Git 分支、请求运行命令。修改文件和执行命令前都会询问。未完成的任务保留原权限。</translation>
     </message>
     <message>
-        <source>Uses the permissions saved for this chat.</source>
-        <translation>沿用此会话已保存的权限。</translation>
+        <source>Reconnect in Manual</source>
+        <translation>以手动模式重连</translation>
     </message>
     <message>
-        <source>Commands require approval and run without a sandbox. They can access other folders and the network with your account permissions. Output is sent to the model.</source>
-        <translation>每条命令都需确认。命令不在沙箱中运行，可使用你的账户权限访问其他文件夹和网络，输出会发送给模型。</translation>
+        <source>Auto lets the model edit files and run local commands without asking on future turns. Pending requests keep their original permissions.</source>
+        <translation>自动模式下，模型在后续对话中可以直接修改文件、执行本地命令，不再逐次询问。未完成的任务保留原权限。</translation>
+    </message>
+    <message>
+        <source>Manual: review every edit and command. Open only trusted folders without sensitive information.</source>
+        <translation>手动模式：每次修改文件或运行命令前都会询问。请只打开可信且不含敏感信息的文件夹。</translation>
+    </message>
+    <message>
+        <source>Commands run without a sandbox. They can change files outside this project and access the network with your account permissions. Output is sent to the model.</source>
+        <translation>命令不在沙箱中运行，能以你的账户权限修改项目外的文件、访问网络。命令输出会发送给模型。</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -237,10 +249,6 @@
     <message>
         <source>Files + commands</source>
         <translation>文件和命令</translation>
-    </message>
-    <message>
-        <source>Files only</source>
-        <translation>仅文件</translation>
     </message>
 </context>
 <context>
@@ -700,8 +708,8 @@
         <translation>按 Enter 发送，Shift+Enter 换行。Ctrl+N 新建会话，Ctrl+K 搜索会话。</translation>
     </message>
     <message>
-        <source>Choose a trusted project folder below the prompt. Commands are not sandboxed. Review each request before approving it.</source>
-        <translation>在输入框下方选择可信的项目文件夹。命令不在沙箱中运行，请在批准前仔细检查每次请求。</translation>
+        <source>Choose a trusted project folder below the prompt. Manual asks before edits and commands. Auto runs both without asking. Commands are not sandboxed.</source>
+        <translation>在输入框下方选择可信的项目文件夹。手动模式会在修改文件或运行命令前询问，自动模式则直接执行。命令不在沙箱中运行。</translation>
     </message>
     <message>
         <source>About Wuwe Runtime</source>
@@ -1352,6 +1360,30 @@
 <context>
     <name>wuwe::runtime::controller</name>
     <message>
+        <source>Reconnect once to trust this project.</source>
+        <translation>请重新连接一次以信任此项目。</translation>
+    </message>
+    <message>
+        <source>Could not save the disconnect. Check storage and try again.</source>
+        <translation>未能保存断开状态，请检查存储空间后重试。</translation>
+    </message>
+    <message>
+        <source>Project folder is missing or inaccessible. Check its location.</source>
+        <translation>项目文件夹不存在或无法访问，请检查路径。</translation>
+    </message>
+    <message>
+        <source>Project folder replaced. Reconnect to trust the new folder.</source>
+        <translation>项目文件夹已被替换。如信任新文件夹，请重新连接。</translation>
+    </message>
+    <message>
+        <source>Restore the original project folder to resume this task.</source>
+        <translation>请恢复原项目文件夹后再继续此任务。</translation>
+    </message>
+    <message>
+        <source>Cannot change permissions. Check storage and program settings.</source>
+        <translation>无法切换权限，请检查存储空间和程序配置。</translation>
+    </message>
+    <message>
         <source>Cannot open workspace. Check the folder, provider and program configuration.</source>
         <translation>无法打开工作区，请检查文件夹、模型服务和程序配置。</translation>
     </message>
@@ -1370,6 +1402,10 @@
     <message>
         <source>Restore the original provider, model and credentials to recover this run.</source>
         <translation>请恢复原来的模型服务、模型和凭据，以继续此任务。</translation>
+    </message>
+    <message>
+        <source>To resume this task, restore the original model, credentials and command settings, including the proxy, then reconnect.</source>
+        <translation>要继续此任务，请恢复原来的模型、凭据和命令环境（包括代理设置），然后重新连接。</translation>
     </message>
     <message>
         <source>Run interrupted.</source>

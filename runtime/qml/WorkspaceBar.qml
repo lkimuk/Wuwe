@@ -22,8 +22,7 @@ RowLayout {
     readonly property bool connected: scoped && agent.workspaceConnected
     readonly property string branch: connected ? agent.gitBranch : ""
     readonly property string folderName: currentProject ? currentProject.name : agent.workspace.split(/[\\/]/).pop()
-    readonly property string scopeText: !connected ? qsTr("Disconnected")
-        : agent.executionEnabled ? qsTr("Files + commands") : qsTr("Files only")
+    readonly property string scopeText: connected ? qsTr("Files + commands") : qsTr("Disconnected")
     readonly property color ink: dark ? "#d3d3d5" : "#40454e"
     readonly property color muted: dark ? "#aaaab0" : "#666b75"
     readonly property color hover: dark ? "#2b2b2d" : "#eef0f3"
@@ -196,9 +195,9 @@ RowLayout {
         visible: bar.scoped
         Layout.maximumWidth: bar.width * 0.24
         iconName: "local"
-        text: !bar.connected ? qsTr("Reconnect") : bar.agent.executionEnabled ? qsTr("Local + commands") : qsTr("Local")
+        text: !bar.connected ? qsTr("Reconnect") : qsTr("Local")
         hint: bar.scopeText
-        ink: !bar.connected || bar.agent.executionEnabled ? bar.warning : bar.ink
+        ink: !bar.connected ? bar.warning : bar.ink
         active: connectionMenu.visible
         enabled: !bar.busy
         onClicked: {

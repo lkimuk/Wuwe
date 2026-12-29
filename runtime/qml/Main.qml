@@ -106,8 +106,10 @@ ApplicationWindow {
         id: permission
         dark: window.dark
         onAccepted: {
-            if (permission.reconnecting) runtime.reconnectWorkspace()
-            else if (runtime.openWorkspace(permission.folder, permission.commandsEnabled, permission.fromComposer)) composer.focusPrompt()
+            if (permission.reconnecting) {
+                if (permission.chatId !== runtime.activeSessionId) return
+                runtime.reconnectWorkspace(permission.mode === "auto")
+            } else if (runtime.openWorkspace(permission.folder, permission.fromComposer)) composer.focusPrompt()
         }
     }
 
@@ -152,7 +154,8 @@ ApplicationWindow {
     function changeConnection() {
         if (runtime.workspaceConnected) runtime.disconnectWorkspace()
         else if (!configured) configure()
-        else permission.showReconnect(runtime.workspaceDisplayPath(""), runtime.executionEnabled)
+        else permission.showReconnect(runtime.activeSessionId, runtime.workspaceDisplayPath(""),
+                                      runtime.permissionMode, runtime.legacyWorkspace)
     }
     Sheet {
         id: guide
@@ -170,7 +173,7 @@ ApplicationWindow {
             }
             Label {
                 Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: qsTr("Choose a trusted project folder below the prompt. Commands are not sandboxed. Review each request before approving it.")
+                text: qsTr("Choose a trusted project folder below the prompt. Manual asks before edits and commands. Auto runs both without asking. Commands are not sandboxed.")
             }
             AgentButton { Layout.alignment: Qt.AlignRight; text: qsTr("Close"); filled: true; onClicked: guide.close() }
         }
@@ -199,7 +202,11 @@ ApplicationWindow {
         agent: runtime
         onNewChat: window.newChat()
         onOpenProject: window.chooseFolder()
-        onNewProjectChat: folder => window.confirmProject(folder)
+        onNewProjectChat: folder => {
+            if (!window.configured) window.configure()
+            else if (!runtime.trustedProject(folder)) window.confirmProject(folder)
+            else if (runtime.createProjectChat(folder)) composer.focusPrompt()
+        }
         onConfigure: window.configure()
         onDeleteChat: id => { confirmDelete.chatId = id; confirmDelete.open() }
     }

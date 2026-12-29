@@ -3,6 +3,9 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QDir>
+#include <QFileInfo>
+#include <QTemporaryDir>
 #include <QThreadPool>
 #include <QVariantMap>
 
@@ -99,6 +102,129 @@ void wait_for(std::chrono::milliseconds duration) {
   timer.start();
   while (timer.elapsed() < duration.count())
     QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+}
+
+void permission_change_is_atomic() {
+  using namespace wuwe::runtime;
+  auto store = std::make_shared<fake_session_store>();
+  auto sessions = std::make_shared<session_manager>(store);
+  QTemporaryDir project;
+  const auto id = sessions->createWorkspace({}, QFileInfo(project.path()).canonicalFilePath(), false);
+  controller ui({}, sessions);
+  auto host = std::make_shared<fake_backend>();
+  int connects = 0;
+  ui.setWorkspaceFactory([&](const QString&, workspace_catalog catalog) {
+    ++connects;
+    require(catalog == workspace_catalog::current, "Ordinary migration used recovery catalog");
+    return host;
+  });
+  ui.setDraftPrompt("keep draft");
+  store->failSave = true;
+  require(!ui.reconnectWorkspace() && !ui.workspaceConnected() && !sessions->active()->permission_mode,
+    "Failed migration published the new connection");
+  store->failSave = false;
+  require(ui.reconnectWorkspace() && ui.permissionMode() == "manual", "Manual reconnect failed");
+  store->failSave = true;
+  require(!ui.setPermissionMode("auto") && ui.permissionMode() == "manual" &&
+    store->load(id)->permission_mode == workspace_mode::manual && ui.canSubmit(), "Failed switch enabled Auto");
+  ui.disconnectWorkspace();
+  require(ui.workspaceConnected() && !sessions->active()->stay_disconnected && !ui.operationError().isEmpty(),
+    "Failed disconnect was presented as durable");
+  store->failSave = false;
+  require(ui.setPermissionMode("auto") && ui.activeSessionId() == id && ui.draftPrompt() == "keep draft" &&
+    connects == 2 && ui.operationError().isEmpty(), "Switch reconnected or reset the active chat");
+  ui.submit();
+  QThreadPool::globalInstance()->waitForDone();
+  require(host->submitted.permission_mode == workspace_mode::automatic && !ui.setPermissionMode("manual"),
+    "Run did not retain the selected permission snapshot");
+  host->submit_callback({ .status = "completed" });
+  process_events();
+}
+
+void trusted_projects_reconnect_on_demand() {
+  using namespace wuwe::runtime;
+  QTemporaryDir data;
+  require(data.isValid(), "Temporary directory unavailable");
+  const auto base = QFileInfo(data.path()).canonicalFilePath();
+  const auto root = base + "/project #1";
+  require(QDir().mkdir(root), "Cannot create test project");
+  const auto url = QUrl::fromLocalFile(root);
+  auto reopen = [&] {
+    return std::make_shared<session_manager>(std::make_shared<file_session_store>(base + "/sessions"));
+  };
+  auto host = std::make_shared<fake_backend>();
+  int opened = 0;
+  bool offline = false;
+  auto factory = [&](const QString& path, workspace_catalog) -> std::shared_ptr<backend> {
+    if (!path.isEmpty()) {
+      ++opened;
+      if (offline) throw std::runtime_error("configuration unavailable");
+    }
+    return host;
+  };
+  auto sessions = reopen();
+  const auto ordinary = sessions->activeSessionId();
+  const auto oldAuto = sessions->createWorkspace({}, root, workspace_mode::automatic);
+  const auto sibling = sessions->createWorkspace({}, root, workspace_mode::manual);
+  const auto first = sessions->createWorkspace({}, root, workspace_mode::manual);
+  sessions->updateActive([](auto& record) { record.messages.push_back({"user", "saved question"}); });
+  {
+    controller ui(host, sessions);
+    ui.setWorkspaceFactory(factory);
+    require(!ui.workspaceConnected() && !ui.trustedProject(url) && !ui.createProjectChat(url) && !opened,
+      "Remembering a path granted trust");
+    require(ui.reconnectWorkspace() && ui.trustedProject(url) && opened == 1, "Cannot establish project trust");
+  }
+  {
+    controller ui(host, reopen());
+    ui.setDraftPrompt("keep");
+    ui.setWorkspaceFactory(factory);
+    require(ui.activeSessionId() == first && ui.workspaceConnected() && ui.canSubmit() && opened == 2 &&
+      ui.messages().first().toMap()["content"] == "saved question" && ui.draftPrompt() == "keep" && !host->submissions,
+      "Startup did not lazily reconnect the selected chat");
+    require(ui.selectSession(sibling) && ui.workspaceConnected() && ui.permissionMode() == "manual" && opened == 3,
+      "Manual sibling did not share project trust");
+    ui.disconnectWorkspace();
+    require(ui.selectSession(oldAuto) && !ui.workspaceConnected() && !ui.reconnectWorkspace() && opened == 3,
+      "Sibling inherited Auto consent");
+    require(ui.selectSession(first) && ui.workspaceConnected() && opened == 3 && ui.setPermissionMode("auto"),
+      "Could not reuse confirmed connection");
+  }
+  {
+    controller ui(host, reopen());
+    ui.setWorkspaceFactory(factory);
+    require(ui.workspaceConnected() && ui.permissionMode() == "auto" && opened == 4, "Confirmed Auto did not reconnect");
+    ui.reloadModel();
+    require(ui.workspaceConnected() && opened == 5 && !host->submissions, "Model reload lost the trusted project");
+    require(ui.selectSession(sibling) && !ui.workspaceConnected() && opened == 5, "Disconnect forgotten on restart");
+    ui.reloadModel();
+    require(!ui.workspaceConnected() && ui.reconnectWorkspace() && ui.permissionMode() == "manual", "Disconnect or manual reconnect failed");
+    require(ui.selectSession(ordinary) && ui.workspace().isEmpty(), "Non-project chat acquired access");
+    offline = true;
+    require(ui.selectSession(first) && !ui.workspaceConnected() && !ui.canSubmit() && !ui.operationError().isEmpty(),
+      "Failed Host creation left stale access");
+    offline = false;
+    ui.reloadModel();
+    require(ui.workspaceConnected() && ui.operationError().isEmpty(), "Cannot recover from a configuration failure");
+    require(ui.selectSession(ordinary), "Could not leave the project");
+    QThreadPool::globalInstance()->waitForDone();
+    require(QDir().rename(root, base + "/original"), "Cannot move fixture");
+    const auto before = opened;
+    require(ui.selectSession(first) && !ui.workspaceConnected() && !ui.trustedProject(url) && opened == before,
+      "Cached connection revived a missing folder");
+    require(QDir().mkdir(root) && ui.selectSession(ordinary) && ui.selectSession(first) && !ui.workspaceConnected() &&
+      !ui.createProjectChat(url) && opened == before, "Replacement directory inherited project trust");
+    require(ui.reconnectWorkspace(true) && ui.workspaceConnected() && ui.trustedProject(url), "Cannot trust a replacement");
+    require(ui.selectSession(sibling) && !ui.workspaceConnected(), "Replacement retargeted an existing chat");
+    require(ui.selectSession(first) && ui.workspaceConnected(), "Cannot return to confirmed replacement");
+    ui.setDraftPrompt("do not send");
+    QThreadPool::globalInstance()->waitForDone();
+    require(QDir().rename(root, base + "/replacement") && QDir().mkdir(root), "Cannot replace active folder");
+    ui.submit();
+    require(!ui.workspaceConnected() && ui.draftPrompt() == "do not send" && !host->submissions,
+      "An active chat submitted to a different directory");
+  }
+  QThreadPool::globalInstance()->waitForDone();
 }
 
 void storage_failures_do_not_publish_partial_changes() {
@@ -301,6 +427,8 @@ void controller_tracks_run_and_event_cursor() {
   char* argv[] = { name, nullptr };
   QCoreApplication application(argc, argv);
   prompt_suggestions_only_survive_the_current_turn();
+  permission_change_is_atomic();
+  trusted_projects_reconnect_on_demand();
   storage_failures_do_not_publish_partial_changes();
   unread_run_survives_navigation();
   read_recovery_does_not_repeat_execution();

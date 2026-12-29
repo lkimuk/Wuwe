@@ -26,9 +26,12 @@ public:
   [[nodiscard]] QString activeSessionId() const;
   [[nodiscard]] std::shared_ptr<const session_record> active() const;
   [[nodiscard]] bool contains(const QString& id) const;
+  [[nodiscard]] bool trustsWorkspace(const QString& folder, const QString& folderId) const;
 
   Q_INVOKABLE QString create(const QString& title = {});
   QString createWorkspace(const QString& title, const QString& folder, bool execution);
+  QString createWorkspace(const QString& title, const QString& folder, workspace_mode mode,
+    const QString& trustedFolderId = {});
   Q_INVOKABLE bool select(const QString& id);
   bool rename(const QString& id, const QString& title);
   QVariantList search(const QString& query) const;
@@ -47,6 +50,8 @@ signals:
   void activeSessionChanged();
 
 private:
+  QString createWorkspaceRecord(const QString& title, const QString& folder, bool execution,
+    std::optional<workspace_mode> mode, const QString& trustedFolderId = {});
   void refresh();
   static QString makeId();
   static QVariantMap toVariant(const session_record& session);

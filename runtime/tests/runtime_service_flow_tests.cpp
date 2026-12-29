@@ -2,13 +2,18 @@
 #include "runtime_desktop.hpp"
 #include "runtime_settings.hpp"
 #include "service_settings.hpp"
+#include <wuwe/agent/runtime/sqlite_agent_run_store.hpp>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
+#include <QDir>
+#include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QThread>
+#include <algorithm>
 #include <cstdio>
 #include <stdexcept>
 
@@ -146,6 +151,124 @@ struct fixture : QTcpServer {
   }
 };
 
+void pending_workspace_recovery(workspace_catalog original, bool editsOnly = false) {
+  QTemporaryDir data, project;
+  fixture server;
+  const auto folder = QFileInfo(project.path()).canonicalFilePath();
+  provider_settings profile{"Ollama", "fixture", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())};
+  auto factory = [&](const QString& root, workspace_catalog catalog) {
+    return configured_backend(profile, data.path(), root, catalog, nullptr, nullptr);
+  };
+  const auto reopen = [&] {
+    return std::make_shared<session_manager>(std::make_shared<file_session_store>(data.filePath("sessions")));
+  };
+  const bool oldScope = original == workspace_catalog::legacy_files || original == workspace_catalog::legacy_commands;
+  const auto current = factory(folder, workspace_catalog::current)->identity();
+  QString id;
+  {
+    auto sessions = reopen();
+    id = oldScope ? sessions->createWorkspace({}, folder, original == workspace_catalog::legacy_commands)
+                  : sessions->createWorkspace({}, folder, workspace_mode::automatic);
+    controller first({}, sessions);
+    first.setWorkspaceFactory([&](const QString& root, workspace_catalog) { return factory(root, original); });
+    check(first.reconnectWorkspace(!oldScope), "Cannot prepare old Host");
+    server.tool = "local_time";
+    server.arguments = json::object();
+    first.setDraftPrompt("clock");
+    first.submit();
+    until([&] { return !first.approvalText().isEmpty() || !first.running(); });
+    check(first.approvalText().contains("local_time"), "Original run did not suspend");
+    // Reproduce pre-migration session JSON with a real SQLite continuation.
+    if (oldScope || editsOnly) sessions->updateActive([&](auto& row) {
+      row.trusted_folder_id.clear();
+      if (oldScope) {
+        row.permission_mode.reset();
+        row.execution_enabled = original == workspace_catalog::legacy_commands;
+      }
+    });
+    check((sessions->active()->host_identity == QString::fromStdString(current)) ==
+      (original == workspace_catalog::current), "Wrong original Host");
+  }
+  auto sessions = reopen();
+  if (editsOnly) {
+    // Reproduce the previous desktop's durable Auto snapshot in the temporary store.
+    const auto file = data.filePath("runs-" + QString::fromStdString(current) + ".sqlite");
+    wuwe::agent::runtime::sqlite_agent_run_store store(QFileInfo(file).filesystemFilePath());
+    auto run = store.load(sessions->active()->active_run_id.toStdString());
+    check(run && run->context.metadata.at(workspace_mode_key) == auto_commands_mode, "Missing policy snapshot");
+    run->context.metadata[workspace_mode_key] = "auto";
+    check(bool(store.update(run->revision, *run, {.type = "fixture"})), "Cannot prepare old Auto snapshot");
+  }
+  if (original == workspace_catalog::current && !editsOnly) {
+    // The same model and credentials alone cannot recover an approval under a different proxy.
+    const auto oldProxy = qgetenv("https_proxy");
+    qputenv("https_proxy", "http://127.0.0.1:17991");
+    controller changed({}, sessions);
+    changed.setWorkspaceFactory(factory);
+    check(changed.workspaceConnected(), "Cannot reconnect with a different proxy");
+    check(!changed.canSubmit() && !changed.running() && changed.approvalText().isEmpty() && server.chat.size() == 1,
+      "A pending task resumed under a different network route");
+    check(changed.operationError().contains("proxy"), "Missing proxy recovery guidance");
+    if (oldProxy.isNull()) qunsetenv("https_proxy");
+    else qputenv("https_proxy", oldProxy);
+  }
+  controller recovered({}, sessions);
+  recovered.setWorkspaceFactory(factory);
+  if (oldScope) {
+    check(!recovered.workspaceConnected() && recovered.reconnectWorkspace(), "Legacy recovery requires consent");
+  } else if (editsOnly) {
+    check(!recovered.workspaceConnected() && !recovered.reconnectWorkspace() && recovered.reconnectWorkspace(true),
+      "An older Auto preference restored command access without confirmation");
+  } else {
+    check(recovered.workspaceConnected() && recovered.permissionMode() == "auto",
+      "Confirmed Auto project did not reconnect to its pending run");
+  }
+  until([&] { return !recovered.approvalText().isEmpty() || !recovered.running(); });
+  check(recovered.approvalText().contains("local_time") && server.chat.size() == 1 &&
+    !recovered.setPermissionMode("auto"), "Pending turn was lost, replayed or upgraded");
+  if (editsOnly) {
+    server.tool = "run_shell";
+    server.arguments = {{"command", "echo old-snapshot"}};
+    recovered.decide(true); // Only the pre-existing clock request.
+    until([&] { return !recovered.running() || !recovered.approvalText().isEmpty(); });
+    check(recovered.approvalText().contains("old-snapshot") && server.chat.size() == 2,
+      "Reconnecting upgraded the command rights of an unfinished run");
+    recovered.decide(false);
+    until([&] { return !recovered.running(); });
+  } else if (original == workspace_catalog::current) {
+    // After a restart, the resumed run must still use its saved Auto snapshot.
+    server.tool = "write_file";
+    server.arguments = {{"path", "resumed.txt"}, {"content", "fixture"}};
+    recovered.decide(true);
+    until([&] { return !recovered.running() || !recovered.approvalText().isEmpty(); });
+    check(recovered.status() == "completed" && QFile::exists(project.filePath("resumed.txt")),
+      "Resuming lost the original approval policy");
+  } else {
+    recovered.decide(false);
+    until([&] { return !recovered.running(); });
+  }
+  check(recovered.canSubmit() && recovered.activeSessionId() == id && !recovered.legacyWorkspace() &&
+    sessions->active()->permission_mode == (oldScope ? workspace_mode::manual : workspace_mode::automatic),
+    "Session did not finish migration");
+  server.tool = "run_shell";
+  server.arguments = {{"command", "echo pending-fixture"}};
+  recovered.setDraftPrompt("request a command");
+  recovered.submit();
+  until([&] { return !recovered.approvalText().isEmpty() || !recovered.running(); });
+  check(sessions->active()->host_identity == QString::fromStdString(current) &&
+    server.chat.back().at("tools").dump().find("git_branches") != std::string::npos,
+    "Compatibility catalog leaked into a new turn");
+  if (oldScope) {
+    check(recovered.approvalText().contains("pending-fixture"), "Manual migration granted commands");
+    recovered.decide(false);
+    until([&] { return !recovered.running(); });
+  } else {
+    check(recovered.status() == "completed" && recovered.approvalText().isEmpty() &&
+      server.chat.back().at("messages").back().dump().find("pending-fixture") != std::string::npos,
+      "Confirmed Auto failed to run a command after reconnect");
+  }
+}
+
 void pending_approval_requires_original_key() {
   QTemporaryDir dir;
   check(dir.isValid(), "credential fixture directory");
@@ -214,8 +337,10 @@ int main(int argc, char** argv) try {
   controller ui(desktop_backend(dir.path()), sessions);
   auto profile = provider_settings::environment();
   profile.analysisModel = "analysis-fixture";
-  ui.setWorkspaceFactory([&](const QString& folder, bool execution) {
-    return configured_backend(profile, dir.path(), folder, execution, nullptr, nullptr);
+  int connections = 0;
+  ui.setWorkspaceFactory([&](const QString& folder, workspace_catalog catalog) {
+    ++connections;
+    return configured_backend(profile, dir.path(), folder, catalog, nullptr, nullptr);
   });
   QObject::connect(&settings, &service_settings::knowledgeChanged, &ui, &controller::invalidateServices);
   QObject::connect(&settings, &service_settings::serversChanged, &ui, &controller::invalidateServices);
@@ -305,6 +430,133 @@ int main(int argc, char** argv) try {
     cancelled["timestamp"].toLongLong() >= cancelled["startedAt"].toLongLong() &&
     server.embeddings == beforeCancel, "cancel did not drain the terminal event safely");
   check(settings.clearKnowledge().isEmpty() && !settings.hasKnowledge(), "clear index");
+  // Use the platform fallback program, not an operator's configured executables.
+  qunsetenv("WUWE_RUNTIME_PROGRAMS");
+#ifdef _WIN32
+  const auto interpreter = QStandardPaths::findExecutable("python.exe");
+#else
+  const auto interpreter = QStandardPaths::findExecutable("python3");
+#endif
+  qputenv("WUWE_RUNTIME_PYTHON", interpreter.toLocal8Bit());
+  // A new project starts in Manual without pre-approving commands.
+  QTemporaryDir project;
+  check(project.isValid() && !ui.setPermissionMode("manual") &&
+    ui.openWorkspace(QUrl::fromLocalFile(project.path())) && ui.permissionMode() == "manual", "manual default");
+  const auto projectId = ui.activeSessionId();
+  if (!QStandardPaths::findExecutable("git").isEmpty()) {
+    const auto git = project.filePath(".git");
+    check(QDir().mkpath(git + "/objects") && QDir().mkpath(git + "/refs/heads"), "branch fixture");
+    QFile head(git + "/HEAD"), branch(git + "/refs/heads/review-fixture");
+    check(head.open(QIODevice::WriteOnly) && head.write("ref: refs/heads/review-fixture\n") > 0 &&
+      branch.open(QIODevice::WriteOnly) && branch.write("0123456789abcdef0123456789abcdef01234567\n") > 0,
+      "branch fixture files");
+    head.close();
+    branch.close();
+    server.tool = "git_branches";
+    server.arguments = json::object();
+    ui.setDraftPrompt("How many local branches?");
+    ui.submit();
+    until([&] { return !ui.running() || !ui.approvalText().isEmpty(); });
+    check(ui.status() == "completed" && ui.approvalText().isEmpty() &&
+      server.chat.back().at("messages").back().dump().find("review-fixture") != std::string::npos,
+      "Branch result did not reach the model without command approval");
+  }
+  review("run_shell", {{"command", "echo permission-fixture"}});
+  check(ui.approvalText().contains("permission-fixture") && !ui.setPermissionMode("auto") &&
+    !ui.setPermissionMode("manual"), "pending command scope changed");
+  ui.decide(false);
+  until([&] { return !ui.running(); });
+  check(ui.activeSessionId() == projectId && !ui.setPermissionMode("unknown"), "invalid mode accepted");
+  review("write_file", {{"path", "test.txt"}, {"content", "example"}});
+  check(!QFile::exists(project.filePath("test.txt")), "Manual wrote before approval");
+  ui.decide(false);
+  until([&] { return !ui.running(); });
+  check(!QFile::exists(project.filePath("test.txt")), "Denied edit ran");
+  const auto oldMessages = ui.messages();
+  const auto manualHost = sessions->active()->host_identity;
+  const auto manualTools = server.chat.back().at("tools");
+  const auto beforeSwitch = connections;
+  check(manualTools.dump().find("git_branches") != std::string::npos &&
+    manualTools.dump().find("run_shell") != std::string::npos, "Manual is missing workspace tools");
+  check(ui.setPermissionMode("auto") && ui.permissionMode() == "auto" && ui.messages() == oldMessages &&
+    ui.activeSessionId() == projectId, "Auto changed conversation");
+  server.tool = "write_file";
+  server.arguments = {{"path", "test.txt"}, {"content", "auto fixture"}};
+  ui.setDraftPrompt("create fixture");
+  ui.submit();
+  until([&] { return !ui.running() || !ui.approvalText().isEmpty(); });
+  QFile written(project.filePath("test.txt"));
+  check(ui.status() == "completed" && ui.approvalText().isEmpty() &&
+    written.open(QIODevice::ReadOnly) && written.readAll() == "auto fixture", "Auto edit did not complete");
+  written.close();
+  check(connections == beforeSwitch && sessions->active()->host_identity == manualHost &&
+    server.chat.back().at("tools") == manualTools &&
+    file_session_store(dir.filePath("sessions")).load(projectId)->workspaceMode() == workspace_mode::automatic,
+    "Auto changed the Host, tools, or did not persist");
+  auto automaticCommand = [&](const char* name, const json& input, const char* expected) {
+    const auto before = server.chat.size();
+    server.tool = name;
+    server.arguments = input;
+    ui.setDraftPrompt("run the fixture");
+    ui.submit();
+    check(!ui.setPermissionMode("manual"), "Changed policy during an automatic command");
+    until([&] { return !ui.running() || !ui.approvalText().isEmpty(); });
+    const auto& last = server.chat.back().at("messages").back();
+    check(ui.status() == "completed" && ui.approvalText().isEmpty() && server.chat.size() == before + 2 &&
+      last.at("role") == "tool" && last.dump().find(expected) != std::string::npos &&
+      server.chat.back().at("tools") == manualTools, "Auto did not deliver command output to the model");
+  };
+  automaticCommand("run_shell", {{"command", "echo auto-shell-result"}}, "auto-shell-result");
+#ifdef _WIN32
+  automaticCommand("run_process", {{"executable", "where.exe"}, {"arguments", {"cmd.exe"}}}, "cmd.exe");
+#else
+  automaticCommand("run_process", {{"executable", "echo"}, {"arguments", {"auto-process"}}}, "auto-process");
+#endif
+  if (!interpreter.isEmpty()) {
+    automaticCommand("run_python_snippet", {{"code", "print(239 * 11)"}}, "2629");
+  }
+  const auto beforeMcp = server.handshakes;
+  review("mcp_list_tools", {{"server", "web"}});
+  check(server.handshakes == beforeMcp, "Auto launched MCP without approval");
+  ui.decide(false);
+  until([&] { return !ui.running(); });
+  check(ui.setPermissionMode("manual"), "Cannot leave Auto");
+  review("run_shell", {{"command", "echo back-to-manual"}});
+  ui.decide(false);
+  until([&] { return !ui.running(); });
+  review("create_directory", {{"path", "reviewed"}});
+  check(connections == beforeSwitch && sessions->active()->host_identity == manualHost &&
+    server.chat.back().at("tools") == manualTools, "Returning to Manual recreated the Host or changed tools");
+  ui.decide(false);
+  until([&] { return !ui.running(); });
+  check(!QFile::exists(project.filePath("reviewed")), "Manual inherited Auto edit permission");
+  const auto legacyId = sessions->createWorkspace({}, QFileInfo(project.path()).canonicalFilePath(), false);
+  sessions->updateActive([](auto& row) { row.messages.push_back({"user", "old question"}); });
+  controller legacy({}, sessions);
+  bool unavailable = true;
+  legacy.setWorkspaceFactory([&](const QString& folder, workspace_catalog catalog) -> std::shared_ptr<backend> {
+    if (unavailable || catalog != workspace_catalog::current) return {};
+    return configured_backend(profile, dir.path(), folder, catalog, nullptr, nullptr);
+  });
+  check(legacy.legacyWorkspace() && !legacy.workspaceConnected() && !legacy.setPermissionMode("auto"),
+    "Legacy scope changed without consent");
+  legacy.setDraftPrompt("keep this");
+  check(!legacy.reconnectWorkspace() && !legacy.canSubmit() && !sessions->active()->permission_mode,
+    "Failed reconnect migrated the chat");
+  unavailable = false;
+  check(legacy.reconnectWorkspace() && !legacy.legacyWorkspace() && legacy.activeSessionId() == legacyId &&
+    legacy.draftPrompt() == "keep this" && legacy.permissionMode() == "manual" &&
+    legacy.messages().first().toMap()["content"] == "old question", "Legacy in-place switch failed");
+  const auto saved = file_session_store(dir.filePath("sessions")).load(legacyId);
+  check(saved && saved->permission_mode == workspace_mode::manual, "Manual not persisted");
+  server.tool = "run_shell";
+  server.arguments = {{"command", "echo migrated-fixture"}};
+  legacy.submit();
+  until([&] { return !legacy.approvalText().isEmpty() || !legacy.running(); });
+  check(legacy.approvalText().contains("migrated-fixture") && server.chat.back().at("tools") == manualTools,
+    "Upgraded files-only chat did not receive the full reviewed catalog");
+  legacy.decide(false);
+  until([&] { return !legacy.running(); });
   // Rebind the production Host without recreating the controller or its sessions.
   qunsetenv("WUWE_RUNTIME_PROVIDER");
   qunsetenv("WUWE_RUNTIME_MODEL");
@@ -315,10 +567,10 @@ int main(int argc, char** argv) try {
   controller live({}, std::make_shared<session_manager>(
     std::make_shared<file_session_store>(liveDir.filePath("sessions"))));
   int reloads = 0;
-  live.setWorkspaceFactory([&](const QString& folder, bool execution) -> std::shared_ptr<backend> {
+  live.setWorkspaceFactory([&](const QString& folder, workspace_catalog catalog) -> std::shared_ptr<backend> {
     ++reloads;
     if (!models.issue().isEmpty()) return {};
-    return configured_backend(models.current(), liveDir.path(), folder, execution, nullptr, nullptr);
+    return configured_backend(models.current(), liveDir.path(), folder, catalog, nullptr, nullptr);
   });
   QObject::connect(&models, &desktop_settings::connectionChanged, &live, &controller::reloadModel);
   live.setDraftPrompt("first draft");
@@ -399,6 +651,11 @@ int main(int argc, char** argv) try {
     parts[1] == parts[2], "OpenAI-compatible request missing images");
   check(models.deleteModelProfile(secondProfile).isEmpty() && !live.canSubmit(), "deleted profile remains active");
   check(server.valid && secondServer.valid, "invalid service traffic");
+  for (auto catalog : {workspace_catalog::legacy_files, workspace_catalog::legacy_commands,
+      workspace_catalog::legacy_auto, workspace_catalog::legacy_system_path,
+      workspace_catalog::legacy_developer_path, workspace_catalog::current})
+    pending_workspace_recovery(catalog);
+  pending_workspace_recovery(workspace_catalog::current, true);
   pending_approval_requires_original_key();
   return 0;
 } catch (const std::exception& error) {

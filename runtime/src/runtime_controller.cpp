@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QPointer>
+#include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QRegularExpression>
@@ -16,8 +17,41 @@
 #include <chrono>
 #include <stdexcept>
 #include <utility>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#else
+#include <sys/stat.h>
+#endif
 
 namespace wuwe::runtime {
+namespace {
+// Re-check the actual directory, not its display name or changeable contents.
+// A missing, redirected or unverifiable folder never matches saved trust.
+QString folderIdentity(const QString& root) {
+  const QFileInfo info(root);
+  if (root.isEmpty() || !info.isAbsolute() || root.startsWith("//") || info.isRoot() ||
+      !info.isDir() || info.canonicalFilePath() != root) return {};
+#ifdef Q_OS_WIN
+  const auto path = info.filesystemFilePath();
+  const auto handle = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+  if (handle == INVALID_HANDLE_VALUE) return {};
+  BY_HANDLE_FILE_INFORMATION file{};
+  const bool ok = GetFileInformationByHandle(handle, &file);
+  CloseHandle(handle);
+  if (!ok || !(file.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+      (file.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) || (!file.nFileIndexHigh && !file.nFileIndexLow)) return {};
+  return QStringLiteral("win1:%1:%2:%3:%4:%5").arg(file.dwVolumeSerialNumber).arg(file.nFileIndexHigh)
+    .arg(file.nFileIndexLow).arg(file.ftCreationTime.dwHighDateTime).arg(file.ftCreationTime.dwLowDateTime);
+#else
+  struct stat file{};
+  if (::lstat(QFile::encodeName(root).constData(), &file) != 0 || !S_ISDIR(file.st_mode) || !file.st_ino) return {};
+  return QStringLiteral("unix1:%1:%2:%3").arg(qulonglong(file.st_dev)).arg(qulonglong(file.st_ino))
+    .arg(info.birthTime().toMSecsSinceEpoch());
+#endif
+}
+} // namespace
 
 controller::controller(
   std::shared_ptr<backend> backend, std::shared_ptr<session_manager> sessions, QObject* parent)
@@ -177,14 +211,71 @@ QString controller::workspaceDisplayPath(const QUrl& folder) const {
   return QDir::toNativeSeparators(folder.isEmpty() ? workspace_ : folder.toLocalFile());
 }
 
-bool controller::openWorkspace(const QUrl& folder, bool execution, bool fromComposer) {
+QString controller::permissionMode() const {
+  if (workspace_.isEmpty()) return {};
+  return mode_ == workspace_mode::automatic ? QStringLiteral("auto") : QStringLiteral("manual");
+}
+
+bool controller::setPermissionMode(const QString& mode) {
+  if (workspace_.isEmpty() || !canSubmit() || (mode != "manual" && mode != "auto"))
+    return false;
+  const auto next = mode == "auto" ? workspace_mode::automatic : workspace_mode::manual;
+  if (mode_ == next) return true;
+  try {
+    // Persist before publishing. The next run snapshots this choice; the
+    // connection, catalog, draft, suggestions and conversation stay intact.
+    sessions_->updateActive([&](session_record& session) { session.permission_mode = next; });
+    mode_ = next;
+    setOperationError({});
+    emit statusChanged();
+    return true;
+  } catch (...) {
+    setOperationError(tr("Cannot change permissions. Check storage and program settings."));
+    return false;
+  }
+}
+
+void controller::setWorkspaceFactory(workspace_factory factory) {
+  factory_ = std::move(factory);
+  // The initial restore precedes desktop Host configuration. Revisit only
+  // the selected project, never open every saved project at startup.
+  if (factory_ && !workspace_.isEmpty() && !backend_ && !running_ && !save_pending_)
+    restore(true);
+}
+
+bool controller::trustedProject(const QUrl& folder) const {
+  if (!folder.isLocalFile() || !folder.host().isEmpty()) return false;
+  const auto root = folder.toLocalFile();
+  return sessions_->trustsWorkspace(root, folderIdentity(root));
+}
+
+bool controller::workspaceFolderMatches() const {
+  if (workspace_.isEmpty()) return true;
+  const auto it = connections_.constFind(activeSessionId());
+  return it != connections_.cend() && !it->folderId.isEmpty() && it->folderId == folderIdentity(workspace_);
+}
+
+bool controller::createProjectChat(const QUrl& folder) {
+  return openWorkspaceImpl(folder, workspace_entry::saved_project);
+}
+
+bool controller::openWorkspace(const QUrl& folder, bool fromComposer) {
+  return openWorkspaceImpl(folder, fromComposer ? workspace_entry::composer : workspace_entry::picker);
+}
+
+bool controller::openWorkspaceImpl(const QUrl& folder, workspace_entry entry) {
   if (save_pending_ || running_ || !factory_ || !folder.isLocalFile() || !folder.host().isEmpty()) return false;
   const QFileInfo info(folder.toLocalFile());
   try {
     const auto root = info.canonicalFilePath();
-    if (!info.isDir() || root.isEmpty() || info.isRoot()) throw std::invalid_argument("Invalid folder");
-    auto connection = factory_(root, execution);
-    if (!connection) throw std::runtime_error("Workspace unavailable");
+    const auto folderId = folderIdentity(root);
+    if (folderId.isEmpty()) throw std::runtime_error("Invalid folder");
+    if (entry == workspace_entry::saved_project &&
+        (root != folder.toLocalFile() || !sessions_->trustsWorkspace(root, folderId)))
+      throw std::runtime_error("Unknown or replaced project");
+    const bool fromComposer = entry == workspace_entry::composer;
+    auto connection = factory_(root, workspace_catalog::current);
+    if (!connection || folderIdentity(root) != folderId) throw std::runtime_error("Workspace unavailable");
     // Only an unused ordinary chat can acquire its first scope in place.
     // Never transfer history, pending runs or permissions across projects.
     QString id;
@@ -192,12 +283,14 @@ bool controller::openWorkspace(const QUrl& folder, bool execution, bool fromComp
       id = activeSessionId();
       sessions_->updateActive([&](session_record& session) {
         session.workspace = root;
-        session.execution_enabled = execution;
+        session.permission_mode = workspace_mode::manual;
+        session.trusted_folder_id = folderId;
+        session.stay_disconnected = false;
       });
     } else {
-      id = sessions_->createWorkspace({}, root, execution);
+      id = sessions_->createWorkspace({}, root, workspace_mode::manual, folderId);
     }
-    connections_.insert(id, std::move(connection));
+    connections_.insert(id, workspace_connection { std::move(connection), {}, folderId });
     restore(fromComposer);
     return true;
   } catch (...) {
@@ -206,14 +299,83 @@ bool controller::openWorkspace(const QUrl& folder, bool execution, bool fromComp
   }
 }
 
-bool controller::reconnectWorkspace() {
-  if (save_pending_ || running_ || !factory_ || workspace_.isEmpty() || backend_) return false;
+void controller::connectWorkspace(const session_record& record, const QString& folderId) {
+  if (folderId.isEmpty() || (!record.active_run_id.isEmpty() && !record.trusted_folder_id.isEmpty() &&
+      record.trusted_folder_id != folderId)) throw std::runtime_error("Workspace changed");
+  auto current = factory_(record.workspace, workspace_catalog::current);
+  if (!current) throw std::runtime_error("Workspace unavailable");
+  // A pending turn may predate the unified catalog. Only its original Host
+  // may resume it; never submit a new turn through a compatibility Host.
+  std::shared_ptr<backend> recovery;
+  if (!record.active_run_id.isEmpty() && record.host_identity != QString::fromStdString(current->identity())) {
+    const auto matching = [&](workspace_catalog catalog) {
+      auto host = factory_(record.workspace, catalog);
+      if (host && record.host_identity != QString::fromStdString(host->identity())) host.reset();
+      return host;
+    };
+    if (!record.permission_mode) {
+      recovery = matching(record.execution_enabled
+        ? workspace_catalog::legacy_commands : workspace_catalog::legacy_files);
+    } else {
+      recovery = matching(workspace_catalog::legacy_developer_path);
+      if (!recovery) recovery = matching(workspace_catalog::legacy_system_path);
+      if (!recovery && *record.permission_mode == workspace_mode::automatic)
+        recovery = matching(workspace_catalog::legacy_auto);
+    }
+  }
+  if (folderIdentity(record.workspace) != folderId) throw std::runtime_error("Workspace changed");
+  if (record.trusted_folder_id != folderId || record.stay_disconnected || !record.permission_mode) {
+    sessions_->updateActive([&](session_record& session) {
+      if (session.active_run_id.isEmpty() && !session.permission_mode) {
+        session.permission_mode = workspace_mode::manual;
+        session.execution_enabled = false;
+      }
+      session.trusted_folder_id = folderId;
+      session.stay_disconnected = false;
+    });
+  }
+  connections_.insert(record.id, workspace_connection { std::move(current), std::move(recovery), folderId });
+}
+
+QString controller::restoreWorkspace(const session_record& record) {
+  if (record.workspace.isEmpty() || !factory_) return {};
+  if (record.stay_disconnected) {
+    connections_.remove(record.id);
+    return tr("Workspace disconnected");
+  }
+  const auto folderId = folderIdentity(record.workspace);
+  if (folderId.isEmpty() || (!record.trusted_folder_id.isEmpty() && record.trusted_folder_id != folderId)) {
+    connections_.remove(record.id);
+    if (folderId.isEmpty()) return tr("Project folder is missing or inaccessible. Check its location.");
+    if (!record.active_run_id.isEmpty()) return tr("Restore the original project folder to resume this task.");
+    return tr("Project folder replaced. Reconnect to trust the new folder.");
+  }
+  const auto cached = connections_.constFind(record.id);
+  if (cached != connections_.cend() && cached->folderId == folderId) return {};
+  connections_.remove(record.id);
+  // Only idle Manual chats may share a sibling's folder trust. A previous
+  // Auto preference, pending run or legacy catalog is not a grant.
+  if (!record.permission_mode || (record.trusted_folder_id.isEmpty() &&
+      (record.workspaceMode() != workspace_mode::manual || !record.active_run_id.isEmpty() ||
+       !sessions_->trustsWorkspace(record.workspace, folderId))))
+    return tr("Reconnect once to trust this project.");
   try {
-    auto connection = factory_(workspace_, execution_enabled_);
-    if (!connection) throw std::runtime_error("Workspace unavailable");
-    connections_.insert(activeSessionId(), std::move(connection));
+    connectWorkspace(record, folderId);
+    return {};
+  } catch (...) {
+    return tr("Cannot reconnect. Check folder and configuration.");
+  }
+}
+
+bool controller::reconnectWorkspace(bool confirmAuto) {
+  if (save_pending_ || running_ || !factory_ || workspace_.isEmpty() || backend_) return false;
+  // Older Auto chats granted project edits only. A saved preference alone must
+  // never activate unattended commands; require the explicit Auto reconnect.
+  if (mode_ == workspace_mode::automatic && !confirmAuto) return false;
+  try {
+    connectWorkspace(*sessions_->active(), folderIdentity(workspace_));
     restore(true);
-    return true;
+    return workspaceConnected();
   } catch (...) {
     setOperationError(tr("Cannot reconnect. Check folder and configuration."));
     return false;
@@ -222,6 +384,12 @@ bool controller::reconnectWorkspace() {
 
 void controller::disconnectWorkspace() {
   if (save_pending_ || running_ || workspace_.isEmpty()) return;
+  try {
+    sessions_->updateActive([](session_record& session) { session.stay_disconnected = true; });
+  } catch (...) {
+    setOperationError(tr("Could not save the disconnect. Check storage and try again."));
+    return;
+  }
   connections_.remove(activeSessionId());
   restore(true);
 }
@@ -232,14 +400,11 @@ void controller::reloadModel() {
   // A run and its approvals belong to one Host through the final durable write.
   model_change_pending_ = running_ || save_pending_;
   if (model_change_pending_) return;
-  const bool reconnect = !workspace_.isEmpty() && workspaceConnected();
   connections_.clear();
   default_backend_.reset();
   try {
-    default_backend_ = factory_({}, false);
+    default_backend_ = factory_({}, workspace_catalog::current);
     refresh_services_ = false;
-    if (reconnect && default_backend_)
-      connections_.insert(activeSessionId(), factory_(workspace_, execution_enabled_));
   } catch (...) {
     // Never silently keep submitting to the previous endpoint on failure.
     refresh_services_ = true;
@@ -257,10 +422,14 @@ void controller::restore(bool keepDraft) {
   poll_timer_.stop();
   const auto record = sessions_->active();
   workspace_ = record->workspace;
-  execution_enabled_ = record->execution_enabled;
-  backend_ = workspace_.isEmpty() ? default_backend_ : connections_.value(record->id);
+  mode_ = record->workspaceMode();
+  legacy_session_ = !workspace_.isEmpty() && !record->permission_mode;
   messages_ = record->messages;
   active_run_id_ = record->active_run_id;
+  QString connectionError = restoreWorkspace(*record);
+  const auto connection = connections_.value(record->id);
+  backend_ = workspace_.isEmpty() ? default_backend_ : connection.current;
+  if (!active_run_id_.isEmpty() && connection.recovery) backend_ = connection.recovery;
   status_ = record->status;
   revision_ = record->revision;
   event_sequence_ = 0; // A fresh host rebuilds the presentation journal from durable events.
@@ -271,13 +440,14 @@ void controller::restore(bool keepDraft) {
   recovering_ = running_ = !active_run_id_.isEmpty();
   // History belongs to the chat. Only unfinished runs need their original Host.
   const bool wrongHost = recovering_ && (!backend_ || record->host_identity != QString::fromStdString(backend_->identity()));
-  QString connectionError;
   if (!workspaceConnected()) {
     running_ = recovering_ = false;
-    connectionError = tr("Workspace disconnected");
+    if (connectionError.isEmpty()) connectionError = tr("Workspace disconnected");
   } else if (wrongHost) {
     running_ = recovering_ = false;
-    connectionError = tr("Restore the original provider, model and credentials to recover this run.");
+    connectionError = workspace_.isEmpty()
+      ? tr("Restore the original provider, model and credentials to recover this run.")
+      : tr("To resume this task, restore the original model, credentials and command settings, including the proxy, then reconnect.");
   } else if (recovering_) {
     if (status_ != "cancelled") status_ = "recovering";
     poll_timer_.start(0);
@@ -305,7 +475,18 @@ void controller::save() try {
     session.status = status_;
     session.revision = revision_;
     session.event_sequence = event_sequence_;
+    if (legacy_session_ && active_run_id_.isEmpty()) {
+      session.permission_mode = workspace_mode::manual;
+      session.execution_enabled = false;
+    }
   });
+  if (active_run_id_.isEmpty() && !workspace_.isEmpty()) {
+    legacy_session_ = false;
+    if (auto it = connections_.find(activeSessionId()); it != connections_.end() && it->recovery) {
+      backend_ = it->current;
+      it->recovery.reset();
+    }
+  }
   if (save_pending_) {
     save_pending_ = false;
     emit savePendingChanged();
@@ -342,7 +523,7 @@ QString controller::createSession(const QString& title, bool keepDraft) {
       return {};
     if (factory_ && refresh_services_) {
       try {
-        default_backend_ = factory_({}, false);
+        default_backend_ = factory_({}, workspace_catalog::current);
         refresh_services_ = false;
       } catch (...) {
         setOperationError(tr("Cannot load service configuration."));
@@ -441,10 +622,15 @@ bool controller::editUserMessage(int row, const QString& text) {
 }
 
 bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clearDraft) {
+  if (!workspaceFolderMatches()) {
+    restore(true);
+    return false;
+  }
   const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
   run_request request { prompt.toStdString(), sessions_->active()->conversation_id.toStdString(),
     id.toStdString() };
   request.prompt_suggestions = suggestions_enabled_;
+  if (!workspace_.isEmpty()) request.permission_mode = mode_;
   auto candidate = messages_;
   candidate.resize(keep);
   // Only completed user/assistant pairs enter model history. Tool labels,
@@ -526,6 +712,10 @@ void controller::cancel() {
 void controller::decide(bool allow) {
   if (!approval_ || !running_ || poll_in_flight_ || (!allow && approved()))
     return;
+  if (allow && !workspaceFolderMatches()) {
+    setOperationError(tr("Restore the original project folder to resume this task."));
+    return;
+  }
   auto approval = std::move(*approval_);
   approval_.reset();
   status_ = allow ? "resuming" : "denying";

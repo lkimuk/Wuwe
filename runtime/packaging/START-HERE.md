@@ -21,9 +21,22 @@ Python, model server or API key is needed to open the application.
    or WUWE_RUNTIME_BASE_URL in the launch environment. These override the file
    as one profile.
 
-Chat starts without file access. Open only folders you trust. Enabling commands
-is optional and **not sandboxed**. Check each approval, especially commands that
-can access other folders or the network. Reconnect workspaces explicitly after restart.
+Chat starts without file access. Open only folders you trust. Project chats start
+in **Manual**: edits and commands require your approval. Commands are **not sandboxed**
+and can access other folders or the network. Inspect the actual arguments before
+approving. Once you confirm a project, its Manual chats reconnect on startup or
+when selected. Old projects need one initial confirmation. **Local → Disconnect**
+keeps that chat offline across restarts until you reconnect it. **+** starts a new
+Manual chat. A replaced folder requires fresh confirmation.
+Confirm **Reconnect in Manual** to upgrade an older chat without losing its history.
+Pending tasks keep their original policy.
+
+Git uses your user profile and global Git settings. Command-line tools get standard
+proxy variables or the Windows static proxy, not an unrestricted copy of the parent
+environment. Reconnect after changing the system proxy. Automatic proxy scripts
+and authenticated proxy URLs are not converted to environment variables. Commands
+default to 2 minutes, network tools to 5 minutes and builds to 15 minutes. Use Stop
+to cancel. Check the remote state after a timeout before trying a push again.
 
 ## Optional services
 
@@ -66,6 +79,8 @@ extracted folder to uninstall. Personal data is kept separately until you remove
 Deleting a chat does not purge the run database. To reset a damaged profile, move
 `provider.json` aside while the app is closed. Do not delete run files to resolve
 an approval. Restore the original provider, model and credentials to inspect pending work.
+For a pending project task, also restore the command environment (including the
+proxy and timeout cap), then reconnect the project.
 
 For offline diagnostics, run `bin\wuwe-runtime.exe --version` or
 `bin\wuwe-runtime.exe --smoke-test` from a terminal. A zero exit code means the
