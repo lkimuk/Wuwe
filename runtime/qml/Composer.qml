@@ -66,8 +66,8 @@ Rectangle {
             wrapMode: TextEdit.Wrap
             padding: 0
             font.pixelSize: 15
-            placeholderText: box.showPromptSuggestion ? "" : qsTr("Ask anything")
-            enabled: !box.agent.running
+            placeholderText: box.agent.canSteer ? qsTr("Add an instruction for the next step") : box.showPromptSuggestion ? "" : qsTr("Ask anything")
+            enabled: !box.agent.running || box.agent.canSteer
             background: null
             Row {
                 visible: box.showPromptSuggestion
@@ -110,7 +110,7 @@ Rectangle {
                     }
                     return
                 }
-                if (event.matches(StandardKey.Paste) && box.attachments && box.attachments.hasClipboardImage()) {
+                if (!box.agent.running && event.matches(StandardKey.Paste) && box.attachments && box.attachments.hasClipboardImage()) {
                     event.accepted = true
                     notice.text = box.attachments.paste()
                     return
@@ -118,7 +118,9 @@ Rectangle {
                 if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) &&
                         !(event.modifiers & Qt.ShiftModifier) && !inputMethodComposing) {
                     event.accepted = true
-                    if (send.enabled && !box.agent.running) box.agent.submit()
+                    if (event.isAutoRepeat) return
+                    if (box.agent.canSteer) box.agent.steer()
+                    else if (send.enabled && !box.agent.running) box.agent.submit()
                 }
             }
         }
@@ -165,6 +167,13 @@ Rectangle {
             color: palette.placeholderText
         }
         Item { Layout.fillWidth: true }
+        AgentButton {
+            objectName: "steerRun"
+            visible: box.agent.canSteer && !!prompt.text.trim()
+            text: qsTr("Add instruction")
+            filled: true
+            onClicked: box.agent.steer()
+        }
         AgentButton {
             id: send
             objectName: "sendMessage"

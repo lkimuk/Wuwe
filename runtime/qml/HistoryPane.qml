@@ -335,8 +335,9 @@ Rectangle {
             readonly property bool current: !project && row.id === pane.agent.activeSessionId
             readonly property bool unread: !project && sidebarModel.unread.includes(row.id)
             readonly property bool approval: !!row.pending && row.status === "waiting_for_approval"
-            readonly property bool working: current && pane.agent.running && !approval
-            readonly property string statusText: approval ? qsTr("Awaiting approval") : working ? qsTr("Working…")
+            readonly property bool waiting: !!row.pending && row.status === "waiting_for_input"
+            readonly property bool working: current && pane.agent.running && !approval && !waiting
+            readonly property string statusText: waiting ? qsTr("Waiting for your reply") : approval ? qsTr("Awaiting approval") : working ? qsTr("Working…")
                 : row.pending ? qsTr("Pending") : unread ? qsTr("Unread") : ""
             readonly property bool showActions: !renaming && !row.pending &&
                 (hovered || activeFocus || more.hovered || more.activeFocus || addChat.hovered || addChat.activeFocus || actions.visible)
@@ -419,7 +420,7 @@ Rectangle {
                 visible: !entry.showActions && !entry.renaming && entry.statusText.length > 0
                 anchors { right: parent.right; rightMargin: 15; verticalCenter: parent.verticalCenter }
                 width: entry.working ? 10 : 7; height: width; radius: width / 2
-                color: entry.working ? "transparent" : entry.approval ? (pane.dark ? "#efba68" : "#ac610a")
+                color: entry.working ? "transparent" : (entry.approval || entry.waiting) ? (pane.dark ? "#efba68" : "#ac610a")
                     : entry.unread ? pane.focusColor : pane.secondary
                 border.width: entry.working ? 2 : 0
                 border.color: pane.focusColor

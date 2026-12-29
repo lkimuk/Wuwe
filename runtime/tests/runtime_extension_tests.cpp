@@ -1,4 +1,6 @@
 #include "runtime_extension.hpp"
+#include "runtime_desktop.hpp"
+#include "runtime_settings.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -9,6 +11,7 @@
 namespace {
 class sample_extension final : public wuwe::runtime::runtime_extension {
 public:
+  std::string toolName = "sample_tool";
   wuwe::runtime::extension_manifest manifest() const override {
     wuwe::runtime::extension_manifest value;
     value.id = "sample";
@@ -22,7 +25,7 @@ public:
   }
   void registerExtension(wuwe::runtime::extension_context& context) override {
     domain_ = context.domainDataDirectory();
-    context.tools().add(std::make_shared<sample_tools>());
+    context.tools().add(std::make_shared<sample_tools>(toolName));
   }
   const QString& domain() const noexcept { return domain_; }
   std::vector<wuwe::runtime::agent_profile> profiles() const override {
@@ -38,8 +41,10 @@ public:
 private:
   QString domain_;
   struct sample_tools {
+    explicit sample_tools(std::string name) : name_(std::move(name)) {}
+    std::string name_;
     std::vector<wuwe::agent::tools::tool_descriptor> descriptors() const {
-      return { { .name = "sample_tool", .description = "Sample extension tool",
+      return { { .name = name_, .description = "Sample extension tool",
         .input_schema = { { "type", "object" }, { "additionalProperties", false } } } };
     }
     wuwe::llm_tool_result invoke(const wuwe::agent::tools::tool_invocation&) const {
@@ -70,6 +75,18 @@ int main() {
     return descriptor.name == "sample_tool";
   }), "extension tool activation");
   require(!registry.digest().empty(), "extension digest");
+  const wuwe::runtime::provider_settings settings { .provider = "Ollama", .model = "test",
+    .endpoint = "http://127.0.0.1:11434", .requireKey = false, .useEnvironment = false };
+  for (const auto name : {"ask_user_question", "request_confirmation", "request_feedback"}) {
+    extension->toolName = name;
+    bool rejected = false;
+    try { (void)wuwe::runtime::configured_backend(settings, temp.path(), {}, false, &registry, nullptr); }
+    catch (const std::invalid_argument& error) {
+      rejected = std::string(error.what()) == std::string("Reserved human interaction tool: ") + name;
+    }
+    require(rejected, "extension shadowed a human control");
+  }
+  extension->toolName = "sample_tool";
   bool duplicate = false;
   try { registry.registerExtension(std::make_shared<sample_extension>()); }
   catch (const std::invalid_argument&) { duplicate = true; }

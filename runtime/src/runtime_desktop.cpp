@@ -3,11 +3,14 @@
 #include "runtime_services.hpp"
 #include "runtime_workspace.hpp"
 #include "runtime_agent_host_service.hpp"
+#include <algorithm>
+#include <stdexcept>
 #include <QDateTime>
 #include <QDir>
 #include <QTimeZone>
 #include <wuwe/agent/llm/llm_provider_factory.h>
 #include <wuwe/agent/llm/llm_provider_registry.h>
+#include <wuwe/agent/runtime/interaction_tools.hpp>
 #include <wuwe/agent/runtime/sqlite_agent_run_store.hpp>
 #include <wuwe/common/sha256.hpp>
 
@@ -110,10 +113,22 @@ std::shared_ptr<backend> configured_backend(const provider_settings& settings, c
   }
   const auto services = register_services(*tools, directory);
   if (!services.empty()) identity = common::sha256_hex(identity + services + workspace_digest(*tools, catalog));
+  // Composite providers resolve duplicates in registration order. Never let a
+  // regular extension/service silently replace a human-only control transfer.
+  const auto interactions = std::make_shared<agent::runtime::interaction_tools>();
+  const auto catalogTools = tools->descriptors();
+  for (const auto& control : interactions->descriptors()) {
+    if (std::any_of(catalogTools.begin(), catalogTools.end(),
+          [&](const auto& tool) { return tool.name == control.name; }))
+      throw std::invalid_argument("Reserved human interaction tool: " + control.name);
+  }
   const auto path =
     QDir(directory).filePath("runs-" + QString::fromStdString(identity) + ".sqlite");
   auto store =
     std::make_shared<agent::runtime::sqlite_agent_run_store>(QFileInfo(path).filesystemFilePath());
+  // These control transfers do not grant project capabilities. Add them after
+  // computing the workspace identity so existing pending runs stay recoverable.
+  tools->add(interactions);
   auto approvals = use_policy ? workspace_approvals(*tools, builtins) : nullptr;
   // Project work spans multiple tool rounds even without MCP or knowledge services.
   const bool project = !workspace.isEmpty() &&

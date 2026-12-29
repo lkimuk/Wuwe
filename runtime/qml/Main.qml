@@ -39,6 +39,7 @@ ApplicationWindow {
     readonly property string stateLabel: ({"ready": qsTr("Ready"), "running": qsTr("Working…"),
         "completed": qsTr("Completed"), "submitting": qsTr("Sending…"), "failed": qsTr("Failed"),
         "cancelled": qsTr("Cancelled"), "interrupted": qsTr("Interrupted"), "waiting_for_approval": qsTr("Awaiting approval"),
+        "waiting_for_input": qsTr("Waiting for your reply"),
         "recovering": qsTr("Recovering…"), "cancelling": qsTr("Stopping…"), "resuming": qsTr("Resuming…"),
         "denying": qsTr("Denying…")})[runtime.status] || runtime.status
     font.family: Qt.platform.os === "windows" ? "Microsoft YaHei UI" : Qt.application.font.family
@@ -143,7 +144,7 @@ ApplicationWindow {
         if (!runtime.running && (hasMessages || runtime.workspace)) runtime.createSession()
         composer.focusPrompt()
     }
-    readonly property bool commandsEnabled: !preferences.visible && !permission.visible && !confirmDelete.visible
+    readonly property bool commandsEnabled: !preferences.visible && !permission.visible && !confirmDelete.visible && !rating.visible
         && !guide.visible && !about.visible && !folderDialog.visible && !terminalDialog.visible
     Shortcut { sequence: "Ctrl+B"; enabled: window.commandsEnabled; onActivated: history.collapsed = !history.collapsed }
     Shortcut { sequence: "Ctrl+K"; enabled: window.commandsEnabled; onActivated: history.searchChats() }
@@ -247,12 +248,69 @@ ApplicationWindow {
             }
             Label { text: window.selectedExtensionPanel; visible: !!text }
         }
+        Sheet {
+            id: rating
+            objectName: "answerFeedback"
+            title: qsTr("Rate this answer")
+            property int row: -1
+            property string runId: ""
+            closePolicy: runtime.savingFeedback ? Popup.NoAutoClose : Popup.CloseOnEscape
+            property string latest: ""
+            function edit(index, id, kind, comment) {
+                row = index
+                runId = id
+                latest = ""
+                editor.kind = kind
+                editor.comment = comment
+                open()
+            }
+            Connections {
+                target: runtime
+                function onFeedbackReady(index, runId, kind, comment) { rating.edit(index, runId, kind, comment) }
+                function onFeedbackConflict(kind, comment) {
+                    const label = editor.labels[editor.kinds.indexOf(kind)] || qsTr("No rating")
+                    rating.latest = comment ? label + ": " + comment : label
+                }
+                function onFeedbackSaved() { rating.close() }
+                function onActiveSessionChanged() { rating.close() }
+            }
+            contentItem: ColumnLayout {
+                spacing: 12
+                FeedbackEditor { id: editor; Layout.fillWidth: true; enabled: !runtime.savingFeedback }
+                ScrollView {
+                    Layout.fillWidth: true; Layout.preferredHeight: Math.min(90, latestText.implicitHeight + 4)
+                    visible: !!rating.latest
+                    clip: true; contentWidth: availableWidth
+                    Label {
+                        id: latestText
+                        width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                        text: qsTr("Feedback changed. Your draft is above. Latest saved feedback: %1").arg(rating.latest)
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.Wrap; color: palette.placeholderText
+                    textFormat: Text.PlainText
+                    text: runtime.operationError || qsTr("Saved locally. Only send a correction if you want a new answer.")
+                }
+                RowLayout {
+                    Layout.alignment: Qt.AlignRight
+                    AgentButton { text: qsTr("Cancel"); enabled: !runtime.savingFeedback; onClicked: rating.close() }
+                    AgentButton {
+                        objectName: "saveFeedback"
+                        text: rating.latest ? qsTr("Replace saved feedback") : qsTr("Save feedback"); primary: true
+                        enabled: editor.valid && !runtime.savingFeedback && runtime.canSubmit
+                        onClicked: runtime.rate(rating.row, rating.runId, editor.kind, editor.comment)
+                    }
+                }
+            }
+        }
         Transcript {
+            onRateAnswer: entry => runtime.loadFeedback(entry.row, entry.runId)
             id: transcript
             terminalAvailable: terminalDialog.launcher !== null && runtime.workspaceConnected
                                && !runtime.legacyWorkspace && !runtime.running
             onRunCommand: (row, block) => terminalDialog.review(row, block)
-            anchors { top: extras.bottom; bottom: reviewBox.top; horizontalCenter: parent.horizontalCenter; topMargin: 16; bottomMargin: 16 }
+            anchors { top: extras.bottom; bottom: inputPanel.visible ? inputPanel.top : reviewBox.top; horizontalCenter: parent.horizontalCenter; topMargin: 16; bottomMargin: 16 }
             width: main.width
             columnWidth: main.columnWidth
             darkTheme: window.dark
@@ -324,7 +382,15 @@ ApplicationWindow {
                 Label { anchors.centerIn: parent; text: qsTr("Release to attach images"); font.pixelSize: 16 }
             }
         }
+        InteractionPanel {
+            id: inputPanel
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: composer.bottomSpace }
+            width: main.columnWidth
+            maximumHeight: Math.max(185, main.height - extras.height - composer.bottomSpace - 90)
+            agent: runtime
+        }
         Composer {
+            visible: !inputPanel.visible
             id: composer
             objectName: "agentComposer"
             width: main.columnWidth

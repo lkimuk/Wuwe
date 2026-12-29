@@ -82,6 +82,8 @@ qt_add_qml_module(wuwe_runtime
         qml/HistoryModel.qml
         qml/ChatModelSelector.qml
         qml/Composer.qml
+        qml/FeedbackEditor.qml
+        qml/InteractionPanel.qml
         qml/WorkspaceBar.qml
         qml/GitBranchMenu.qml
         qml/WorkspacePermissionDialog.qml

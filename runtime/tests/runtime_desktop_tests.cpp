@@ -75,6 +75,21 @@ public:
           socket->disconnectFromHost();
           return;
         }
+        if (requests.back()["messages"].back().value("content", json{}) == "review the proposal") {
+          socket->write(R"({"message":{"role":"assistant","content":"","tool_calls":[{"id":"c1","function":{"name":"request_confirmation","arguments":{"prompt":"Save both indexes?"}}}]},"done":true})" "\n");
+          socket->disconnectFromHost();
+          return;
+        }
+        if (requests.back()["messages"].back().value("content", json{}) == "review the draft") {
+          socket->write(R"({"message":{"role":"assistant","content":"","tool_calls":[{"id":"f1","function":{"name":"request_feedback","arguments":{"prompt":"Is the summary accurate?"}}}]},"done":true})" "\n");
+          socket->disconnectFromHost();
+          return;
+        }
+        if (requests.back()["messages"].back().value("content", json{}) == "review the store") {
+          socket->write(R"({"message":{"role":"assistant","content":"","tool_calls":[{"id":"q1","function":{"name":"ask_user_question","arguments":{"questions":[{"prompt":"Where should I save the index?","choices":["SQLite","Postgres"],"recommended":"SQLite","allowOther":true},{"prompt":"What should I call it?"}]}}}]},"done":true})" "\n");
+          socket->disconnectFromHost();
+          return;
+        }
         if (requests.size() == 2) {
           socket->write(
             "{\"message\":{\"role\":\"assistant\",\"content\":\"part\"},\"done\":false}\n");
@@ -160,9 +175,14 @@ int main(int argc, char** argv) {
     ui = open();
     until([&] { return !ui->approvalText().isEmpty(); }, "Restart lost approval");
     check(ui->approvalText().contains("local_time"), "Missing local_time approval");
-    check(server.requests.size() == 1 && server.requests[0].at("tools").size() == 4 &&
-            server.requests[0].at("stream") == true,
-      "Default tool catalog or streaming missing");
+    check(server.requests.size() == 1 && server.requests[0].at("stream") == true,
+      "Default streaming missing");
+    const auto& catalog = server.requests[0].at("tools");
+    for (const auto* name : {"utc_time", "local_time", "sha256_text", "ask_user_question",
+                             "request_confirmation", "request_feedback", "update_plan"})
+      check(std::count_if(catalog.begin(), catalog.end(), [name](const auto& item) {
+        return item.at("function").at("name") == name;
+      }) == 1, "Missing or duplicate default tool");
     check(ui->createSession().isEmpty(), "Switched while suspended");
     QFile session(directory + "/" + ui->activeSessionId() + ".json");
     check(session.open(QIODevice::ReadOnly) && !session.readAll().contains("continuation"),
@@ -778,10 +798,92 @@ int main(int argc, char** argv) {
       !migrated->legacyWorkspace() && migrated->permissionMode() == "manual" &&
       oldStore.load(oldChat->id)->permission_mode == workspace_mode::manual, "Legacy reconnect did not migrate");
     engine.rootContext()->setContextProperty("runtime", ui.get());
-    check(!ui->createSession().isEmpty(), "Cannot start plan conversation");
+    check(!ui->createSession().isEmpty(), "Cannot start interaction conversation");
+    ui->setDraftPrompt("review the store");
+    ui->submit();
+    auto composer = window->findChild<QQuickItem*>("agentComposer");
     list = window->findChild<QObject*>("agentChatList");
+    check(composer && list, "Missing controls after restart");
+    auto panel = window->findChild<QQuickItem*>("interactionPanel");
+    until([&] { return panel && panel->isVisible() && panel->height() > 100 &&
+      findVisible(findVisible, panel, "choice-0-0"); }, "Question form missing");
+    auto submitAnswer = window->findChild<QQuickItem*>("sendInteraction");
+    check(!composer->isVisible() && submitAnswer && !submitAnswer->isEnabled(), "Preselected a recommendation");
+    auto choice = findVisible(findVisible, panel, "choice-0-0");
+    auto answer = findVisible(findVisible, panel, "answer-1");
+    check(choice && QMetaObject::invokeMethod(choice, "clicked") && !submitAnswer->isEnabled() && answer &&
+      answer->setProperty("text", "local-index"), "Question input failed");
+    until([&] { return submitAnswer->isEnabled(); }, "Complete response not enabled");
+    check(ui->approvalText().isEmpty(), "Question shown as an approval");
+    click("sendInteraction");
+    until([&] { return !ui->running(); }, "Question never completed");
+    const auto& reply = server.requests.back()["messages"].back();
+    check(ui->status() == "completed", "Interaction run did not complete successfully");
+    check(reply["role"] == "tool", "Provider received no tool result");
+    check(reply.dump().find("local-index") != std::string::npos, "Provider lost the free text answer");
+    check(reply.dump().find("SQLite") != std::string::npos, "Provider lost the selected option");
+    check(composer->isVisible(), "Composer not restored after interaction");
+    const auto countBeforeRating = server.requests.size();
     auto* chat = qobject_cast<QQuickItem*>(list);
     check(chat, "Missing chat list after desktop restart");
+    const auto rateName = "rateAnswer" + QString::number(list->property("count").toInt() - 1);
+    until([&] { return findVisible(findVisible, chat, rateName); }, "Feedback action missing");
+    check(QMetaObject::invokeMethod(findVisible(findVisible, chat, rateName), "clicked"), "Cannot open rating");
+    auto rating = window->findChild<QObject*>("answerFeedback");
+    until([&] { return rating && rating->property("visible").toBool(); }, "Rating not visible");
+    auto body = rating->property("contentItem").value<QQuickItem*>();
+    auto helpful = findVisible(findVisible, body, "feedback-positive");
+    check(helpful && QMetaObject::invokeMethod(helpful, "clicked"), "Rating unavailable");
+    auto* ratingNote = findVisible(findVisible, body, "feedbackComment");
+    check(ratingNote && ratingNote->setProperty("text", "keep this draft"), "Rating note unavailable");
+    // A second Host commits while the first editor remains open.
+    const auto savedChat = file_session_store(directory).load(ui->activeSessionId());
+    const auto& answerRow = savedChat->messages.back();
+    const auto peer = workspaceFactory({}, workspace_catalog::current);
+    const auto targetRun = answerRow.run_id.toStdString();
+    const auto conversation = savedChat->conversation_id.toStdString();
+    check(peer->identity() == answerRow.host_identity.toStdString() &&
+      peer->submitFeedback({targetRun, conversation, answerRow.run_revision,
+        {wuwe::agent::learning::feedback_kind::negative, "concurrent rating"}}), "Peer rating failed");
+    click("saveFeedback");
+    until([&] { return !ui->savingFeedback() && rating->property("latest").toString().contains("concurrent rating"); },
+      "Missing conflict notice");
+    const auto conflicted = peer->readFeedback(targetRun, conversation);
+    check(rating->property("visible").toBool() && ratingNote->property("text") == "keep this draft" &&
+      conflicted && conflicted->value && conflicted->value->comment == "concurrent rating",
+      "Conflict discarded the draft or overwrote the other rating");
+    click("saveFeedback");
+    until([&] { return !rating->property("visible").toBool(); }, "Rating did not save");
+    check(ui->messages().last().toMap()["feedbackKind"] == "positive" &&
+      ui->messages().last().toMap()["feedbackComment"] == "keep this draft" && server.requests.size() == countBeforeRating,
+      "Rating changed the model conversation");
+    ui->setDraftPrompt("review the proposal");
+    ui->submit();
+    until([&] { return panel->isVisible() && panel->property("confirming").toBool(); }, "Confirmation missing");
+    check(ui->approvalText().isEmpty(), "Proposal became an approval");
+    check(server.requests.back()["messages"].dump().find("keep this draft") == std::string::npos &&
+      server.requests.back()["messages"].dump().find("concurrent rating") == std::string::npos,
+      "Local feedback leaked into the next model request");
+    click("reviseInteraction");
+    auto changes = findVisible(findVisible, panel, "proposalChanges");
+    check(changes && !submitAnswer->isEnabled() && changes->setProperty("text", "Only save the first index") &&
+      submitAnswer->isEnabled(), "Revision must require instructions");
+    click("sendInteraction");
+    until([&] { return !ui->running(); }, "Revision did not resume");
+    check(server.requests.back()["messages"].back().dump().find("Only save the first index") != std::string::npos,
+      "Revision did not reach the model");
+    ui->setDraftPrompt("review the draft");
+    ui->submit();
+    until([&] { return panel->isVisible() && panel->property("reviewing").toBool(); }, "Draft review missing");
+    auto correction = findVisible(findVisible, panel, "feedback-correction");
+    auto note = findVisible(findVisible, panel, "feedbackComment");
+    check(correction && QMetaObject::invokeMethod(correction, "clicked") && !submitAnswer->isEnabled() &&
+      note && note->setProperty("text", "Use the original dates") && submitAnswer->isEnabled(), "Draft review lost input");
+    click("sendInteraction");
+    until([&] { return !ui->running(); }, "Draft review did not resume");
+    check(server.requests.back()["messages"].back().dump().find("Use the original dates") != std::string::npos,
+      "Requested feedback did not reach the model");
+    check(!ui->createSession().isEmpty(), "Cannot start plan conversation");
     const auto beforePlan = server.requests.size();
     ui->setDraftPrompt("checklist fixture");
     ui->submit();

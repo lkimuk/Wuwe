@@ -327,6 +327,14 @@
         <source>Send</source>
         <translation>发送</translation>
     </message>
+    <message>
+        <source>Add an instruction for the next step</source>
+        <translation>为下一步补充指令</translation>
+    </message>
+    <message>
+        <source>Add instruction</source>
+        <translation>补充指令</translation>
+    </message>
 </context>
 <context>
     <name>ConversationSearchWindow</name>
@@ -500,6 +508,10 @@
     <message>
         <source>Settings</source>
         <translation>设置</translation>
+    </message>
+    <message>
+        <source>Waiting for your reply</source>
+        <translation>等待你回复</translation>
     </message>
 </context>
 <context>
@@ -808,6 +820,34 @@
     <message>
         <source>Retry read</source>
         <translation>重新读取</translation>
+    </message>
+    <message>
+        <source>Waiting for your reply</source>
+        <translation>等待你回复</translation>
+    </message>
+    <message>
+        <source>No rating</source>
+        <translation>尚未评价</translation>
+    </message>
+    <message>
+        <source>Feedback changed. Your draft is above. Latest saved feedback: %1</source>
+        <translation>反馈已变更。上方保留了你的草稿，最新保存的反馈是：%1</translation>
+    </message>
+    <message>
+        <source>Replace saved feedback</source>
+        <translation>覆盖已保存的反馈</translation>
+    </message>
+    <message>
+        <source>Rate this answer</source>
+        <translation>评价这条回答</translation>
+    </message>
+    <message>
+        <source>Saved locally. Only send a correction if you want a new answer.</source>
+        <translation>反馈仅保存在本地。如需重新回答，请另行发送纠正内容。</translation>
+    </message>
+    <message>
+        <source>Save feedback</source>
+        <translation>保存反馈</translation>
     </message>
 </context>
 <context>
@@ -1398,6 +1438,42 @@
         <source>Copy</source>
         <translation>复制</translation>
     </message>
+    <message>
+        <source>Waiting for your reply</source>
+        <translation>等待你回复</translation>
+    </message>
+    <message>
+        <source>Not sent</source>
+        <translation>未发送</translation>
+    </message>
+    <message>
+        <source>Queued</source>
+        <translation>已排队</translation>
+    </message>
+    <message>
+        <source>Your reply</source>
+        <translation>你的回复</translation>
+    </message>
+    <message>
+        <source>Sent to model</source>
+        <translation>已发给模型</translation>
+    </message>
+    <message>
+        <source>Use as draft</source>
+        <translation>用作草稿</translation>
+    </message>
+    <message>
+        <source>Edit feedback</source>
+        <translation>修改反馈</translation>
+    </message>
+    <message>
+        <source>Give feedback</source>
+        <translation>反馈</translation>
+    </message>
+    <message>
+        <source>Use correction</source>
+        <translation>使用纠正内容</translation>
+    </message>
 </context>
 <context>
     <name>WindowTitleBar</name>
@@ -1543,6 +1619,74 @@
     <message>
         <source>Run cancelled.</source>
         <translation>运行已取消。</translation>
+    </message>
+    <message>
+        <source>Confirmed the proposal</source>
+        <translation>已确认方案</translation>
+    </message>
+    <message>
+        <source>Declined</source>
+        <translation>已拒绝</translation>
+    </message>
+    <message>
+        <source>Requested changes: %1</source>
+        <translation>要求修改：%1</translation>
+    </message>
+    <message>
+        <source>Helpful</source>
+        <translation>有帮助</translation>
+    </message>
+    <message>
+        <source>Not helpful</source>
+        <translation>没帮助</translation>
+    </message>
+    <message>
+        <source>Preference</source>
+        <translation>偏好</translation>
+    </message>
+    <message>
+        <source>Correction</source>
+        <translation>纠正</translation>
+    </message>
+    <message>
+        <source>Check your answers. Each text response must fit in 4 KiB.</source>
+        <translation>请检查回答，每项文本不能超过 4 KiB。</translation>
+    </message>
+    <message>
+        <source>Use a shorter instruction (up to 16 KiB).</source>
+        <translation>请缩短指令，最多 16 KiB。</translation>
+    </message>
+    <message>
+        <source>Check your feedback. Use up to 4 KiB of text.</source>
+        <translation>请检查反馈内容，最多 4 KiB。</translation>
+    </message>
+    <message>
+        <source>Could not verify the saved feedback. Your draft is still here.</source>
+        <translation>无法确认反馈是否已保存。你的草稿已保留。</translation>
+    </message>
+    <message>
+        <source>Could not load feedback. Check the original model and try again.</source>
+        <translation>无法读取反馈，请检查原模型配置后重试。</translation>
+    </message>
+    <message>
+        <source>This correction has changed. Review the latest feedback.</source>
+        <translation>纠正内容已变更，请查看最新反馈。</translation>
+    </message>
+    <message>
+        <source>Please revise the answer using this correction: %1</source>
+        <translation>请根据以下纠正内容修改回答：%1</translation>
+    </message>
+    <message>
+        <source>Instruction not accepted. Check the chat before sending again.</source>
+        <translation>指令未被接收。请检查对话后再发送。</translation>
+    </message>
+    <message>
+        <source>Your reply exceeds the model budget. Shorten it and try again.</source>
+        <translation>回复超过了模型可接收的长度，请缩短后重试。</translation>
+    </message>
+    <message>
+        <source>Could not resume. Refreshing the task.</source>
+        <translation>暂时无法继续，正在刷新任务。</translation>
     </message>
     <message>
         <source>Could not confirm cancellation. Check the task status before trying again.</source>
@@ -1788,6 +1932,108 @@
     <message>
         <source>Image</source>
         <translation>图片</translation>
+    </message>
+</context>
+<context>
+    <name>FeedbackEditor</name>
+    <message>
+        <source>Helpful</source>
+        <translation>有帮助</translation>
+    </message>
+    <message>
+        <source>Not helpful</source>
+        <translation>没帮助</translation>
+    </message>
+    <message>
+        <source>Correction</source>
+        <translation>纠正</translation>
+    </message>
+    <message>
+        <source>Preference</source>
+        <translation>偏好</translation>
+    </message>
+    <message>
+        <source>What should the answer say?</source>
+        <translation>你认为正确的回答是什么？</translation>
+    </message>
+    <message>
+        <source>What would you prefer?</source>
+        <translation>你希望怎样回答？</translation>
+    </message>
+    <message>
+        <source>Add a comment (optional)</source>
+        <translation>补充说明（可选）</translation>
+    </message>
+</context>
+<context>
+    <name>InteractionPanel</name>
+    <message>
+        <source>Review the proposal</source>
+        <translation>确认方案</translation>
+    </message>
+    <message>
+        <source>Review the draft</source>
+        <translation>评价草稿</translation>
+    </message>
+    <message>
+        <source>Your input is needed</source>
+        <translation>需要你补充信息</translation>
+    </message>
+    <message>
+        <source>Stop task</source>
+        <translation>停止任务</translation>
+    </message>
+    <message>
+        <source>Select all that apply</source>
+        <translation>可多选</translation>
+    </message>
+    <message>
+        <source>%1 (recommended)</source>
+        <translation>%1（推荐）</translation>
+    </message>
+    <message>
+        <source>Type your answer</source>
+        <translation>输入你的回答</translation>
+    </message>
+    <message>
+        <source>Other — enter your own choice</source>
+        <translation>其他，请自行填写</translation>
+    </message>
+    <message>
+        <source>What should change?</source>
+        <translation>请说明需要修改的地方</translation>
+    </message>
+    <message>
+        <source>Confirming a plan does not grant tool permissions.</source>
+        <translation>确认方案不会授予工具执行权限。</translation>
+    </message>
+    <message>
+        <source>Your response goes to the model. Do not include secrets.</source>
+        <translation>回复将发送给模型，请勿包含敏感信息。</translation>
+    </message>
+    <message>
+        <source>Decline</source>
+        <translation>不同意</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>跳过</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>返回</translation>
+    </message>
+    <message>
+        <source>Request changes</source>
+        <translation>要求修改</translation>
+    </message>
+    <message>
+        <source>Confirm</source>
+        <translation>确认</translation>
+    </message>
+    <message>
+        <source>Send</source>
+        <translation>发送</translation>
     </message>
 </context>
 </TS>

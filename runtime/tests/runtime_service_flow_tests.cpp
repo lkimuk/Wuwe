@@ -238,6 +238,45 @@ void live_task_plan() {
   check(server.chat.size() == 12 && steps(*ui).size() == 2 &&
           steps(*ui).first().toMap()["status"] == "running",
     "Early answer either looped or marked work completed");
+
+  // A confirmation resumes the same step; it must not grant tool approval.
+  check(!ui->createSession().isEmpty(), "New confirmation conversation");
+  server.sequence = {
+    { "update_plan",
+      { { "action", "start" }, { "goal", "Compare" }, { "steps", { "Confirm", "Clock" } } } },
+    { "request_confirmation", { { "prompt", "Compare both clocks?" } } },
+    { "update_plan", { { "action", "complete" }, { "step", 1 }, { "result", "Confirmed" } } },
+    { "local_time", json::object() }
+  };
+  server.next = 0;
+  ui->setDraftPrompt("Compare clocks");
+  ui->submit();
+  until([&] { return !ui->interaction().isEmpty() || !ui->running(); });
+  check(!ui->interaction().isEmpty() && steps(*ui).size() == 2, "Plan missing at question");
+  ui->respond(ui->interaction()["id"].toString(), { { "action", "confirm" } });
+  until([&] { return !ui->approvalText().isEmpty() || !ui->running(); });
+  check(ui->approvalText().contains("local_time") &&
+          steps(*ui).first().toMap()["status"] == "completed",
+    "Response lost progress or bypassed approval");
+  const auto beforeCancel = server.chat.size();
+  ui->cancel();
+  until([&] { return !ui->running(); });
+  check(ui->status() == "cancelled" && server.chat.size() == beforeCancel &&
+          steps(*ui).size() == 2 && steps(*ui).last().toMap()["status"] != "completed",
+    "Cancellation advanced or replayed a step");
+
+  check(!ui->createSession().isEmpty(), "New decline conversation");
+  server.next = 0;
+  server.sequence.resize(2);
+  ui->setDraftPrompt("Compare clocks");
+  ui->submit();
+  until([&] { return !ui->interaction().isEmpty() || !ui->running(); });
+  check(!ui->interaction().isEmpty(), "Expected confirmation");
+  const auto beforeDecline = server.chat.size();
+  ui->respond(ui->interaction()["id"].toString(), { { "action", "decline" } });
+  until([&] { return !ui->running(); });
+  check(server.chat.size() == beforeDecline + 1 && ui->status() == "completed",
+    "Plan reminder continued after user declined");
 }
 
 void project_tool_rounds() {

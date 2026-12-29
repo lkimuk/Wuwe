@@ -7,6 +7,7 @@ AgentMessageList {
     id: chatList
     objectName: "agentChatList"
     signal runCommand(int row, int block)
+    signal rateAnswer(var entry)
     property bool terminalAvailable: false
     required property var agent
     required property real columnWidth
@@ -37,7 +38,7 @@ AgentMessageList {
         const turns = []
         for (let i = 0; i < rowsData.length; ++i) {
             const row = rowsData[i]
-            if (row.role === "user") {
+            if (row.role === "user" && !row.inputId) {
                 const title = row.text.slice(0, 512).replace(/\s+/g, " ").trim()
                 turns.push({row: i, title: title || qsTr("Image"), preview: ""})
             } else if (row.role === "assistant" && !row.streaming && turns.length) {
@@ -96,6 +97,8 @@ AgentMessageList {
             }
             result.push({row: i, role: m.role, text: m.content, images: m.imageIds || [], timestamp: m.timestamp || 0,
                          taskPlan: m.role === "user" ? null : taskPlan,
+                         interactionPrompt: m.interactionPrompt, inputId: m.inputId, runId: m.runId, feedbackKind: m.feedbackKind,
+                         feedbackComment: m.feedbackComment, canRate: m.canRate,
                          state: m.state, streaming: !!m.streaming, started: m.startedAt || started, steps: m.inputId ? [] : steps})
             if (!m.inputId) steps = []
             if (m.role !== "user") taskPlan = null
@@ -289,7 +292,17 @@ AgentMessageList {
                 steps: dataRow.steps || []
                 visible: !messageDelegate.userMessage && (running || steps.length || elapsed > 0 || state !== "done")
                 duration: running || (dataRow.started && dataRow.timestamp) ? chatList.formatWorkedDuration(elapsed) : ""
-                statusText: chatList.agent.approvalText ? qsTr("Waiting for approval") : messageDelegate.showMessageBody ? qsTr("Responding…") : qsTr("Thinking…")
+                statusText: chatList.agent.status === "waiting_for_input" ? qsTr("Waiting for your reply") : chatList.agent.approvalText ? qsTr("Waiting for approval") : messageDelegate.showMessageBody ? qsTr("Responding…") : qsTr("Thinking…")
+            }
+            Label {
+                Layout.alignment: Qt.AlignRight
+                Layout.maximumWidth: messageDelegate.maxBubbleWidth
+                visible: !!messageDelegate.entry.interactionPrompt
+                text: messageDelegate.entry.interactionPrompt || ""
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: chatList.mutedTextColor
+                font.pixelSize: 12
             }
             ImageStrip {
                 Layout.alignment: Qt.AlignRight
@@ -658,7 +671,7 @@ AgentMessageList {
                     Layout.preferredHeight: 16
                     padding: 0
                     hoverEnabled: true
-                    visible: messageDelegate.userMessage && messageDelegate.showMessageBody && !messageDelegate.editing
+                    visible: messageDelegate.userMessage && !messageDelegate.entry.inputId && messageDelegate.showMessageBody && !messageDelegate.editing
                     enabled: chatList.canEditHistory
                     opacity: enabled ? (hovered ? 1.0 : 0.68) : 0.34
 
@@ -727,6 +740,36 @@ AgentMessageList {
                     }
                 }
 
+                Label {
+                    visible: !!messageDelegate.entry.inputId
+                    font.pixelSize: 11
+                    color: messageDelegate.entry.state === "unsent" ? chatList.accentColor : chatList.mutedTextColor
+                    text: messageDelegate.entry.state === "unsent" ? qsTr("Not sent")
+                        : messageDelegate.entry.state === "queued" ? qsTr("Queued")
+                        : messageDelegate.entry.state === "answered" ? qsTr("Your reply") : qsTr("Sent to model")
+                }
+                AgentButton {
+                    visible: messageDelegate.entry.state === "unsent" && chatList.agent.canSubmit
+                    text: qsTr("Use as draft")
+                    enabled: !chatList.agent.draftPrompt.length
+                    implicitHeight: 24; padding: 5
+                    onClicked: chatList.agent.draftPrompt = messageDelegate.messageText
+                }
+                AgentButton {
+                    objectName: "rateAnswer" + messageDelegate.index
+                    visible: !!messageDelegate.entry.canRate && !messageDelegate.streaming
+                    enabled: chatList.agent.canSubmit && !chatList.agent.savingFeedback
+                    implicitHeight: 24; padding: 5
+                    text: messageDelegate.entry.feedbackKind ? qsTr("Edit feedback") : qsTr("Give feedback")
+                    onClicked: chatList.rateAnswer(messageDelegate.entry)
+                }
+                AgentButton {
+                    visible: !!messageDelegate.entry.canRate && messageDelegate.entry.feedbackKind === "correction" && chatList.agent.canSubmit
+                    enabled: !chatList.agent.draftPrompt.length && !chatList.agent.savingFeedback
+                    implicitHeight: 24; padding: 5
+                    text: qsTr("Use correction")
+                    onClicked: chatList.agent.loadFeedback(messageDelegate.entry.row, messageDelegate.entry.runId, true)
+                }
                 Label {
                     text: chatList.formatMessageTime(messageDelegate.entry.timestamp, "")
                     color: chatList.mutedTextColor

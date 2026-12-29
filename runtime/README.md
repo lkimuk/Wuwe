@@ -178,11 +178,59 @@ for that endpoint. Other hosted providers use the first key variable in the Wuwe
 for the selected provider, not a fallback key from a different provider. Use only trusted
 endpoints. Missing configuration does not trigger automatic provider selection.
 
-Default tools are `utc_time`, `sha256_text` and `local_time`. Sharing the computer's
+Default utility tools are `utc_time`, `sha256_text` and `local_time`. Sharing the computer's
 local time and zone requires approval once per invocation. Denial ends the run.
 Outside a project, file access, shell commands and other workspace operations are not registered.
 Streaming text is a transient preview; only completed user/assistant pairs are sent
-as history within a conversation. Tool status labels are not model inputs.
+as history within a conversation. Only dispatched steering text augments the user
+prompt. Public interaction prompts and their structured responses accompany the
+historical assistant answer, not the user prompt. Legacy display-only replies and
+tool status labels are not model inputs.
+
+## Working with the agent
+
+- **Follow a task plan.** For [multi-stage work](#live-task-plans), expand the
+  checklist above the tool activity to see what is done and what remains.
+- **Answer a question.** A form replaces the composer while the task waits.
+  Select one or more choices or type an answer. A recommendation is never
+  preselected. After restart, reopen the same chat with its original Host to
+  recover the pending form. Unsubmitted field edits are not stored. If the reply
+  exceeds the model-visible tool result budget, shorten it in the same form.
+- **Review a proposal.** Confirm, request changes, or decline. None of these
+  actions grants tool permissions. Skip or decline returns control to the model;
+  **Stop task** cancels instead. A requested draft review also goes to the model.
+- **Add an instruction.** While the model works, enter text and press Enter or
+  choose **Add instruction**. This does not interrupt a running tool. Check the
+  delivery label; **Use as draft** recovers an unsent instruction without replay.
+- **Give feedback.** Rate a completed answer, record a correction or state a
+  preference. This is stored locally, not submitted to the model. **Use correction**
+  puts the correction in a draft for you to review and send. Editing feedback
+  and using a correction read the latest rating from the original Host. If someone
+  else changes it while you edit, compare the saved value with your draft before
+  explicitly replacing it. Chat files and SQLite run records contain private
+  text; protect both. Deleting the chat does not erase the separate run ledger.
+
+The desktop registers `ask_user_question`, `request_confirmation` and
+`request_feedback`. These names are reserved: a conflicting extension or service
+prevents that Host from being created. See the [Host contract](../docs/agent-host-protocol.md#human-input-and-feedback)
+and [steering semantics](../docs/runtime-steering.md) for custom integrations.
+
+Embedded C++ clients use the same three virtual methods on `backend` and
+`host_backend`. These are synchronous calls on a controller worker, not UI-thread
+callbacks. Optional operations default to `host_error_code::unavailable`.
+
+| Write | Receipt | Authoritative read |
+| --- | --- | --- |
+| `submitInput` | `host_result<input_receipt>` (admission, including duplicate IDs) | `poll` → `inputs.dispatched` |
+| `submitResponse` | `host_result<run_submission>` (committed claim) | `poll` → current status and form |
+| `submitFeedback` | `host_result<run_submission>` (rating revision) | `readFeedback` → latest rating |
+
+A receipt is not a `run_snapshot`. Its sequence is not a journal cursor and its
+status may already be stale. The desktop refreshes after a write, including an
+ambiguous failure, without automatically resubmitting. Custom backends using the
+preview `steer`, `respond` or `feedback` overrides should migrate to the methods
+above and return typed Host errors, not synthetic snapshots. Rebuild C++ consumers.
+The existing `submit`, `decide`, `cancel` and `poll` callbacks are unchanged.
 
 ## Optional services
 
@@ -305,15 +353,15 @@ an unnecessary step or retry a blocked one by revising it. Progress is separate
 from the tool timeline.
 The Host nudges a premature answer once per unchanged active step, with a bounded
 continuation budget. A final reply, timeout or cancellation never checks off
-unfinished work.
+unfinished work. Approval, user questions and steering use the same run.
 
 The session saves only the public goal, titles and statuses. The Host reconstructs
-progress from committed tool outcomes when resuming an approval.
+progress from committed tool outcomes when resuming an approval or user question.
 Restarting during an ordinary action does not replay it. Plan updates consume
 regular tool rounds; ordinary chats with an active plan can use up to 32 rounds.
 Only a running step can extend a single window. A finished, blocked or failed
 plan can still receive a final tools-disabled summary. A reminder's deduplication
-key survives approval suspensions and stays out of model history.
+key survives both approval and question suspensions and stays out of model history.
 
 C++ Hosts opt in explicitly (the positional constructor remains source-compatible):
 
