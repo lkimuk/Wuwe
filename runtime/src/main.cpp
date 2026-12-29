@@ -29,7 +29,6 @@
 #include <QThreadPool>
 
 namespace {
-int startupError(const char* message) {
 constexpr char productName[] = "Wuwe Desktop";
 
 int printVersion() {
@@ -37,6 +36,7 @@ int printVersion() {
   return EXIT_SUCCESS;
 }
 
+int startupError(const char* message) {
   qCritical("%s", message);
 #ifdef Q_OS_WIN
   if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
@@ -56,14 +56,14 @@ int main(int argc, char* argv[]) try {
 #endif
   QQuickStyle::setStyle("Basic");
   QGuiApplication application(argc, argv);
-  application.setWindowIcon(QIcon(QStringLiteral(":/qt/qml/Wuwe/Runtime/qml/icons/flow.svg")));
   application.setApplicationDisplayName(QString::fromLatin1(productName));
+  application.setWindowIcon(QIcon(QStringLiteral(":/qt/qml/Wuwe/Runtime/qml/icons/flow.svg")));
   QTranslator translation;
   const bool hasChinese = translation.load(":/i18n/runtime_zh_CN.qm");
   QCoreApplication::setApplicationVersion(QStringLiteral(WUWE_RUNTIME_VERSION));
   QCommandLineParser parser;
-  parser.addHelpOption();
   parser.setApplicationDescription(application.applicationDisplayName());
+  parser.addHelpOption();
   parser.addOption({"version", "Print the application version and exit."});
   parser.addOption({"smoke-test", "Check embedded QML and temporary storage without contacting a provider."});
   parser.process(application);

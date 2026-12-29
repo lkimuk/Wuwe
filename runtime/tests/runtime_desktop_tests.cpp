@@ -330,6 +330,7 @@ int main(int argc, char** argv) {
     saved.close();
     check(stored.contains("imageIds") && !stored.contains("source.png") && !stored.contains("iVBOR"), "Unsafe image history");
     auto window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+    check(window && window->title() == "Wuwe Desktop", "Unexpected desktop window title");
     auto findVisible = [](auto&& self, QQuickItem* item, const QString& name) -> QQuickItem* {
       if (item->objectName() == name && item->isVisible() && item->opacity() > 0) return item;
       for (auto child : item->childItems())
@@ -511,7 +512,6 @@ int main(int argc, char** argv) {
     click("disconnectProject");
     check(!ui->reconnectWorkspace() && !ui->workspaceConnected(), "Saved Auto silently enabled commands");
     click("composerConnection");
-    check(window && window->title() == "Wuwe Desktop", "Unexpected desktop window title");
     check(permission->property("mode") == "auto" && warning->isVisible() &&
       trustNotice->property("text").toString().contains("reconnects in Auto") &&
       QMetaObject::invokeMethod(permission, "reject") && !ui->workspaceConnected(), "Cancel reconnected Auto");
