@@ -2,6 +2,7 @@
 #include "prompt_suggestion_client.hpp"
 #include "runtime_plan_policy.hpp"
 #include <wuwe/agent/runtime/sqlite_agent_run_store.hpp>
+#include <wuwe/common/sha256.hpp>
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include <QLockFile>
@@ -81,6 +82,8 @@ std::string event_type(llm_agent_event_type type) {
       return "tool_heartbeat";
     case llm_agent_event_type::tool_completed:
       return "tool_completed";
+    case llm_agent_event_type::interaction_required:
+      return "tool_input_required";
     case llm_agent_event_type::tool_approval_required:
       return "tool_approval_required";
     case llm_agent_event_type::agent_resumed:
@@ -133,6 +136,7 @@ agent_host_service::agent_host_service(agent_host_options options, std::shared_p
 // would invalidate the runner's optimistic revision during model/tool calls.
 struct agent_host_service::journal {
   std::mutex mutex;
+  input_channel inputs;
   std::unique_ptr<prompt_suggestion_client> suggestions;
   std::optional<std::string> executor_hint;
   std::shared_ptr<const std::vector<llm_image_input>> turn_images;
@@ -195,6 +199,15 @@ struct agent_host_service::journal {
 };
 
 agent_host_service::agent_host_service(executor execute, std::shared_ptr<ar::agent_run_store> store)
+    : interactive_(false), store_(std::move(store)),
+      runtime_(std::make_shared<ar::agent_run_runtime>(store_)) {
+  if (!execute) throw std::invalid_argument("Missing domain executor");
+  execute_ = [fn = std::move(execute)](const auto& job, auto stop, const auto& sink, input_channel) {
+    return fn(job, stop, sink);
+  };
+}
+
+agent_host_service::agent_host_service(interactive_executor execute, std::shared_ptr<ar::agent_run_store> store)
     : execute_(std::move(execute)), store_(std::move(store)),
       runtime_(std::make_shared<ar::agent_run_runtime>(store_)) {
   if (!execute_)
@@ -280,8 +293,77 @@ using submission_result = host::host_result<host::run_submission>;
 using code = host::host_error_code;
 using status = ar::agent_run_status;
 
+namespace {
+ar::interaction_retry retry_key(const host::host_call_context& call, const char* operation,
+  const nlohmann::json& body) {
+  if (call.idempotency_key.empty()) return {};
+  return {common::sha256_hex(nlohmann::json::array({operation, call.idempotency_key}).dump()),
+    common::sha256_hex(body.dump())};
+}
+
+std::optional<submission_result> replay(const ar::agent_run_record& record,
+  const ar::interaction_retry& retry, status original) {
+  const auto found = record.interaction_receipts.find(retry.key_digest);
+  if (found == record.interaction_receipts.end()) return {};
+  if (found->second.request_digest != retry.request_digest)
+    return submission_result::failure(make_error(code::conflict, "Interaction key reused"));
+  return submission_result::success({record.id, found->second.revision, original});
+}
+} // namespace
+
+agent_host_service::input_channel agent_host_service::open_inputs(const std::string& id,
+    const std::shared_ptr<journal>& log, ar::run_input_log existing) {
+  auto save = [runtime = runtime_, id](const ar::run_input_log& next) {
+    return runtime->save_inputs(id, next);
+  };
+  // The durable ledger is authoritative. The presentation event is ordered
+  // before the corresponding provider deltas; do not expose user text in it.
+  auto publish = [weak = std::weak_ptr<journal>(log), id](const std::vector<ar::run_input>& batch) {
+    const auto journal = weak.lock();
+    if (!journal) return;
+    std::scoped_lock guard(journal->mutex);
+    if (!journal->events.empty() && ar::terminal(journal->events.back().status)) return;
+    std::vector<std::string> ids;
+    for (const auto& input : batch) ids.push_back(input.id);
+    journal->events.push_back({.run_id = id, .sequence = journal->events.size() + 1,
+      .type = "run_inputs_dispatched", .status = status::running,
+      .timestamp = std::chrono::system_clock::now(), .data = {{"ids", ids}}});
+  };
+  log->inputs = std::make_shared<ar::run_input_channel>(id, std::move(existing), std::move(save), std::move(publish));
+  return log->inputs;
+}
+
+host::host_result<host::input_receipt> agent_host_service::steer_run(
+    const host::host_call_context&, const host::steer_run_request& request) {
+  using result = host::host_result<host::input_receipt>;
+  if (request.run_id.empty() || request.conversation_id.empty() || !ar::valid_run_input(request.input))
+    return result::failure(make_error(code::invalid_request, "Invalid steering input"));
+  std::scoped_lock lock(mutex_);
+  const auto record = runtime_->get(request.run_id);
+  if (!record || record->context.conversation_id != request.conversation_id)
+    return result::failure(make_error(code::not_found, "Run not found"));
+  const auto& prior = record->inputs.messages;
+  for (std::size_t i = 0; i < prior.size(); ++i) {
+    if (prior[i].id != request.input.id) continue;
+    if (prior[i] != request.input) return result::failure(make_error(code::conflict, "Input ID reused"));
+    return result::success({request.run_id, request.input.id, i + 1, true});
+  }
+  const auto it = journals_.find(request.run_id);
+  const auto worker = pending_.find(request.run_id);
+  // The previous channel can outlive its worker after a peer claims the run.
+  const auto lease = worker != pending_.end() ? worker->second.lease.lock() : nullptr;
+  if (record->status != status::running || it == journals_.end() || !it->second->inputs ||
+      it->second->persistence_failed || !lease)
+    return result::failure(make_error(code::unavailable, "Run is not accepting inputs"));
+  const auto admitted = it->second->inputs->submit(request.input);
+  if (admitted != ar::input_admission::accepted)
+    return result::failure(make_error(code::unavailable, "Input was not admitted"));
+  return result::success({request.run_id, request.input.id, prior.size() + 1, false});
+}
+
 submission_result agent_host_service::launch(agent::core::agent_execution_context context,
-  llm_request request, std::uint64_t revision, std::string token, bool prompt_suggestions) {
+  llm_request request, std::uint64_t revision, std::string token, bool prompt_suggestions,
+  std::optional<host::respond_interaction_request> answer, ar::interaction_retry retry) {
   const auto id = context.run_id;
   reap();
   // A suspension is visible just before the previous worker returns.
@@ -291,10 +373,16 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   }
   auto lease = acquire_worker(store_, id);
   if (!lease) return submission_result::failure(make_error(code::unavailable, "Run worker lease unavailable"));
+  // Another Host can win the revision between validation and acquiring the lease.
+  // Do not mistake that worker's result for this answer, or create a stale journal.
   const auto saved = revision ? runtime_->get(id) : std::nullopt;
   if (revision && (!saved || saved->revision != revision))
     return submission_result::failure(make_error(code::conflict, "Run changed before resume"));
+  if (answer && (!saved || !saved->pending_interaction ||
+                 saved->pending_interaction->request.id != answer->interaction_id))
+    return submission_result::failure(make_error(code::conflict, "Interaction is no longer pending"));
   plans::run_policy policy;
+  policy.declined = answer && answer->response.decision == ar::interaction_response::action::decline;
   const auto plan_error = policy.bind(context, saved ? &*saved : nullptr, *runtime_,
     tools_.get(), config_);
   if (!plan_error.empty()) return submission_result::failure(make_error(code::conflict, plan_error));
@@ -307,13 +395,19 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   const int rounds = static_cast<int>(config_.max_tool_rounds);
   auto runner = run_tools ? llm_agent_runner(provider, run_tools, rounds)
                           : llm_agent_runner(provider, rounds);
-  auto& worker = pending_[id];
+  const bool responding = answer.has_value();
+  const auto interactionId = responding ? answer->interaction_id : std::string{};
+  // Construct the worker locally. A failed continuation read must not leave an
+  // empty future in pending_ or retain a worker lease.
+  pending_run worker;
   worker.lease = lease;
   llm_agent_run_options options;
   options.context = std::move(context);
   options.stop_token = worker.stop.get_token();
   options.runtime = runtime_;
   options.approval_service = approvals_;
+  if (!options.context.conversation_id.empty())
+    options.inputs = open_inputs(id, log, saved ? saved->inputs : ar::run_input_log{});
   policy.configure(options, config_);
   // The framework deliberately excludes pixels from durable continuations.
   // Keep the current turn available through tool approvals in this live Host only.
@@ -331,7 +425,7 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
         const auto firstTool = std::find_if(next.messages.begin(), next.messages.end(),
           [](const auto& m) { return m.role == "tool"; });
         auto user = std::find_if(std::make_reverse_iterator(firstTool), next.messages.rend(),
-          [](const auto& m) { return m.role == "user"; });
+          [](const auto& m) { return m.role == "user" && m.run_input_id.empty(); });
         if (user != next.messages.rend() && user->images.empty()) user->images = *images;
       }
       // Only this turn's real tool results trigger analysis, including after approval.
@@ -345,6 +439,9 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   }
   if (tools_) {
     options.callbacks.authorize_tool_call = [has_policy = bool(approvals_)](const agent::tools::tool_invocation& call) {
+      if (ar::interaction_tools::handles(call.descriptor) && call.context.conversation_id.empty())
+        return llm_tool_authorization{.kind = llm_tool_authorization_kind::deny,
+          .reason = "Human interaction requires an identified conversation"};
       if (call.descriptor.approval == agent::tools::tool_approval_mode::never)
         return llm_tool_authorization {};
       if ((!call.context.workspace_id.empty() || call.name == "knowledge_search" || call.name == "mcp_list_tools" ||
@@ -357,10 +454,10 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
     };
   }
   // Publish only after start/claim, never wait for provider I/O.
-  auto started = std::make_shared<std::promise<void>>();
+  auto started = std::make_shared<std::promise<std::optional<host::host_error>>>();
   auto ready = started->get_future();
-  auto signal = [started, once = std::make_shared<std::once_flag>()] {
-    std::call_once(*once, [&] { started->set_value(); });
+  auto signal = [started, once = std::make_shared<std::once_flag>()](std::optional<host::host_error> error = {}) {
+    std::call_once(*once, [&] { started->set_value(std::move(error)); });
   };
   options.callbacks.on_event = [signal, log, id, runtime = runtime_, planning = bool(policy.tool)](const llm_agent_event& e) {
     if (planning && e.tool_call && e.tool_call->name == plans::plan_tool::name) return;
@@ -400,9 +497,18 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
         id,
         revision,
         token = std::move(token),
+        answer = std::move(answer), retry = std::move(retry),
         request = std::move(request)]() mutable {
         try {
-          if (revision)
+          if (answer) {
+            const auto result = runner.respond(id, revision, answer->interaction_id, answer->response,
+              std::move(options), retry);
+            if (result.stop_reason == "interaction_response_too_large") {
+              auto error = make_error(code::invalid_request, result.content);
+              error.details["reason"] = result.stop_reason;
+              signal(std::move(error));
+            }
+          } else if (revision)
             runner.resume(id, revision, token, std::move(options));
           else
             runner.complete(std::move(request), std::move(options));
@@ -415,6 +521,7 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
         }
         signal();
       });
+    pending_.emplace(id, std::move(worker));
   }
   catch (...) {
     pending_.erase(id);
@@ -422,12 +529,18 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
       journals_.erase(id);
     return submission_result::failure(make_error(code::internal, "Cannot schedule agent"));
   }
-  ready.wait();
+  if (auto startError = ready.get()) return submission_result::failure(std::move(*startError));
   auto record = runtime_->get(id);
   if (!record || (revision && record->revision == revision)) {
     if (!record)
       journals_.erase(id);
     return submission_result::failure(make_error(code::invalid_request, "Agent could not start"));
+  }
+  if (responding) {
+    // Report the committed claim, not whichever later state happened to win the race with this read.
+    if (record->interactions.empty() || record->interactions.back().request.id != interactionId)
+      return submission_result::failure(make_error(code::conflict, "Interaction was not claimed"));
+    return submission_result::success({id, revision + 1, status::running});
   }
   return submission(*record);
 }
@@ -454,6 +567,7 @@ submission_result agent_host_service::create_run(
     try {
       auto log = journals_[id] = std::make_shared<journal>();
       log->collect(*runtime_, id);
+      if (interactive_ && !context.conversation_id.empty()) open_inputs(id, log);
       auto& worker = pending_[id];
       worker.lease = lease;
       worker.future = run_with_lease(std::move(lease),
@@ -469,7 +583,7 @@ submission_result agent_host_service::create_run(
               log->events.push_back({ .run_id = id, .sequence = log->events.size() + 1,
                 .type = std::move(type), .status = status::running,
                 .timestamp = std::chrono::system_clock::now(), .data = std::move(data) });
-            });
+            }, log->inputs);
           } catch (...) {
             // Exceptions can contain provider request details.
           }
@@ -606,6 +720,52 @@ submission_result agent_host_service::cancel_run(
   }
   cacheTerminal(request.run_id);
   return submission_result::success({request.run_id, written.revision, status::cancelled});
+}
+
+submission_result agent_host_service::respond_interaction(
+  const host::host_call_context& call, const host::respond_interaction_request& request) {
+  std::scoped_lock lock(mutex_);
+  const auto record = runtime_->get(request.run_id);
+  if (!record || request.conversation_id.empty() || request.conversation_id != record->context.conversation_id)
+    return submission_result::failure(make_error(code::not_found, "Run not found"));
+  ar::interaction_retry retry;
+  try {
+    retry = retry_key(call, "respond_interaction", {{"revision", request.expected_revision},
+      {"id", request.interaction_id}, {"response", request.response}});
+  } catch (const std::exception&) {
+    return submission_result::failure(make_error(code::invalid_request, "Invalid interaction response"));
+  }
+  if (auto prior = replay(*record, retry, status::running)) return *prior;
+  if (execute_ || !record->pending_interaction || record->status != status::waiting_for_input ||
+      record->revision != request.expected_revision || record->pending_interaction->request.id != request.interaction_id)
+    return submission_result::failure(make_error(code::conflict, "Interaction is no longer pending"));
+  try {
+    ar::validate(record->pending_interaction->request, request.response);
+  } catch (const std::invalid_argument&) {
+    return submission_result::failure(make_error(code::invalid_request, "Invalid interaction response"));
+  }
+  return launch(record->context, {}, record->revision, {}, false, request, std::move(retry));
+}
+
+submission_result agent_host_service::submit_feedback(
+  const host::host_call_context& call, const host::submit_feedback_request& request) {
+  std::scoped_lock lock(mutex_);
+  const auto record = runtime_->get(request.run_id);
+  if (!record || request.conversation_id.empty() || request.conversation_id != record->context.conversation_id)
+    return submission_result::failure(make_error(code::not_found, "Run not found"));
+  if (record->status != status::completed)
+    return submission_result::failure(make_error(code::conflict, "Feedback requires a completed run"));
+  try {
+    const auto retry = retry_key(call, "submit_feedback", {{"revision", request.expected_revision},
+      {"feedback", request.feedback}});
+    if (auto prior = replay(*record, retry, status::completed)) return *prior;
+    if (retry.key_digest.empty() && record->feedback == request.feedback) return submission(*record);
+    const auto written = runtime_->record_feedback(request.run_id, request.expected_revision, request.feedback, retry);
+    if (!written) return submission_result::failure(make_error(code::conflict, "Feedback revision changed"));
+    return submission_result::success({record->id, written.revision, status::completed});
+  } catch (const std::invalid_argument&) {
+    return submission_result::failure(make_error(code::invalid_request, "Invalid feedback"));
+  }
 }
 
 submission_result agent_host_service::resolve_approval(

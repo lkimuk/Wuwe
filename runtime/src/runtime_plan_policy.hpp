@@ -11,6 +11,7 @@ namespace plans {
 struct run_policy {
   std::shared_ptr<plan_tool> tool;
   std::size_t consecutive_failures = 0;
+  bool declined = false;
 
   // Non-empty error means the persisted contract cannot be resumed safely.
   [[nodiscard]] std::string bind(agent::core::agent_execution_context& context,

@@ -251,6 +251,8 @@ void host_service_requires_and_resumes_approval(bool approve) {
   require(view.approval && view.approval->tool_name == "dangerous" &&
             approvals->last_request.metadata.at("tool_call_id") == "call-1" && provider->calls == 0,
     "the requested tool must not run before approval");
+  require(!service.steer_run({}, {run_id, "conversation-approval", {"not-consent", "yes"}}),
+    "steering must not bypass a pending approval");
   const auto id = view.approval->approval_id;
   using resolution = wuwe::agent::runtime::approval_resolution;
   require(!service.resume_run({}, { run_id, view.revision, id }), "premature resume accepted");

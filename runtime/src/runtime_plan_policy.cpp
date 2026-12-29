@@ -44,6 +44,11 @@ std::string run_policy::bind(agent::core::agent_execution_context& context,
   if (!saved || (!tool && config.max_tool_round_windows == 1))
     return {};
 
+  declined =
+    declined ||
+    std::any_of(saved->interactions.begin(), saved->interactions.end(), [](const auto& item) {
+      return item.response.decision == ar::interaction_response::action::decline;
+    });
   // Call IDs and wall clocks are unordered. Scan the journal once, retaining
   // just the latest checkpoint and the most recent operation after it.
   const ar::admitted_tool_result* checkpoint = nullptr;
@@ -87,9 +92,9 @@ void run_policy::configure(llm_agent_run_options& options, const agent_host_opti
       plan->observe(call.id, outcome.succeeded());
   };
   options.callbacks.continue_after_tool_round_window =
-    [failures, plan = tool, multi](
+    [failures, plan = tool, multi, stop = declined](
       const auto&, const auto&, std::size_t, std::size_t window, std::size_t) {
-      return *failures < window && (multi || (plan && plan->progress().running()));
+      return *failures < window && (multi || (!stop && plan && plan->progress().running()));
     };
   options.callbacks.finalize_after_tool_round_budget =
     [plan = tool, multi](const auto&,
@@ -107,13 +112,13 @@ void run_policy::configure(llm_agent_run_options& options, const agent_host_opti
                      "actions succeeded or request further tools."
     };
   };
-  if (!tool)
+  if (!tool || declined)
     return;
   options.max_model_continuations = config.planning.max_corrections;
   options.callbacks.continue_after_model_response =
-    [plan = tool, limit = options.max_model_continuations](
+    [plan = tool, inputs = options.inputs, limit = options.max_model_continuations](
       const auto&, const auto&, std::size_t used) -> std::optional<llm_agent_model_continuation> {
-    if (!plan->progress().running() || used >= limit)
+    if (!plan->progress().running() || used >= limit || (inputs && !inputs->pending(true).empty()))
       return {};
     const auto position = *plan->progress().current();
     const auto& step = plan->progress().steps()[position - 1];

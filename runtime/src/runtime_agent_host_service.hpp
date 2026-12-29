@@ -61,13 +61,28 @@ public:
   using executor = std::function<execution_result(
     const agent::host::create_run_request&, std::stop_token, const event_sink&)>;
   agent_host_service(executor execute, std::shared_ptr<agent::runtime::agent_run_store> store);
+  // Domain executors must explicitly opt in and pass this channel to exactly
+  // one runner. Legacy executors reject steering rather than losing messages.
+  using input_channel = std::shared_ptr<agent::runtime::run_input_channel>;
+  using interactive_executor = std::function<execution_result(
+    const agent::host::create_run_request&, std::stop_token, const event_sink&, input_channel)>;
+  agent_host_service(interactive_executor execute, std::shared_ptr<agent::runtime::agent_run_store> store);
   ~agent_host_service() override;
+  [[nodiscard]] bool supports_steering() const noexcept override { return interactive_; }
+  [[nodiscard]] bool supports_feedback() const noexcept override { return true; }
 
   // Reconcile only the expected owner. A live worker or unavailable lease
   // leaves the record nonterminal; callers must keep unread inputs reserved.
   [[nodiscard]] static std::optional<agent::runtime::agent_run_record> recover_run(
     const std::shared_ptr<agent::runtime::agent_run_store>& store,
     const agent::core::agent_execution_context& expected);
+
+  [[nodiscard]] agent::host::host_result<agent::host::run_submission> respond_interaction(
+    const agent::host::host_call_context&, const agent::host::respond_interaction_request&) override;
+  [[nodiscard]] agent::host::host_result<agent::host::run_submission> submit_feedback(
+    const agent::host::host_call_context&, const agent::host::submit_feedback_request&) override;
+  [[nodiscard]] agent::host::host_result<agent::host::input_receipt> steer_run(
+    const agent::host::host_call_context&, const agent::host::steer_run_request&) override;
 
   [[nodiscard]] agent::host::host_result<agent::host::run_submission> create_run(
     const agent::host::host_call_context&, const agent::host::create_run_request&) override;
@@ -94,7 +109,11 @@ private:
   // Caller holds mutex_ until the runner has started or claimed the run.
   agent::host::host_result<agent::host::run_submission> launch(
     agent::core::agent_execution_context context, llm_request request, std::uint64_t revision = 0,
-    std::string token = {}, bool prompt_suggestions = false);
+    std::string token = {}, bool prompt_suggestions = false,
+    std::optional<agent::host::respond_interaction_request> answer = std::nullopt,
+    agent::runtime::interaction_retry retry = {});
+  input_channel open_inputs(const std::string& id, const std::shared_ptr<journal>& log,
+    agent::runtime::run_input_log existing = {});
   void reap();
   // Caller holds mutex_. Readers pin a journal until the terminal page is delivered.
   void cacheTerminal(const std::string& id);
@@ -109,7 +128,8 @@ private:
   std::shared_ptr<composite_tool_provider> tools_;
   std::shared_ptr<agent::approval::approval_service> approvals_;
   agent_host_options config_;
-  executor execute_;
+  interactive_executor execute_;
+  bool interactive_ = true;
   std::shared_ptr<agent::runtime::agent_run_store> store_;
   std::shared_ptr<agent::runtime::agent_run_runtime> runtime_;
   mutable std::mutex mutex_;
