@@ -215,6 +215,28 @@ MCP operation uses a fresh session. Do not retry an interrupted external action
 without checking its effects first. Pending runs require their original tool scope.
 The index and run database contain private data.
 
+## Run a command from a reply
+
+Click **Run in terminal** (▷) next to **Copy** to review the exact command, interpreter
+and working folder. Confirm once per launch, even in Auto. The terminal starts in the
+connected project, or in your home directory in a non-project chat. Reconnect a
+disconnected project first. The button is unavailable while a turn is running.
+
+Only completed assistant replies with explicitly tagged, closed, single-line shell
+fences qualify (up to 4096 UTF-16 code units). Plain text, multiline scripts and
+snippets containing control or formatting characters stay copy-only. On Windows use
+`powershell`/`ps1` (Windows PowerShell), `pwsh` (PowerShell 7), `cmd`/`bat`/`batch`
+(Command Prompt), or `bash`/`sh`/`shell` (Git for Windows). Install optional shells
+under their standard Program Files paths. On Linux the launcher uses
+`x-terminal-emulator` or `xterm` with Bash, sh, zsh or PowerShell. Other platforms
+retain Copy. Runtime never substitutes a different shell for a missing one.
+
+The new window is interactive: use it for input, output and Ctrl+C. This is **not**
+an Agent tool call. Runtime does not capture the output, send it to the model or
+stop the terminal when you change chats. Commands run **without a sandbox** with
+your account privileges, local PATH and profile directories. Only run commands you
+understand. The desktop does not forward its complete environment or saved provider keys.
+
 ## Workspaces and general tools
 
 Use **Choose project** below the prompt to select a folder or pick a project

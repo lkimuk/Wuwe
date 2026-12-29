@@ -39,8 +39,10 @@ find_package(cmark-gfm CONFIG REQUIRED)
 find_package(cmark-gfm-extensions CONFIG REQUIRED)
 set(markdown_libs libcmark-gfm-extensions libcmark-gfm)
 
+set(runtime_markdown_sources src/markdown_renderer.cpp src/markdown_renderer.hpp
+    src/terminal_launcher.cpp src/terminal_launcher.hpp)
 qt_add_executable(wuwe_runtime WIN32 src/main.cpp src/window_chrome.hpp src/image_attachments.hpp
-    src/markdown_renderer.cpp src/markdown_renderer.hpp)
+    ${runtime_markdown_sources})
 if(WIN32)
     configure_file(packaging/windows.rc.in "${CMAKE_CURRENT_BINARY_DIR}/windows.rc" @ONLY)
     target_sources(wuwe_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/windows.rc")
@@ -85,6 +87,7 @@ qt_add_qml_module(wuwe_runtime
         qml/AgentRunTimeline.qml
         qml/MarkdownMessage.qml
         qml/MarkdownCodeBlock.qml
+        qml/TerminalCommandDialog.qml
         qml/MarkdownTableBlock.qml
         qml/MessageIcon.qml
         qml/Transcript.qml
@@ -148,15 +151,20 @@ if(WUWE_RUNTIME_BUILD_TESTS)
             ENVIRONMENT_MODIFICATION "${runtime_test_env}")
     endfunction()
     runtime_test(desktop runtime_desktop_tests ${markdown_libs} Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network)
+    runtime_test(terminal runtime_terminal_tests ${markdown_libs} Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+    target_sources(wuwe_runtime_terminal_tests PRIVATE ${runtime_markdown_sources})
+    if(MSVC)
+        target_compile_options(wuwe_runtime_terminal_tests PRIVATE /utf-8)
+    endif()
     if(WIN32)
         foreach(lib IN LISTS markdown_libs)
-            set_property(TEST wuwe_runtime_desktop_tests APPEND PROPERTY ENVIRONMENT_MODIFICATION
+            set_property(TEST wuwe_runtime_desktop_tests wuwe_runtime_terminal_tests APPEND PROPERTY ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:${lib}>")
         endforeach()
     endif()
-    target_sources(wuwe_runtime_desktop_tests PRIVATE src/image_attachments.hpp src/markdown_renderer.cpp src/markdown_renderer.hpp)
+    target_sources(wuwe_runtime_desktop_tests PRIVATE src/image_attachments.hpp ${runtime_markdown_sources})
     runtime_test(settings runtime_settings_tests Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network)
-    set_tests_properties(wuwe_runtime_desktop_tests wuwe_runtime_settings_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
+    set_tests_properties(wuwe_runtime_desktop_tests wuwe_runtime_settings_tests wuwe_runtime_terminal_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
     runtime_test(service_flow runtime_service_flow_tests Qt6::Network)
     runtime_test(services runtime_services_tests Qt6::Network)
     runtime_test(workspace runtime_workspace_tests)

@@ -1,5 +1,5 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 
 Item {
     id: root
@@ -14,6 +14,8 @@ Item {
     property string emptyText: ""
     property var clipboardController: null
     property bool streaming: false
+    property bool allowCommands: false
+    signal runCommand(int block)
     property bool suppressRawMarkdownFallback: false
 
     readonly property string displayText: markdown.length > 0 ? markdown : emptyText
@@ -144,13 +146,27 @@ Item {
             delegate: Loader {
                 id: blockLoader
 
-                property var blockData: modelData
+                required property var modelData
+                required property int index
+                readonly property var blockData: modelData
 
                 width: blockColumn.width
                 sourceComponent: blockData.type === "code"
                     ? codeBlockComponent
                     : blockData.type === "table" ? tableBlockComponent : htmlBlockComponent
-                height: item ? item.implicitHeight : 0
+                height: item ? (item as Item).implicitHeight : 0
+                Component {
+                    id: codeBlockComponent
+                    MarkdownCodeBlock {
+                        block: blockLoader.blockData
+                        width: blockLoader.width
+                        darkTheme: root.darkTheme
+                        accentColor: root.accentColor
+                        clipboardController: root.clipboardController
+                        allowCommands: root.allowCommands && !root.streaming && !root.layoutPending
+                        onRunCommand: if (allowCommands) root.runCommand(blockLoader.index)
+                    }
+                }
             }
         }
     }
@@ -186,18 +202,6 @@ Item {
                     if (/^https?:\/\//i.test(link)) Qt.openUrlExternally(link)
                 }
             }
-        }
-    }
-
-    Component {
-        id: codeBlockComponent
-
-        MarkdownCodeBlock {
-            block: parent ? parent.blockData : ({})
-            width: parent ? parent.width : root.width
-            darkTheme: root.darkTheme
-            accentColor: root.accentColor
-            clipboardController: root.clipboardController
         }
     }
 

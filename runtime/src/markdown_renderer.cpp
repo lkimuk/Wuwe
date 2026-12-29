@@ -1,4 +1,5 @@
 #include "markdown_renderer.hpp"
+#include "terminal_launcher.hpp"
 
 #include <QFutureWatcher>
 #include <QMetaObject>
@@ -59,8 +60,7 @@ QString normalizedLanguage(QString language) {
   if (language == QStringLiteral("python")) {
     return QStringLiteral("py");
   }
-  if (language == QStringLiteral("shell") ||
-      language == QStringLiteral("zsh")) {
+  if (language == QStringLiteral("shell")) {
     return QStringLiteral("sh");
   }
   if (language == QStringLiteral("cmakelists") ||
@@ -314,6 +314,10 @@ QVariantMap renderCodeBlockModel(const QString &code, const QString &language) {
   block.insert(QStringLiteral("language"), normalized);
   block.insert(QStringLiteral("languageLabel"), displayLanguage(normalized));
   block.insert(QStringLiteral("code"), normalizedCode);
+  // Display aliases and metadata are not an instruction to execute a snippet.
+  const auto tag = language.toLower();
+  block.insert(QStringLiteral("command"), (tag == normalized || tag == "shell") &&
+               TerminalLauncher::isCommand(normalized, code));
   block.insert(QStringLiteral("compact"),
                isSingleLinePlainBlock(normalizedCode, normalized));
   block.insert(QStringLiteral("lineCount"), std::max(1, int(lines.size())));
@@ -483,7 +487,7 @@ QVariantList renderMarkdownBlocks(const QString &markdown, bool darkTheme) {
     }
 
     if (inFence) {
-      if (line.trimmed().startsWith(fenceMarker)) {
+      if (isFenceLine(line, &marker, &info) && info.isEmpty() && marker.startsWith(fenceMarker)) {
         blocks.append(renderCodeBlockModel(codeLines.join(QLatin1Char('\n')),
                                            language));
         inFence = false;

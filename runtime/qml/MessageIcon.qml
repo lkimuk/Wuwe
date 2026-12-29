@@ -93,6 +93,10 @@ Canvas {
             c.moveTo(6.5, 7); c.lineTo(6.5, 12); c.moveTo(9.5, 7); c.lineTo(9.5, 12)
         } else if (name === "close") {
             c.moveTo(2, 2); c.lineTo(14, 14); c.moveTo(14, 2); c.lineTo(2, 14)
+        } else if (name === "play") {
+            c.moveTo(3, 2.6); c.quadraticCurveTo(3, 1, 4.5, 1.9)
+            c.lineTo(13.4, 7.1); c.quadraticCurveTo(14.9, 8, 13.4, 8.9)
+            c.lineTo(4.5, 14.1); c.quadraticCurveTo(3, 15, 3, 13.4); c.closePath()
         } else if (name === "copy") {
             c.roundedRect(5, 5, 10, 10, 2, 2)
             c.moveTo(2, 11); c.lineTo(1, 10); c.lineTo(1, 3); c.quadraticCurveTo(1, 1, 3, 1); c.lineTo(10, 1); c.lineTo(11, 2)

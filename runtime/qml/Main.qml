@@ -113,6 +113,12 @@ ApplicationWindow {
         }
     }
 
+    TerminalCommandDialog {
+        id: terminalDialog
+        agent: runtime
+        launcher: typeof terminalLauncher === "undefined" ? null : terminalLauncher
+        dark: window.dark
+    }
     Sheet {
         id: confirmDelete
         property string chatId
@@ -138,7 +144,7 @@ ApplicationWindow {
         composer.focusPrompt()
     }
     readonly property bool commandsEnabled: !preferences.visible && !permission.visible && !confirmDelete.visible
-        && !guide.visible && !about.visible && !folderDialog.visible
+        && !guide.visible && !about.visible && !folderDialog.visible && !terminalDialog.visible
     Shortcut { sequence: "Ctrl+B"; enabled: window.commandsEnabled; onActivated: history.collapsed = !history.collapsed }
     Shortcut { sequence: "Ctrl+K"; enabled: window.commandsEnabled; onActivated: history.searchChats() }
     Shortcut { sequence: "Ctrl+I"; enabled: window.commandsEnabled && !runtime.running; onActivated: composer.focusPrompt() }
@@ -243,6 +249,9 @@ ApplicationWindow {
         }
         Transcript {
             id: transcript
+            terminalAvailable: terminalDialog.launcher !== null && runtime.workspaceConnected
+                               && !runtime.legacyWorkspace && !runtime.running
+            onRunCommand: (row, block) => terminalDialog.review(row, block)
             anchors { top: extras.bottom; bottom: reviewBox.top; horizontalCenter: parent.horizontalCenter; topMargin: 16; bottomMargin: 16 }
             width: main.width
             columnWidth: main.columnWidth

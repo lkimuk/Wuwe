@@ -781,7 +781,26 @@
     </message>
 </context>
 <context>
+    <name>TerminalCommandDialog</name>
+    <message><source>Run in a new terminal?</source><translation>在新终端中运行？</translation></message>
+    <message><source>Shell: %1</source><translation>解释器：%1</translation></message>
+    <message><source>Working folder: %1</source><translation>工作目录：%1</translation></message>
+    <message><source>Runs without a sandbox using your account. It can change files and access the network. Terminal output stays out of the chat.</source><translation>命令将以你的账户权限运行，不受沙箱限制，可以修改文件和访问网络。终端输出不会发送到聊天中。</translation></message>
+    <message><source>Command unavailable. Check the chat and working folder.</source><translation>命令不可用，请检查当前会话和工作目录。</translation></message>
+    <message><source>Run in terminal</source><translation>在终端中运行</translation></message>
+    <message><source>Cancel</source><translation>取消</translation></message>
+    <message><source>Close</source><translation>关闭</translation></message>
+</context>
+<context>
+    <name>TerminalLauncher</name>
+    <message><source>Shell not found. Install it or copy the command.</source><translation>未找到解释器，请安装对应的解释器或复制命令。</translation></message>
+    <message><source>No supported terminal found. Copy the command instead.</source><translation>未找到支持的终端，请复制命令。</translation></message>
+    <message><source>The message, shell or working folder changed. Review the command again.</source><translation>消息、解释器或工作目录已更改，请重新确认命令。</translation></message>
+    <message><source>Could not open the terminal. Check the shell and working folder.</source><translation>无法打开终端，请检查解释器和工作目录。</translation></message>
+</context>
+<context>
     <name>MarkdownCodeBlock</name>
+    <message><source>Run in terminal</source><translation>在终端中运行</translation></message>
     <message>
         <source>Copy code</source>
         <translation>复制代码</translation>

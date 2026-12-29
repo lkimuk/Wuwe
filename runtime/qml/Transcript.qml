@@ -6,6 +6,8 @@ import QtQuick.Shapes
 AgentMessageList {
     id: chatList
     objectName: "agentChatList"
+    signal runCommand(int row, int block)
+    property bool terminalAvailable: false
     required property var agent
     required property real columnWidth
     required property bool darkTheme
@@ -365,6 +367,9 @@ AgentMessageList {
                     markdown: messageDelegate.visibleMessageText
                     markdownEnabled: messageDelegate.entry.role === "assistant"
                     streaming: messageDelegate.streaming
+                    allowCommands: chatList.terminalAvailable && messageDelegate.entry.role === "assistant"
+                                   && messageDelegate.entry.state === "completed"
+                    onRunCommand: block => chatList.runCommand(messageDelegate.entry.row, block)
                     suppressRawMarkdownFallback: !messageDelegate.userMessage
                                                  && !messageDelegate.streaming
                     emptyText: ""
