@@ -22,7 +22,7 @@ function(verify_desktop bin version)
     set(ENV{QML_DISABLE_DISK_CACHE} 1)
     execute_process(COMMAND "${bin}/wuwe-runtime.exe" --version WORKING_DIRECTORY "${bin}"
         TIMEOUT 15 OUTPUT_VARIABLE actual OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-    if(NOT actual STREQUAL "wuwe-runtime ${version}")
+    if(NOT actual STREQUAL "Wuwe Desktop ${version}")
         message(FATAL_ERROR "Unexpected application version: ${actual}")
     endif()
     execute_process(COMMAND "${bin}/wuwe-runtime.exe" --smoke-test WORKING_DIRECTORY "${bin}"

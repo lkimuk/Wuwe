@@ -52,7 +52,7 @@ QByteArray read_document(const QFileInfo& info, QString tika) {
 } // namespace
 
 int probe_embedding(const QVariantMap& settings) {
-  return static_cast<int>(embedder(settings).embed("Wuwe Runtime connection test").size());
+  return static_cast<int>(embedder(settings).embed("Wuwe Desktop connection test").size());
 }
 
 namespace {

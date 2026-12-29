@@ -110,8 +110,8 @@
         <translation>快速入门</translation>
     </message>
     <message>
-        <source>About Wuwe Runtime</source>
-        <translation>关于 Wuwe Runtime</translation>
+        <source>About Wuwe Desktop</source>
+        <translation>关于 Wuwe Desktop</translation>
     </message>
 </context>
 <context>
@@ -699,8 +699,8 @@
         <translation>正在拒绝…</translation>
     </message>
     <message>
-        <source>Wuwe Runtime</source>
-        <translation>Wuwe Runtime</translation>
+        <source>Wuwe Desktop</source>
+        <translation>Wuwe Desktop</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -743,8 +743,8 @@
         <translation>在输入框下方选择可信的项目文件夹。手动模式会在修改文件或运行命令前询问，自动模式则直接执行。命令不在沙箱中运行。</translation>
     </message>
     <message>
-        <source>About Wuwe Runtime</source>
-        <translation>关于 Wuwe Runtime</translation>
+        <source>About Wuwe Desktop</source>
+        <translation>关于 Wuwe Desktop</translation>
     </message>
     <message>
         <source>Desktop agent built on the Wuwe framework.</source>

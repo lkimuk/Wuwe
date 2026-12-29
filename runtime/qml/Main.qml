@@ -79,7 +79,7 @@ ApplicationWindow {
     minimumWidth: 760
     minimumHeight: 520
     visible: true
-    title: qsTr("Wuwe Runtime")
+    title: qsTr("Wuwe Desktop")
     readonly property var settings: typeof desktopSettings === "undefined" ? null : desktopSettings
     readonly property bool configured: !settings || !settings.issue
 
@@ -187,10 +187,10 @@ ApplicationWindow {
     Sheet {
         id: about
         objectName: "aboutRuntime"
-        title: qsTr("About Wuwe Runtime")
+        title: qsTr("About Wuwe Desktop")
         ColumnLayout {
             width: parent.width; spacing: 14
-            Label { text: "Wuwe Runtime  " + Qt.application.version; font.pixelSize: 16 }
+            Label { text: window.title + "  " + Qt.application.version; font.pixelSize: 16 }
             Label { text: qsTr("Desktop agent built on the Wuwe framework.") }
             Label { text: "Apache License 2.0"; color: palette.placeholderText }
             AgentButton { Layout.alignment: Qt.AlignRight; text: qsTr("Close"); filled: true; onClicked: about.close() }
@@ -387,7 +387,7 @@ ApplicationWindow {
             }
             Label {
                 font.pixelSize: 12; color: palette.placeholderText
-                text: "Wuwe Runtime" + (window.settings ? "  v" + window.settings.version : "")
+                text: window.title + (window.settings ? "  v" + window.settings.version : "")
             }
         }
     }

@@ -34,6 +34,7 @@ bool provider_settings::needsKey() const {
 }
 
 QByteArray provider_settings::keyContext() const {
+  // This label is part of the saved key format, not the desktop display name.
   return QJsonDocument(QJsonArray{"Wuwe Runtime", profileId, provider, endpoint}).toJson(QJsonDocument::Compact);
 }
 

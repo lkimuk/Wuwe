@@ -30,20 +30,24 @@
 
 namespace {
 int startupError(const char* message) {
+constexpr char productName[] = "Wuwe Desktop";
+
+int printVersion() {
+  std::printf("%s %s\n", productName, WUWE_RUNTIME_VERSION);
+  return EXIT_SUCCESS;
+}
+
   qCritical("%s", message);
 #ifdef Q_OS_WIN
   if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
-    MessageBoxA(nullptr, message, "Wuwe Runtime", MB_OK | MB_ICONERROR);
+    MessageBoxA(nullptr, message, productName, MB_OK | MB_ICONERROR);
 #endif
   return EXIT_FAILURE;
 }
 } // namespace
 
 int main(int argc, char* argv[]) try {
-  if (argc == 2 && QByteArray(argv[1]) == "--version") {
-    std::puts("wuwe-runtime " WUWE_RUNTIME_VERSION);
-    return EXIT_SUCCESS;
-  }
+  if (argc == 2 && QByteArray(argv[1]) == "--version") return printVersion();
 #ifdef Q_OS_WIN
   // Qt Quick reads this process-wide setting when creating the scene graph.
   // Respect explicit overrides and keep the policy out of the consumer library.
@@ -53,15 +57,17 @@ int main(int argc, char* argv[]) try {
   QQuickStyle::setStyle("Basic");
   QGuiApplication application(argc, argv);
   application.setWindowIcon(QIcon(QStringLiteral(":/qt/qml/Wuwe/Runtime/qml/icons/flow.svg")));
+  application.setApplicationDisplayName(QString::fromLatin1(productName));
   QTranslator translation;
   const bool hasChinese = translation.load(":/i18n/runtime_zh_CN.qm");
   QCoreApplication::setApplicationVersion(QStringLiteral(WUWE_RUNTIME_VERSION));
   QCommandLineParser parser;
   parser.addHelpOption();
+  parser.setApplicationDescription(application.applicationDisplayName());
   parser.addOption({"version", "Print the application version and exit."});
   parser.addOption({"smoke-test", "Check embedded QML and temporary storage without contacting a provider."});
   parser.process(application);
-  if (parser.isSet("version")) parser.showVersion();
+  if (parser.isSet("version")) return printVersion();
   const bool smoke = parser.isSet("smoke-test");
   std::unique_ptr<QTemporaryDir> temp;
   if (smoke) {
@@ -73,11 +79,11 @@ int main(int argc, char* argv[]) try {
   }
   const auto root = smoke ? temp->path() : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
   if (root.isEmpty() || !QDir().mkpath(root))
-    return startupError("Cannot create the Runtime data directory. Check folder permissions.");
+    return startupError("Cannot create the Wuwe Desktop data directory. Check folder permissions.");
   QLockFile lock(root + "/runtime.lock");
   lock.setStaleLockTime(0);
   if (!lock.tryLock()) {
-    return startupError("Cannot lock Runtime data directory. Check for another running instance.");
+    return startupError("Cannot lock the Wuwe Desktop data directory. Check for another running instance.");
   }
   wuwe::runtime::extension_registry extensions;
   wuwe::agent::skills::skill_registry skills;
@@ -147,5 +153,5 @@ int main(int argc, char* argv[]) try {
   return result;
 }
 catch (...) {
-  return startupError("Runtime could not initialize provider or local storage. Check settings and data access.");
+  return startupError("Wuwe Desktop could not initialize provider or local storage. Check settings and data access.");
 }

@@ -139,6 +139,6 @@ MenuBar {
     CompactMenu {
         title: qsTr("Help")
         Action { text: qsTr("Getting started"); shortcut: "F1"; enabled: bar.shell.commandsEnabled; onTriggered: bar.shell.showGuide() }
-        Action { text: qsTr("About Wuwe Runtime"); onTriggered: bar.shell.showAbout() }
+        Action { text: qsTr("About Wuwe Desktop"); onTriggered: bar.shell.showAbout() }
     }
 }

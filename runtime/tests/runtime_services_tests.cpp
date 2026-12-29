@@ -45,7 +45,7 @@ int main(int argc, char** argv) try {
       ++requests;
       const bool embed = request.startsWith("POST /v1/embeddings ");
       safe &= !request.toLower().contains("authorization:") &&
-        (embed ? request.contains("Wuwe Runtime connection test") :
+        (embed ? request.contains("Wuwe Desktop connection test") :
           request.startsWith("POST /mcp ") && request.contains("initialize") && !request.contains("tools/call"));
       const QByteArray body = embed ? QByteArray(R"({"data":[{"index":0,"embedding":[1,2]}]})") : hello;
       socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "

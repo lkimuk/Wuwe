@@ -202,7 +202,7 @@ Rectangle {
                 visible: !pane.collapsed
                 Layout.leftMargin: pane.inset
                 Layout.fillWidth: true
-                text: "Wuwe Runtime"; color: pane.foreground
+                text: "Wuwe Desktop"; color: pane.foreground
                 font.pixelSize: 15; font.weight: Font.DemiBold
             }
             AgentButton {
