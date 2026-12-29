@@ -8,5 +8,6 @@
 #include <wuwe/agent/planning/plan_runner.hpp>
 #include <wuwe/agent/planning/plan_store.hpp>
 #include <wuwe/agent/planning/planner.hpp>
+#include <wuwe/agent/planning/task_progress.hpp>
 
 #endif // WUWE_AGENT_PLANNING_HPP

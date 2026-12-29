@@ -1267,9 +1267,28 @@ void runner_rejects_invalid_execution_policies() {
     "planning rejects invalid timeout and prioritization policies at construction");
 }
 
+void linear_progress_is_atomic_and_resumable() {
+  using state = plan_step_status;
+  task_progress progress;
+  require(progress.start("report", { "inspect", "write", "verify" }), "start progress");
+  require(!progress.finish(2, state::completed) && progress.finish(1, state::completed) &&
+            progress.finish(2, state::blocked) && !progress.running() && progress.current() == 2,
+    "only the active step may finish");
+  auto restored = task_progress::restore(progress.goal(), progress.steps());
+  require(restored && !restored->revise(2, { "" }) && restored->steps() == progress.steps(),
+    "invalid revision changed the checkpoint");
+  require(restored->revise(2, { "report only" }) && restored->steps().size() == 2 &&
+            restored->steps().front() == progress.steps().front() &&
+            restored->finish(2, state::skipped) && !restored->current(),
+    "revising a blocked suffix lost completed work");
+  require(!task_progress::restore("report", { { "a", state::running }, { "b", state::completed } }),
+    "restored a non-linear history");
+}
+
 } // namespace
 
 int main() {
+  linear_progress_is_atomic_and_resumable();
   static_plan_respects_dependencies();
   tool_executor_invokes_provider();
   tool_executor_forwards_stop_token_to_provider();

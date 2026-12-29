@@ -8,6 +8,30 @@ description: Build, validate, execute, persist, and resume dependency-aware plan
 
 The planning module turns a goal into a validated graph of steps and executes ready steps under explicit retry, timeout, approval, and persistence policies.
 
+## Linear progress in an existing execution loop
+
+Use `task_progress` from `<wuwe/agent/planning/task_progress.hpp>` when the caller
+already runs the work. It tracks 2–8 steps without Qt, a model, or an executor.
+It does not authorize tools or establish that an operation met its acceptance criteria.
+Use `plan_runner` instead when the SDK should schedule a dependency graph.
+
+```cpp
+namespace planning = wuwe::agent::planning;
+planning::task_progress progress;
+if (progress.start("Check report", {"Read report", "Compare totals"})) {
+  // Record an outcome only after the caller has checked the operation.
+  const bool advanced = progress.finish(1, planning::plan_step_status::completed);
+  const auto saved = planning::task_progress::restore(progress.goal(), progress.steps());
+  // advanced is true and saved->current() is 2.
+}
+```
+
+Positions are one-based. Completion and skipping advance; failure and blocking
+keep the current position but stop execution. `revise(position, titles)` replaces
+that position and its unfinished suffix. Invalid changes leave progress intact.
+`current()` is empty before start and after all steps are resolved; `started()`
+distinguishes the two cases. `running()` is true only for an active step.
+
 ## Planners and executors
 
 | Component | Implementations |
