@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <utility>
 #include <wuwe/agent/runtime/run_runtime.hpp>
+#include <wuwe/common/sha256.hpp>
 
 namespace wuwe::runtime {
 
@@ -11,6 +12,19 @@ namespace {
 
 std::string next_id(std::string_view prefix) {
   return agent::runtime::agent_run_runtime::make_identifier(std::string(prefix));
+}
+
+// Build the deterministic key before crossing the Host boundary. Only local
+// validation failures are definite rejections; a thrown Host call is ambiguous.
+std::optional<agent::host::host_call_context> interaction_call(
+  const std::string& prefix, const auto& payload) {
+  try {
+    return agent::host::host_call_context { .request_id = next_id("request"),
+      .idempotency_key = prefix + ":" + common::sha256_hex(nlohmann::json(payload).dump()) };
+  }
+  catch (const std::invalid_argument&) {
+    return std::nullopt;
+  }
 }
 
 run_snapshot failure(std::string message) {
@@ -106,6 +120,15 @@ void host_backend::poll(
     .has_more = page.has_more,
   };
   snapshot.events = page.events;
+  auto copy_state = [&](const auto& current) {
+    snapshot.interaction = current.interaction;
+    snapshot.interactions = current.interactions;
+    snapshot.inputs = current.inputs;
+    snapshot.feedback = current.feedback;
+    snapshot.approval = current.status == agent::runtime::agent_run_status::waiting_for_approval
+      ? current.approval : std::nullopt;
+  };
+  copy_state(view);
   // A completion may have landed between get_run and list_events. Drain
   // the final page before publishing a terminal snapshot to the controller.
   if (!page.has_more && !page.events.empty() &&
@@ -116,11 +139,46 @@ void host_backend::poll(
       snapshot.status = agent::runtime::to_string(final.value_if()->status);
       snapshot.error = final.value_if()->error;
       snapshot.revision = final.value_if()->revision;
+      copy_state(*final.value_if());
     }
   }
-  if (view.status == agent::runtime::agent_run_status::waiting_for_approval)
-    snapshot.approval = view.approval;
   callback(std::move(snapshot));
+}
+
+agent::host::host_result<agent::host::input_receipt> host_backend::submitInput(
+  const agent::host::steer_run_request& request) {
+  return service_->steer_run(
+    { .request_id = next_id("request"), .idempotency_key = request.input.id }, request);
+}
+
+agent::host::host_result<agent::host::run_submission> host_backend::submitResponse(
+  const agent::host::respond_interaction_request& request) {
+  const auto call = interaction_call(request.interaction_id, request.response);
+  if (!call)
+    return agent::host::host_result<agent::host::run_submission>::failure(
+      { .code = agent::host::host_error_code::invalid_request,
+        .message = "Invalid interaction response" });
+  return service_->respond_interaction(*call, request);
+}
+
+agent::host::host_result<agent::host::run_submission> host_backend::submitFeedback(
+  const agent::host::submit_feedback_request& request) {
+  const auto call = interaction_call(std::to_string(request.expected_revision), request.feedback);
+  if (!call)
+    return agent::host::host_result<agent::host::run_submission>::failure(
+      { .code = agent::host::host_error_code::invalid_request, .message = "Invalid feedback" });
+  return service_->submit_feedback(*call, request);
+}
+
+std::optional<feedback_state> host_backend::readFeedback(
+  const std::string& run, const std::string& conversation) {
+  const auto result = service_->get_run({ .request_id = next_id("request") }, { run });
+  const auto* view = result.value_if();
+  if (!view || !view->revision || view->run_id != run || conversation.empty() ||
+      view->context.conversation_id != conversation ||
+      view->status != agent::runtime::agent_run_status::completed)
+    return {};
+  return feedback_state { view->revision, view->feedback };
 }
 
 void host_backend::decide(const std::string& id, std::uint64_t revision,

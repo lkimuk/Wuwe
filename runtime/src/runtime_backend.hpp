@@ -36,9 +36,18 @@ struct run_snapshot {
   std::optional<agent::host::approval_view> approval;
   bool preserve_run { false };
   bool drain_events { false };
+  std::optional<agent::runtime::interaction_request> interaction;
+  std::vector<agent::runtime::interaction_exchange> interactions;
+  std::optional<agent::runtime::run_input_log> inputs;
+  std::optional<agent::runtime::human_feedback> feedback;
 };
 
 using run_callback = std::function<void(run_snapshot)>;
+
+struct feedback_state {
+  std::uint64_t revision {};
+  std::optional<agent::runtime::human_feedback> value;
+};
 
 class backend {
 public:
@@ -49,6 +58,30 @@ public:
   virtual void decide(const std::string&, std::uint64_t, const agent::host::approval_view&, bool,
     run_callback callback) {
     callback({ .status = "failed", .error = "Approval unavailable", .preserve_run = true });
+  }
+  // Capability checks must not block. Mutations run on a controller worker.
+  virtual bool supportsSteering() const noexcept { return false; }
+  virtual bool supportsFeedback() const noexcept { return false; }
+  // Synchronous Host receipts, not snapshots. Only poll() can confirm dispatch
+  // or replace a pending form. Read the current rating with readFeedback().
+  [[nodiscard]] virtual agent::host::host_result<agent::host::input_receipt> submitInput(
+    const agent::host::steer_run_request&) {
+    return agent::host::host_result<agent::host::input_receipt>::failure(
+      { .code = agent::host::host_error_code::unavailable, .message = "Steering unavailable" });
+  }
+  [[nodiscard]] virtual agent::host::host_result<agent::host::run_submission> submitResponse(
+    const agent::host::respond_interaction_request&) {
+    return agent::host::host_result<agent::host::run_submission>::failure(
+      { .code = agent::host::host_error_code::unavailable, .message = "Interaction unavailable" });
+  }
+  [[nodiscard]] virtual agent::host::host_result<agent::host::run_submission> submitFeedback(
+    const agent::host::submit_feedback_request&) {
+    return agent::host::host_result<agent::host::run_submission>::failure(
+      { .code = agent::host::host_error_code::unavailable, .message = "Feedback unavailable" });
+  }
+  // A missing result is a read failure; a present state may have no rating yet.
+  virtual std::optional<feedback_state> readFeedback(const std::string&, const std::string&) {
+    return {};
   }
   virtual void submit(run_request request, run_callback callback) = 0;
   virtual void poll(
@@ -67,6 +100,16 @@ public:
   std::string identity() const override {
     return context_.agent_id;
   }
+  bool supportsSteering() const noexcept override { return service_->supports_steering(); }
+  bool supportsFeedback() const noexcept override { return service_->supports_feedback(); }
+  [[nodiscard]] agent::host::host_result<agent::host::input_receipt> submitInput(
+    const agent::host::steer_run_request& request) override;
+  [[nodiscard]] agent::host::host_result<agent::host::run_submission> submitResponse(
+    const agent::host::respond_interaction_request& request) override;
+  [[nodiscard]] agent::host::host_result<agent::host::run_submission> submitFeedback(
+    const agent::host::submit_feedback_request& request) override;
+  std::optional<feedback_state> readFeedback(
+    const std::string& run, const std::string& conversation) override;
   void submit(run_request request, run_callback callback) override;
   void decide(const std::string& id, std::uint64_t revision,
     const agent::host::approval_view& approval, bool allow, run_callback callback) override;

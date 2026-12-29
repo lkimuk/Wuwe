@@ -31,6 +31,27 @@ public:
     });
   }
 
+  host::host_result<host::input_receipt> steer_run(
+    const host::host_call_context& call, const host::steer_run_request& request) override {
+    return host::host_result<host::input_receipt>::success(
+      { request.run_id, call.idempotency_key, 4, true });
+  }
+
+  host::host_result<host::run_submission> respond_interaction(
+    const host::host_call_context&, const host::respond_interaction_request&) override {
+    return host::host_result<host::run_submission>::failure({
+      .code = host::host_error_code::invalid_request,
+      .message = "Too long",
+      .details = { { "reason", "interaction_response_too_large" } },
+    });
+  }
+
+  host::host_result<host::run_submission> submit_feedback(
+    const host::host_call_context&, const host::submit_feedback_request& request) override {
+    return host::host_result<host::run_submission>::success(
+      { request.run_id, request.expected_revision + 1, runtime::agent_run_status::completed });
+  }
+
   host::host_result<host::run_view> get_run(
     const host::host_call_context&, const host::get_run_request& request) override {
     ++get_calls;
@@ -136,6 +157,51 @@ void cancellation_retries_only_revision_conflicts() {
     "retried a non-conflict error");
 }
 
+void interaction_receipts_preserve_host_details() {
+  auto service = std::make_shared<recording_service>();
+  wuwe::runtime::host_backend adapter(service, {});
+  wuwe::runtime::backend& backend = adapter;
+  const host::steer_run_request input { "run", "chat", { "input-1", "go" } };
+  const auto admitted = backend.submitInput(input);
+  require(admitted && admitted.value_if()->input_id == input.input.id &&
+            admitted.value_if()->sequence == 4 && admitted.value_if()->duplicate,
+    "steering receipt lost replay information");
+  const host::respond_interaction_request response {
+    "run", "chat", 3, "form", { .answers = { { {}, "reply" } } }
+  };
+  const auto rejected = backend.submitResponse(response);
+  require(!rejected && rejected.error_if()->code == host::host_error_code::invalid_request &&
+            rejected.error_if()->details.at("reason") == "interaction_response_too_large",
+    "structured response error lost");
+  const host::submit_feedback_request feedback {
+    "run", "chat", 4, { wuwe::agent::core::feedback_kind::positive, {} }
+  };
+  const auto saved = backend.submitFeedback(feedback);
+  require(saved && saved.value_if()->status == runtime::agent_run_status::completed &&
+            saved.value_if()->revision == 5,
+    "feedback receipt changed");
+  auto badResponse = response;
+  badResponse.response.answers.clear();
+  auto badFeedback = feedback;
+  badFeedback.feedback.kind = wuwe::agent::core::feedback_kind::outcome;
+  const auto invalid = backend.submitResponse(badResponse);
+  const auto automatic = backend.submitFeedback(badFeedback);
+  require(!invalid && invalid.error_if()->code == host::host_error_code::invalid_request &&
+            invalid.error_if()->details.empty() && !automatic &&
+            automatic.error_if()->code == host::host_error_code::invalid_request,
+    "invalid payload escaped the typed result contract while deriving a retry key");
+  require(!service->get_calls && !service->event_calls, "receipt was treated as a read");
+
+  wuwe::runtime::unavailable_backend offline;
+  const auto unavailable = [](const auto& result) {
+    return !result && result.error_if()->code == host::host_error_code::unavailable;
+  };
+  require(unavailable(offline.submitInput(input)) &&
+            unavailable(offline.submitResponse(response)) &&
+            unavailable(offline.submitFeedback(feedback)),
+    "optional mutations must fail closed");
+}
+
 void host_backend_uses_typed_host_contract() {
   auto service = std::make_shared<recording_service>();
   wuwe::agent::core::agent_execution_context context {
@@ -179,8 +245,9 @@ int main() {
     char name[] = "runtime-backend-tests";
     char* argv[] = { name, nullptr };
     QCoreApplication application(argc, argv);
-    cancellation_retries_only_revision_conflicts();
     host_backend_uses_typed_host_contract();
+    interaction_receipts_preserve_host_details();
+    cancellation_retries_only_revision_conflicts();
     return 0;
   }
   catch (const std::exception& error) {
