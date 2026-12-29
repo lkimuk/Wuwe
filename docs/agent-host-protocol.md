@@ -30,6 +30,9 @@ share one wire contract.
 | `cancel_run` | `cancel_run_request` | Cancel using an expected revision |
 | `resolve_approval` | `resolve_approval_request` | Approve or deny a suspended run |
 | `resume_run` | `resume_run_request` | Reclaim an approved continuation |
+| `respond_interaction` | `respond_interaction_request` | Validate and resume a waiting question, proposal or draft review |
+| `submit_feedback` | `submit_feedback_request` | Save or replace a rating on a completed answer without model execution |
+| `steer_run` | `steer_run_request` | Queue text for the next model boundary of a running conversation |
 | `list_events` | `list_events_request` | Read events after an exclusive sequence cursor |
 
 Mutating operations require an idempotency key. Revision-bearing operations use
@@ -109,3 +112,66 @@ that more events are immediately available.
 Wuwe deliberately does not define an authentication scheme or HTTP route layout.
 Those are deployment concerns; the protocol DTOs and error semantics remain the
 same for REST, JSON-RPC, named pipes, or an embedded host.
+
+## Human input and feedback
+
+The built-in desktop Host registers `runtime::interaction_tools`. SDK hosts opt in by
+adding that provider to a `composite_tool_provider` and using a durable runner. A
+restricted Skills catalog still decides which tools are visible. Existing Host
+implementations return `unavailable` unless they implement these operations.
+
+A model calls **one** interaction tool in its own round. Mixed batches fail before
+any action runs. A pending `get_run` has status `waiting_for_input`, no approval,
+and an `interaction` object with a server-generated `id`, `kind` and either
+`questions` or `prompt`. Never infer consent from text or display a form based on
+ordinary model output. Here is an example `respond_interaction` body:
+
+```json
+{
+  "runId": "run-37", "conversationId": "chat-2", "expectedRevision": 3,
+  "interactionId": "interaction-8",
+  "response": {"action":"answer", "answers":[{"selected":["SQLite"]}, {"text":"local-index"}]}
+}
+```
+
+| Tool | Arguments | Allowed response |
+| --- | --- | --- |
+| `ask_user_question` | `questions`: 1–4 objects with `prompt` and optionally `choices` (2–8 distinct strings), `multiple`, `allowOther`, `recommended` (one exact label) | `answer` with one ordered `{selected, text}` per question. Omitted choices require free text. Custom text counts as one choice. |
+| `request_confirmation` | `prompt`: concrete proposal | `confirm` or `revise` with nonblank `revision` |
+| `request_feedback` | `prompt`: draft to review | `feedback` with a `feedback` object as below |
+
+All three accept `{"action":"decline"}`. This tells the model the user declined;
+it does not terminate the run. Use `cancel_run` to stop. A new model round must
+pass ordinary policy checks regardless of the response. Text answers, change
+requests and comments are limited to 4096 UTF-8 bytes each. Prompt limits are
+2048 bytes per question, 256 per choice and 8192 for a proposal or draft.
+The built-in Host rejects a reply that would be truncated by tool-output limits
+with `invalid_request` and `details.reason = interaction_response_too_large`.
+The pending form, revision and retry ledger remain unchanged.
+
+The built-in Host scopes these two operations' idempotency keys by run and
+operation. It persists the key and request digests with the mutation. Matching
+retries replay the original committed revision; changed bodies conflict. Scope
+keys by authenticated principal in the transport. In-process callers that omit
+the key have revision checks but no receipt replay.
+
+On success the Host returns a `run_submission`. Fetch the current view before
+rendering another control: the worker may already have suspended again. Validate
+the caller against the original run and conversation **before** dispatch. A
+conversation ID is not authentication. A stale revision or wrong interaction
+cannot advance the run. After an ambiguous failure, read `get_run` and check
+`interactions` by request ID before retrying. Interaction events contain identity
+and kind, not answers. Treat the view, chat, and run database as private data.
+
+`submit_feedback` accepts `runId`, `conversationId`, `expectedRevision` and
+`feedback: {kind, comment}`. The kind is `positive`, `negative`, `correction` or
+`preference`; the latter two require a comment. The latest rating is in the
+completed view's `feedback`; changing it advances the revision and adds a
+`feedback_recorded` event, never another assistant turn. A draft review goes to
+the model, but a final rating does not. For offline learning, include
+`<wuwe/agent/learning/interaction_adapter.hpp>` and explicitly call
+`learning::import_feedback(experience_store, run_record, target)` in the trusted
+application. Import identity includes the learning target, run and interaction (or
+final rating). Reimporting updates that target only. Serialize imports to the same
+store: the generic experience store does not guarantee atomic upsert. No training,
+activation or automatic resubmission is implied.

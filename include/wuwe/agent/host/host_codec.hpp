@@ -163,6 +163,80 @@ inline runtime::approval_resolution approval_state_from_string(const std::string
   return { .run_id = codec_detail::required_string(body, "runId") };
 }
 
+[[nodiscard]] inline nlohmann::json respond_interaction_request_to_json(
+  const respond_interaction_request& request) {
+  if (request.run_id.empty() || request.conversation_id.empty() || !request.expected_revision ||
+      request.interaction_id.empty())
+    throw std::invalid_argument("Invalid interaction identity");
+  return { { "runId", request.run_id },
+    { "conversationId", request.conversation_id },
+    { "expectedRevision", request.expected_revision },
+    { "interactionId", request.interaction_id },
+    { "response", request.response } };
+}
+
+[[nodiscard]] inline respond_interaction_request respond_interaction_request_from_json(
+  const nlohmann::json& body) {
+  return { codec_detail::required_string(body, "runId"),
+    codec_detail::required_string(body, "conversationId"),
+    codec_detail::required_revision(body),
+    codec_detail::required_string(body, "interactionId"),
+    body.at("response").get<runtime::interaction_response>() };
+}
+
+[[nodiscard]] inline nlohmann::json submit_feedback_request_to_json(
+  const submit_feedback_request& request) {
+  if (request.run_id.empty() || request.conversation_id.empty() || !request.expected_revision)
+    throw std::invalid_argument("Invalid feedback identity");
+  return { { "runId", request.run_id },
+    { "conversationId", request.conversation_id },
+    { "expectedRevision", request.expected_revision },
+    { "feedback", request.feedback } };
+}
+
+[[nodiscard]] inline submit_feedback_request submit_feedback_request_from_json(
+  const nlohmann::json& body) {
+  return { codec_detail::required_string(body, "runId"),
+    codec_detail::required_string(body, "conversationId"),
+    codec_detail::required_revision(body),
+    body.at("feedback").get<runtime::human_feedback>() };
+}
+
+[[nodiscard]] inline nlohmann::json steer_run_request_to_json(const steer_run_request& request) {
+  if (request.run_id.empty() || request.conversation_id.empty() ||
+      !runtime::valid_run_input(request.input))
+    throw std::invalid_argument("Invalid steer_run request");
+  return { { "runId", request.run_id },
+    { "conversationId", request.conversation_id },
+    { "input", request.input } };
+}
+
+[[nodiscard]] inline steer_run_request steer_run_request_from_json(const nlohmann::json& body) {
+  return { codec_detail::required_string(body, "runId"),
+    codec_detail::required_string(body, "conversationId"),
+    body.at("input").get<runtime::run_input>() };
+}
+
+[[nodiscard]] inline nlohmann::json input_receipt_to_json(const input_receipt& value) {
+  if (value.run_id.empty() || value.input_id.empty() || !value.sequence ||
+      value.sequence > runtime::max_run_inputs)
+    throw std::invalid_argument("Invalid steering receipt");
+  return { { "runId", value.run_id },
+    { "inputId", value.input_id },
+    { "sequence", value.sequence },
+    { "duplicate", value.duplicate } };
+}
+
+[[nodiscard]] inline input_receipt input_receipt_from_json(const nlohmann::json& value) {
+  input_receipt receipt { codec_detail::required_string(value, "runId"),
+    codec_detail::required_string(value, "inputId"),
+    value.at("sequence").get<std::size_t>(),
+    value.at("duplicate").get<bool>() };
+  if (!receipt.sequence || receipt.sequence > runtime::max_run_inputs)
+    throw std::invalid_argument("Invalid input sequence");
+  return receipt;
+}
+
 [[nodiscard]] inline nlohmann::json cancel_run_request_to_json(const cancel_run_request& request) {
   if (request.run_id.empty() || request.expected_revision == 0) {
     throw std::invalid_argument("cancel_run requires run_id and positive expected_revision");
@@ -345,6 +419,14 @@ inline runtime::approval_resolution approval_state_from_string(const std::string
     { "error", value.error },
     { "metadata", codec_detail::safe_metadata(value.metadata) },
   };
+  if (value.interaction)
+    output["interaction"] = *value.interaction;
+  if (!value.interactions.empty())
+    output["interactions"] = value.interactions;
+  if (value.feedback)
+    output["feedback"] = *value.feedback;
+  if (value.inputs.generation)
+    output["inputs"] = value.inputs;
   output["completedAtUnixMs"] =
     value.completed_at ? nlohmann::json(codec_detail::to_unix_millis(*value.completed_at))
                        : nlohmann::json(nullptr);
@@ -370,6 +452,19 @@ inline runtime::approval_resolution approval_state_from_string(const std::string
     .error = value.value("error", std::string {}),
     .metadata = value.value("metadata", std::map<std::string, std::string> {}),
   };
+  if (value.contains("interaction"))
+    output.interaction = value.at("interaction").get<runtime::interaction_request>();
+  if (value.contains("interactions"))
+    value.at("interactions").get_to(output.interactions);
+  if (value.contains("feedback"))
+    output.feedback = value.at("feedback").get<runtime::human_feedback>();
+  if ((output.status == runtime::agent_run_status::waiting_for_input) !=
+        output.interaction.has_value() ||
+      (output.interaction && output.approval) ||
+      (output.feedback && output.status != runtime::agent_run_status::completed))
+    throw std::invalid_argument("Inconsistent interaction state");
+  if (value.contains("inputs"))
+    value.at("inputs").get_to(output.inputs);
   if (output.revision == 0) {
     throw std::invalid_argument("agent host run view requires a positive revision");
   }

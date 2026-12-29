@@ -65,6 +65,34 @@ struct get_run_request {
   std::string run_id;
 };
 
+struct steer_run_request {
+  std::string run_id;
+  std::string conversation_id;
+  runtime::run_input input;
+};
+
+struct respond_interaction_request {
+  std::string run_id;
+  std::string conversation_id;
+  std::uint64_t expected_revision {};
+  std::string interaction_id;
+  runtime::interaction_response response;
+};
+
+struct submit_feedback_request {
+  std::string run_id;
+  std::string conversation_id;
+  std::uint64_t expected_revision {};
+  runtime::human_feedback feedback;
+};
+
+struct input_receipt {
+  std::string run_id;
+  std::string input_id;
+  std::size_t sequence {}; // stable one-based position, including on retries
+  bool duplicate {};
+};
+
 struct cancel_run_request {
   std::string run_id;
   std::uint64_t expected_revision { 0 };
@@ -122,6 +150,10 @@ struct run_view {
   nlohmann::json result;
   std::string error;
   std::map<std::string, std::string> metadata;
+  runtime::run_input_log inputs;
+  std::optional<runtime::interaction_request> interaction;
+  std::vector<runtime::interaction_exchange> interactions;
+  std::optional<runtime::human_feedback> feedback;
 };
 
 struct host_event {
@@ -173,6 +205,11 @@ struct event_page {
     .result = value.result,
     .error = value.error,
     .metadata = value.metadata,
+    .inputs = value.inputs,
+    .interaction =
+      value.pending_interaction ? std::optional(value.pending_interaction->request) : std::nullopt,
+    .interactions = value.interactions,
+    .feedback = value.feedback,
   };
 }
 
@@ -194,10 +231,33 @@ class agent_host_service {
 public:
   virtual ~agent_host_service() = default;
 
+  // Optional, side-effect-free capability checks for in-process clients.
+  [[nodiscard]] virtual bool supports_steering() const noexcept {
+    return false;
+  }
+  [[nodiscard]] virtual bool supports_feedback() const noexcept {
+    return false;
+  }
+
   [[nodiscard]] virtual host_result<run_submission> create_run(
     const host_call_context& call, const create_run_request& request) = 0;
   [[nodiscard]] virtual host_result<run_view> get_run(
     const host_call_context& call, const get_run_request& request) = 0;
+  [[nodiscard]] virtual host_result<run_submission> respond_interaction(
+    const host_call_context&, const respond_interaction_request&) {
+    return host_result<run_submission>::failure({ .code = host_error_code::unavailable,
+      .message = "This host does not accept interaction responses" });
+  }
+  [[nodiscard]] virtual host_result<run_submission> submit_feedback(
+    const host_call_context&, const submit_feedback_request&) {
+    return host_result<run_submission>::failure(
+      { .code = host_error_code::unavailable, .message = "This host does not accept feedback" });
+  }
+  [[nodiscard]] virtual host_result<input_receipt> steer_run(
+    const host_call_context&, const steer_run_request&) {
+    return host_result<input_receipt>::failure(
+      { .code = host_error_code::unavailable, .message = "This host does not accept run inputs" });
+  }
   [[nodiscard]] virtual host_result<run_submission> cancel_run(
     const host_call_context& call, const cancel_run_request& request) = 0;
   [[nodiscard]] virtual host_result<run_submission> resolve_approval(

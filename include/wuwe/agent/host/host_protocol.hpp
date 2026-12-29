@@ -28,6 +28,9 @@ enum class host_operation {
   resolve_approval,
   resume_run,
   list_events,
+  steer_run,
+  respond_interaction,
+  submit_feedback,
 };
 
 enum class host_error_code {
@@ -53,6 +56,12 @@ enum class host_error_code {
       return "resolve_approval";
     case host_operation::resume_run:
       return "resume_run";
+    case host_operation::respond_interaction:
+      return "respond_interaction";
+    case host_operation::submit_feedback:
+      return "submit_feedback";
+    case host_operation::steer_run:
+      return "steer_run";
     case host_operation::list_events:
       return "list_events";
   }
@@ -70,6 +79,12 @@ enum class host_error_code {
     return host_operation::resolve_approval;
   if (value == "resume_run")
     return host_operation::resume_run;
+  if (value == "respond_interaction")
+    return host_operation::respond_interaction;
+  if (value == "submit_feedback")
+    return host_operation::submit_feedback;
+  if (value == "steer_run")
+    return host_operation::steer_run;
   if (value == "list_events")
     return host_operation::list_events;
   throw std::invalid_argument("unsupported agent host operation");

@@ -58,6 +58,25 @@ public:
           [&] { return get_run_request_from_json(request.body); },
           [&](const get_run_request& decoded) { return service_.get_run(request.call, decoded); },
           run_view_to_json);
+      case host_operation::respond_interaction:
+        return dispatch_operation(
+          request,
+          [&] { return respond_interaction_request_from_json(request.body); },
+          [&](const auto& decoded) { return service_.respond_interaction(request.call, decoded); },
+          run_submission_to_json);
+      case host_operation::submit_feedback:
+        return dispatch_operation(
+          request,
+          [&] { return submit_feedback_request_from_json(request.body); },
+          [&](const auto& decoded) { return service_.submit_feedback(request.call, decoded); },
+          run_submission_to_json);
+      case host_operation::steer_run:
+        return dispatch_operation(
+          request,
+          [&] { return steer_run_request_from_json(request.body); },
+          [&](
+            const steer_run_request& decoded) { return service_.steer_run(request.call, decoded); },
+          input_receipt_to_json);
       case host_operation::cancel_run:
         return dispatch_operation(
           request,
