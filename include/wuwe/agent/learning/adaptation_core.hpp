@@ -11,32 +11,9 @@
 #include <vector>
 
 #include <nlohmann/json.hpp>
+#include <wuwe/agent/core/feedback.hpp>
 
 namespace wuwe::agent::learning {
-
-enum class feedback_kind {
-  positive,
-  negative,
-  correction,
-  preference,
-  outcome,
-};
-
-[[nodiscard]] inline std::string to_string(feedback_kind value) {
-  switch (value) {
-    case feedback_kind::positive:
-      return "positive";
-    case feedback_kind::negative:
-      return "negative";
-    case feedback_kind::correction:
-      return "correction";
-    case feedback_kind::preference:
-      return "preference";
-    case feedback_kind::outcome:
-      return "outcome";
-  }
-  return "unknown";
-}
 
 struct experience_record {
   std::string id;

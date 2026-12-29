@@ -33,6 +33,11 @@ wuwe_copy_runtime_dlls(agent_runtime_tests)
 
 add_test(NAME agent_runtime_tests COMMAND agent_runtime_tests)
 
+add_executable(interaction_contract_tests interaction_contract_tests.cpp)
+target_link_libraries(interaction_contract_tests PRIVATE wuwe)
+wuwe_copy_runtime_dlls(interaction_contract_tests)
+add_test(NAME interaction_contract_tests COMMAND interaction_contract_tests)
+
 add_executable(tool_output_projection_tests
     tool_output_projection_tests.cpp
 )
