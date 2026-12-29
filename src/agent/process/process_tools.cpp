@@ -90,7 +90,9 @@ std::error_code error_for(process_termination_reason reason) {
 
 llm_tool_result as_tool_result(process_result result) {
   return {
-    .content = result_json(result).dump(),
+    // A process can emit local-code-page bytes or end mid-character at the
+    // output limit. Preserve its exit status instead of reporting bad arguments.
+    .content = result_json(result).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace),
     .error_code = error_for(result.termination_reason),
   };
 }

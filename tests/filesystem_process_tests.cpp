@@ -639,6 +639,15 @@ void process_tools_and_shell_are_explicit() {
   require(!invocation.error_code &&
             nlohmann::json::parse(invocation.content).at("stdout") == "tool-process",
     "run_process tool uses structured argv");
+  const auto binary = tools.invoke("run_process",
+    nlohmann::json {
+      { "executable", current_executable.generic_string() },
+      { "arguments", { "--process-probe", "non-utf8" } },
+    }
+      .dump());
+  require(!binary.error_code && nlohmann::json::parse(binary.content).at("exit_code") == 7 &&
+            nlohmann::json::parse(binary.content).at("stderr") == "failed: \xef\xbf\xbd",
+    "non-UTF-8 diagnostics should not discard process results");
   require(runtime.run_shell({ .command = "echo never" }).termination_reason ==
             process_tools::process_termination_reason::policy_denied,
     "shell is disabled by policy");
@@ -692,6 +701,10 @@ int process_probe(int argc, char** argv) {
   if (argc < 3)
     return 2;
   const std::string mode = argv[2];
+  if (mode == "non-utf8") {
+    std::cerr << "failed: \xff";
+    return 7;
+  }
   if (mode == "echo") {
     for (int index = 3; index < argc; ++index) {
       if (index > 3)
