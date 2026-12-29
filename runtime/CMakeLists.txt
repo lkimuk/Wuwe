@@ -233,9 +233,25 @@ if(WUWE_ENABLE_INSTALL)
         "${CMAKE_CURRENT_BINARY_DIR}/wuwe-runtime-config.cmake"
         INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/wuwe"
     )
+    write_basic_package_version_file(
+        "${CMAKE_CURRENT_BINARY_DIR}/wuwe-runtime-config-version.cmake"
+        VERSION "${PROJECT_VERSION}"
+        COMPATIBILITY SameMajorVersion
+    )
     install(FILES
         "${CMAKE_CURRENT_BINARY_DIR}/wuwe-runtime-config.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/wuwe-runtime-config-version.cmake"
         DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/wuwe"
+    )
+    # Keep the original config beside the targets used by find_package(wuwe).
+    # Prefix searches for wuwe-runtime look for a directory named after that package.
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/wuwe-runtime/wuwe-runtime-config.cmake"
+        CONTENT [=[include("${CMAKE_CURRENT_LIST_DIR}/../wuwe/wuwe-runtime-config.cmake")
+]=] @ONLY)
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/wuwe-runtime/wuwe-runtime-config.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/wuwe-runtime-config-version.cmake"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/wuwe-runtime"
     )
 endif()
 

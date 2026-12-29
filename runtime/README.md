@@ -465,14 +465,26 @@ Build with `WUWE_ENABLE_INSTALL=ON` and `WUWE_BUILD_RUNTIME=ON`. Build the full
 installable configuration (including dependency install artifacts), then install to
 an isolated prefix. Consumers need Qt Core/Concurrent and the same SQLite dependency
 and compiler configuration. When switching prefixes, use a fresh build tree or reset
-cached dependency paths. The standalone `runtime/tests/consumer` project tests the
-installed package without linking against the source tree.
+cached dependency paths. Add the SDK installation prefix (not its `lib` directory)
+and the Qt prefix to `CMAKE_PREFIX_PATH`. The Runtime package finds Qt and Wuwe:
+
+```cmake
+find_package(wuwe-runtime 1.0 CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE wuwe::wuwe_runtime_core)
+```
+
+The original entry point is also supported:
 
 ```cmake
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Concurrent)
 find_package(wuwe 1.0 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE wuwe::wuwe_runtime_core)
 ```
+
+To test relocation, move the installation and configure `runtime/tests/consumer`
+against the new prefix in two fresh build directories. Use the default for
+`wuwe-runtime` and `-DWUWE_CONSUMER_USE_MAIN_PACKAGE=ON` for `wuwe`. Build and run
+CTest in each directory without setting either package's `_DIR` variable.
 
 Use the client constructor for a standard tool loop, or supply an `agent_host_service::executor`
 and a run store for an application-owned reasoning policy. The Host schedules the executor
