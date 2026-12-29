@@ -23,6 +23,8 @@ struct llm_tool_continuation {
   llm_usage accumulated_usage;
   std::optional<agent::llm::llm_pricing> pricing;
   agent::llm::tool_output_projection_policy tool_output_projection;
+  std::size_t used_model_continuations {};
+  std::string last_continuation_key;
 };
 
 namespace llm_codec {
@@ -439,9 +441,12 @@ inline nlohmann::json llm_continuation_to_json(const llm_tool_continuation& valu
     { "pending_calls", std::move(pending) },
     { "approved_call_ids", value.approved_call_ids },
     { "used_tool_rounds", value.used_tool_rounds },
+    { "used_model_continuations", value.used_model_continuations },
     { "assistant_persisted", value.assistant_persisted },
     { "accumulated_usage", llm_codec::usage_to_json(value.accumulated_usage) },
   };
+  if (!value.last_continuation_key.empty())
+    output["last_continuation_key"] = value.last_continuation_key;
   output["pricing"] =
     value.pricing ? llm_codec::pricing_to_json(*value.pricing) : nlohmann::json(nullptr);
   output["tool_output_projection"] =
@@ -464,6 +469,8 @@ inline llm_tool_continuation llm_continuation_from_json(const nlohmann::json& va
   }
   continuation.approved_call_ids = value.value("approved_call_ids", std::vector<std::string> {});
   continuation.used_tool_rounds = value.value("used_tool_rounds", 0);
+  continuation.used_model_continuations = value.value("used_model_continuations", std::size_t {});
+  continuation.last_continuation_key = value.value("last_continuation_key", std::string {});
   continuation.assistant_persisted = value.value("assistant_persisted", false);
   continuation.accumulated_usage =
     llm_codec::usage_from_json(value.value("accumulated_usage", nlohmann::json::object()));

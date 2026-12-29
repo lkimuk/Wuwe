@@ -85,6 +85,9 @@ struct llm_agent_event {
 struct llm_agent_model_continuation {
   std::string instruction;
   std::optional<llm_tool_choice> tool_choice;
+  // An optional, private key suppresses a repeated correction across suspensions.
+  // Empty keys preserve the ordinary continuation behavior.
+  std::string deduplication_key;
 };
 
 struct llm_agent_terminal_finalization {
@@ -712,6 +715,8 @@ private:
     std::string run_id;
     std::uint64_t revision { 0 };
     std::optional<agent::llm::llm_pricing> pricing;
+    std::size_t used_model_continuations {};
+    std::string last_continuation_key;
   };
 
   llm_response complete_impl(llm_request request, llm_agent_run_options options,
@@ -781,6 +786,8 @@ private:
       .run_id = options.context.run_id,
       .revision = revision,
       .pricing = options.pricing,
+      .used_model_continuations = continuation.used_model_continuations,
+      .last_continuation_key = std::move(continuation.last_continuation_key),
     };
     if (auto rejected =
           agent::llm::llm_request_rejection(continuation.request, client_.capabilities())) {
@@ -854,9 +861,15 @@ private:
     llm_tool_call last_tool_call;
     std::string last_tool_projection;
     std::set<std::string> seen_tool_call_ids;
-    std::size_t used_model_continuations = 0;
-    std::size_t tool_rounds_in_window = 0;
-    std::size_t completed_tool_round_windows = 0;
+    auto& used_model_continuations = durable.used_model_continuations;
+    // An approved batch already consumed its round before suspension. At an exact
+    // boundary, let the host decide whether to open the next window as usual.
+    const auto completed_rounds = static_cast<std::size_t>(used_tool_rounds);
+    const auto window_size = static_cast<std::size_t>(max_tool_rounds_);
+    std::size_t completed_tool_round_windows =
+      completed_rounds && window_size ? (completed_rounds - 1) / window_size : 0;
+    std::size_t tool_rounds_in_window =
+      completed_rounds - completed_tool_round_windows * window_size;
     const bool use_streaming = should_stream(options.callbacks);
 
     while (true) {
@@ -871,10 +884,13 @@ private:
         return finalize_durable_run(std::move(timed_out), durable);
       }
       if (response.tool_calls.empty()) {
-        const auto continuation = options.callbacks.continue_after_model_response
+        auto continuation = options.callbacks.continue_after_model_response
                                     ? options.callbacks.continue_after_model_response(
                                         request, response, used_model_continuations)
                                     : std::optional<llm_agent_model_continuation> {};
+        if (continuation && !continuation->deduplication_key.empty() &&
+            continuation->deduplication_key == durable.last_continuation_key)
+          continuation.reset();
         if (continuation) {
           if (continuation->instruction.empty()) {
             response.usage = accumulated_usage;
@@ -979,6 +995,7 @@ private:
             .content = continuation->instruction,
           });
           request.tool_choice = continuation->tool_choice;
+          durable.last_continuation_key = std::move(continuation->deduplication_key);
           ++used_model_continuations;
           response = complete_model(request, options, client_stop_token, use_streaming);
           request.tool_choice.reset();
@@ -1308,6 +1325,8 @@ private:
             .accumulated_usage = accumulated_usage,
             .pricing = durable.pricing,
             .tool_output_projection = *options.tool_output_projection,
+            .used_model_continuations = durable.used_model_continuations,
+            .last_continuation_key = durable.last_continuation_key,
           }),
           .metadata = authorization.metadata,
         };

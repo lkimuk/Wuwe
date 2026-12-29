@@ -254,6 +254,12 @@ token is a bearer secret: return it only to an authorized host flow and do not p
 it in ordinary logs or model-visible content. Approval callbacks cannot weaken an
 `always`/`policy` requirement declared by the tool contract.
 
+The runner also checkpoints the number of model continuations and the most recent
+`llm_agent_model_continuation::deduplication_key` across approval suspensions.
+Returning the same nonempty key suppresses another correction without consuming
+budget. An empty key keeps the default behavior.
+Use a short, non-sensitive key; it is stored privately, not sent to the model.
+
 This token-bearing API is the trusted in-process Runtime contract. The public
 [Agent Host protocol](agent-host-protocol.md) never serializes the token: Host
 clients use `approvalId`, and the authorized Service resolves that identifier to
