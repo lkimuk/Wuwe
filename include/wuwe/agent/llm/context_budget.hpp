@@ -72,6 +72,13 @@ public:
                              : std::make_shared<heuristic_context_token_estimator>()) {
   }
 
+  // Inspect an already prepared request without changing provider options or trimming it.
+  [[nodiscard]] context_budget_usage measure(const ::wuwe::llm_request& request) const {
+    const auto reserved = request.context_budget ? request.context_budget->reserved_output_tokens : 0;
+    const auto requested = static_cast<std::size_t>((std::max)(0, request.max_output_tokens.value_or(0)));
+    return usage(request, {}, (std::max)(reserved, requested));
+  }
+
   [[nodiscard]] context_budget_result fit(
     ::wuwe::llm_request request, const ::wuwe::llm_context_budget& budget) const {
     context_budget_result result { .request = std::move(request) };

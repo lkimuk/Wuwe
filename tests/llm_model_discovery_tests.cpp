@@ -130,6 +130,40 @@ void test_provider_endpoints() {
   }
 }
 
+void test_model_windows() {
+  using wuwe::resolve_llm_model_window;
+  using source = wuwe::llm_window_source;
+  scripted_http http;
+  http.add(R"({"data":[
+    {"id":"deepseek-v4-pro","context_window":65536,"max_output_tokens":4096},
+    {"id":"routed","context_length":262144,"top_provider":{"context_length":131072,"max_completion_tokens":2048}},
+    {"id":"bad","context_length":-1,"context_window":18446744073709551615,"max_output_tokens":false},
+    {"id":"local","max_model_len":32768}, {"id":"other","context_length":"bogus"}]})");
+  const auto result = wuwe::list_llm_models("DeepSeek", config(), http);
+  require(!result.error_code && result.models.size() == 5, "invalid optional metadata rejected catalog");
+  const auto found = resolve_llm_model_window("DeepSeek", "deepseek-v4-pro", result.models);
+  require(found.tokens == 65536 && found.source == source::catalog && found.max_output_tokens == 4096,
+    "provider did not override built-in capacity");
+  require(result.models[1].context_window_tokens == 131072 && result.models[1].max_output_tokens == 2048 &&
+    !result.models[2].context_window_tokens && !result.models[2].max_output_tokens &&
+    result.models[3].context_window_tokens == 32768 && !result.models[4].context_window_tokens,
+    "wrong limits or invalid count accepted");
+  const auto builtin = resolve_llm_model_window("OpenAICompatible", "deepseek-v4-pro");
+  require(builtin.tokens == 1048576 && builtin.source == source::builtin &&
+    resolve_llm_model_window("OpenRouter", "deepseek/deepseek-v4-pro").tokens == 1048576 &&
+    resolve_llm_model_window("OpenAI", "gpt-4o-mini").tokens == 128000 &&
+    !resolve_llm_model_window("Ollama", "deepseek-v4-pro").tokens &&
+    !resolve_llm_model_window("OpenAICompatible", "custom/deepseek-v4-pro").tokens &&
+    !resolve_llm_model_window("DeepSeek", "deepseek-v4-pro-experimental").tokens,
+    "incorrect built-in or unsafe fuzzy match");
+  scripted_http gemini;
+  gemini.add(R"({"models":[{"name":"models/example","inputTokenLimit":32768,"outputTokenLimit":1024}]})");
+  const auto list = wuwe::list_llm_models("Gemini", config(), gemini);
+  const auto limits = resolve_llm_model_window("Gemini", "example", list.models);
+  require(limits.source == source::input_limit && limits.tokens == 32768 && limits.max_output_tokens == 1024,
+    "separate input and output limits were conflated");
+}
+
 void test_formats_and_pagination() {
   {
     scripted_http http;
@@ -565,6 +599,7 @@ void test_real_http_backends() {
 int main() {
   try {
     test_provider_endpoints();
+    test_model_windows();
     test_formats_and_pagination();
     test_endpoint_path_boundaries();
     test_custom_endpoint_and_validation();

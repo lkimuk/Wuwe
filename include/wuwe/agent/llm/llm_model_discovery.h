@@ -23,7 +23,24 @@ struct llm_model_info {
   // Exact callable ID. Gemini's resource prefix "models/" is removed.
   std::string id;
   std::optional<std::string> display_name;
+  // Only server-supplied limits. Separate input ceilings are not total windows.
+  std::optional<std::size_t> context_window_tokens;
+  std::optional<std::size_t> max_input_tokens;
+  std::optional<std::size_t> max_output_tokens;
 };
+
+enum class llm_window_source { unknown, catalog, input_limit, builtin };
+
+struct llm_model_window {
+  std::size_t tokens {};
+  llm_window_source source {llm_window_source::unknown};
+  std::size_t max_output_tokens {}; // zero when not reported
+};
+
+// No I/O. Pass the catalog for this connection only. An input-only ceiling
+// is a conservative budget, not a claim about the model's total capacity.
+[[nodiscard]] llm_model_window resolve_llm_model_window(std::string_view provider_id,
+  std::string_view model_id, const std::vector<llm_model_info>& catalog = {});
 
 struct llm_model_list_options {
   // Defaults to the registered provider's protocol. An override also selects

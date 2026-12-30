@@ -284,9 +284,17 @@ function never probes alternative endpoints or follows HTTP redirects.
 
 The result contains **all pages or an error**, never a successful partial list.
 Duplicate IDs keep their first occurrence and its metadata, in server order.
-Gemini's `models/` resource prefix is removed; other IDs are preserved. Discovery
-does not infer context windows, prices, capabilities, account permissions, or
-filter out embedding models. A listed model is not a guarantee of callable access.
+Gemini's `models/` resource prefix is removed; other IDs are preserved. Optional
+`context_window_tokens`, `max_input_tokens` and `max_output_tokens` are reported
+separately on each `llm_model_info`. A missing or malformed limit does not
+invalidate a model ID. No prices, account permissions or model classes are inferred.
+
+`resolve_llm_model_window(provider_id, model_id, result.models)` performs no I/O.
+Pass only the active connection's catalog. The returned `source` distinguishes a
+reported context window, a conservative input-only limit, a built-in specification
+for an exact ID, and an unknown window (`tokens == 0`). A local Ollama deployment
+never inherits the advertised cloud window from its model name. A listed model is
+not a guarantee of callable access.
 Keep manual model entry available for services that do not implement discovery.
 
 The compatible parser also accepts Zhipu-style `models[].slug` catalogs when

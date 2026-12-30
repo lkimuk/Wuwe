@@ -189,6 +189,30 @@ bool read_optional_string(
   return !has_control(value);
 }
 
+// Optional metadata must not invalidate an otherwise usable model list.
+std::optional<std::size_t> token_count(const json& item, std::initializer_list<const char*> keys) {
+  for (const auto* key : keys) {
+    const auto it = item.find(key);
+    if (it != item.end() && it->is_number_integer() && *it > 0 && *it <= 100'000'000)
+      return it->get<std::size_t>();
+  }
+  return {};
+}
+
+void read_limits(const json& item, llm_model_info& model) {
+  model.context_window_tokens = token_count(item,
+    {"context_window", "context_length", "context_window_tokens", "max_model_len", "contextWindow"});
+  model.max_input_tokens = token_count(item, {"inputTokenLimit", "max_input_tokens"});
+  model.max_output_tokens = token_count(item, {"outputTokenLimit", "max_output_tokens", "max_completion_tokens"});
+  // On OpenRouter the selected provider can have a lower limit than the model.
+  if (auto top = item.find("top_provider"); top != item.end() && top->is_object()) {
+    if (auto n = token_count(*top, {"context_length"}))
+      model.context_window_tokens = (std::min)(*n, model.context_window_tokens.value_or(*n));
+    if (auto n = token_count(*top, {"max_completion_tokens"}))
+      model.max_output_tokens = (std::min)(*n, model.max_output_tokens.value_or(*n));
+  }
+}
+
 parsed_page parse_page(std::string_view body, llm_model_list_format format) {
   parsed_page page;
   const auto invalid = [] { return parsed_page { .error = llm_error_code::invalid_response }; };
@@ -248,6 +272,7 @@ parsed_page parse_page(std::string_view body, llm_model_list_format format) {
       if (!display.empty()) {
         model.display_name = std::move(display);
       }
+      read_limits(item, model);
       page.models.push_back(std::move(model));
     }
   }
@@ -274,6 +299,51 @@ parsed_page parse_page(std::string_view body, llm_model_list_format format) {
 }
 
 } // namespace
+
+llm_model_window resolve_llm_model_window(std::string_view provider_id,
+    std::string_view model_id, const std::vector<llm_model_info>& catalog) {
+  using source = llm_window_source;
+  llm_model_window result;
+  for (const auto& model : catalog) {
+    if (model.id != model_id) continue;
+    result.max_output_tokens = model.max_output_tokens.value_or(0);
+    if (model.context_window_tokens.value_or(0)) {
+      result = {*model.context_window_tokens, source::catalog, result.max_output_tokens};
+    }
+    if (model.max_input_tokens.value_or(0) && (!result.tokens || *model.max_input_tokens < result.tokens))
+      result = {*model.max_input_tokens, source::input_limit, result.max_output_tokens};
+    break;
+  }
+  // Installed model names do not determine the runtime's configured num_ctx.
+  if (result.tokens || provider_id == "Ollama") return result;
+
+  // Published defaults only; never guess from arbitrary substrings, versions or size suffixes.
+  // https://api-docs.deepseek.com/api/list-models, https://developers.openai.com/api/docs/models
+  // https://ai.google.dev/gemini-api/docs/models, https://platform.claude.com/docs/en/about-claude/models/overview
+  struct entry { std::string_view vendor, name; std::size_t tokens; };
+  static constexpr entry windows[] = {
+    {"deepseek", "deepseek-v4-pro", 1'048'576}, {"deepseek", "deepseek-v4-flash", 1'048'576},
+    {"deepseek", "deepseek-flash", 1'048'576},
+    {"openai", "gpt-4o", 128'000}, {"openai", "gpt-4o-mini", 128'000},
+    {"openai", "gpt-4.1", 1'047'576}, {"openai", "gpt-4.1-mini", 1'047'576},
+    {"openai", "gpt-4.1-nano", 1'047'576}, {"openai", "o3", 200'000}, {"openai", "o4-mini", 200'000},
+    {"openai", "gpt-5", 400'000}, {"openai", "gpt-5-mini", 400'000}, {"openai", "gpt-5-nano", 400'000},
+    {"openai", "gpt-5.1", 400'000}, {"openai", "gpt-5.2", 400'000},
+    {"google", "gemini-2.5-pro", 1'048'576}, {"google", "gemini-2.5-flash", 1'048'576},
+    {"google", "gemini-2.5-flash-lite", 1'048'576},
+    {"anthropic", "claude-sonnet-4-6", 1'000'000}, {"anthropic", "claude-opus-4-6", 1'000'000},
+    {"anthropic", "claude-haiku-4-5", 200'000}, {"anthropic", "claude-sonnet-4-5", 200'000},
+    {"anthropic", "claude-opus-4-5", 200'000},
+  };
+  const auto slash = model_id.find('/');
+  const auto vendor = slash == model_id.npos ? std::string_view{} : model_id.substr(0, slash);
+  const auto name = slash == model_id.npos ? model_id : model_id.substr(slash + 1);
+  for (const auto& item : windows) {
+    if (name == item.name && (slash == model_id.npos || vendor == item.vendor))
+      return {item.tokens, source::builtin, result.max_output_tokens};
+  }
+  return result;
+}
 
 llm_model_list_result list_llm_models(std::string_view provider_id, llm_client_config config,
   const llm_model_list_options& options, std::stop_token stop) {
