@@ -1,33 +1,32 @@
 ---
-name: C++ 并发审查
+name: C++ Concurrency Review
 command: cpp-concurrency
-description: 追踪异步任务、取消和退出时序，用具体执行顺序定位数据竞争、死锁和生命周期问题。
+description: Trace threads, locks, condition variables, futures, executor shutdown and cancellation.
 ---
 
-默认只审查，不改文件。按用户指定的对象和场景调查；未指定时从当前变更中的并发路径开始。若没有可读的实现或差异，索取最小相关代码，不凭接口名推断缺陷。
+Review only unless asked to edit. Follow submission, start, cancellation, completion and destruction. Identify the owners, lock order, wait predicates and happens-before edges. Prove a reachable interleaving, check for serialization and distinguish a data race from a logical race. Use gates and bounded waits, not timing luck. Report the location, impact, smallest fix, regression and unverified paths. For atomics or coroutine frames use /cpp-atomics or /cpp-execution separately.
 
-## 追踪一条任务的完整生命周期
+Use the request, code and build settings to interpret `when` and `unless`; these are conditions, not executable expressions. Do not assume a flag is true because a module is present. Respect exceptions and their required evidence. Apply hard constraints first, recommendations second, preferences only to break ties. Examples are illustrative, not findings.
 
-从调用方追到提交、执行、完成或取消，再到资源释放。标出每一步在哪个线程运行、谁持有对象、谁能改变状态，以及等待由谁解除。对比正常路径与启动失败、执行抛错、取消和析构路径。先读实际调用点、成员声明顺序和相关测试，再判断哪些时序可达。
+Stay within the requested scope and permissions. For reviews, report concrete evidence and distinguish confirmed issues from hypotheses. State what was verified and what was not. Answer in the user's language.
 
-在 Wuwe 中，涉及 Agent Host 时从 `runtime/src/runtime_agent_host_service.cpp` 和对应头文件入手，对照 `runtime/tests/runtime_agent_host_service_tests.cpp`。特别区分发出停止请求、执行器观察到停止、写入终态和工作线程真正退出。检查同一运行再次启动时，旧任务能否影响新任务。涉及 Qt 时确认对象的线程归属、连接类型和事件循环是否仍能处理回调。
+## Wuwe checks
 
-## 只检查路径上实际使用的机制
+For Wuwe, start at `runtime/src/runtime_agent_host_service.cpp` and its header. Distinguish Stop, executor acknowledgement, the terminal write and actual exit. Check stale owners on resume, Qt thread affinity, queued callbacks and event-loop progress. From a configured test build run `ctest -R '^wuwe_runtime_(backend|controller|agent_host)_tests$' --no-tests=error --output-on-failure` with the correct configuration.
 
-- **所有权与完成**：追踪 `this`、引用、视图、回调和协程帧的最后一次使用。检查所有退出路径能否完成 promise、传递异常并安全回收线程。区分 `future.wait()` 与 `get()`；注意 `std::async` 的启动策略和最后一个关联 future 释放时可能发生的等待。
-- **共享状态**：找出访问同一状态且至少一方写入的操作。指出具体的互斥、消息传递或 happens-before 关系。单个操作线程安全不代表先检查再修改是原子的。区分数据竞争与有同步但顺序错误的逻辑竞争。
-- **等待与唤醒**：对每个阻塞点追问“唤醒者需要我持有的锁、线程或事件循环吗？”检查锁顺序、锁内回调、同步执行的停止回调，以及条件变量谓词与状态更新是否协调。考虑通知早于等待、虚假唤醒和退出时仍有等待者。
-- **执行器**：检查饱和时的提交行为、同池嵌套等待、关闭后提交和待处理任务的去向。无界队列本身不是缺陷；先核对上游限流和过载时的内存与退出行为。
-- **原子与无锁结构**：说明哪次写入向哪次读取发布了哪些数据。涉及节点复用时核对 ABA、内存回收与进度保证。不要仅因使用宽松内存序就报告错误。
+Fixed cases, not current findings: [cancellation conflicts](references/cancellation-conflicts.md), [worker ownership](references/worker-ownership.md), [async lease lifetime](references/async-lease-lifetime.md).
 
-## 对照已修复的案例
+## Included guidance
 
-按症状选用案例：一次 Stop 被忽略，查[取消与版本冲突](references/cancellation-conflicts.md)；界面显示已取消但执行器仍在运行，查[执行所有权](references/worker-ownership.md)；任务已挂起但其他 Host 无法接管，查[异步租约生命周期](references/async-lease-lifetime.md)。这些是历史案例，不是当前缺陷。只有在当前代码中找到仍可达的错误时序才报告。
+- [C++ Undefined Behavior Safety](references/undefined-behavior.md)
+- [C++ Data Race Safety](references/data-race-safety.md)
+- [C++ Ownership And Lifetime Safety](references/ownership-and-lifetime.md)
+- [C++ Thread Lifetime](references/thread-lifetime.md)
+- [C++ RAII Resource Management](references/raii.md)
+- [C++ Synchronization And Locks](references/synchronization-and-locks.md)
+- [C++ Condition Variables](references/condition-variables.md)
+- [C++ Error Model](references/error-model.md)
+- [C++ Tasks And Futures](references/tasks-and-futures.md)
+- [C++ Thread Pools And Executors](references/thread-pools-executors.md)
 
-在已构建测试的 Wuwe 构建目录中，可用 `ctest -R '^wuwe_runtime_(backend|controller|agent_host)_tests$' --no-tests=error --output-on-failure` 运行相关测试。多配置构建补充 `-C` 和实际配置名。
-
-## 验证并报告
-
-对每个候选问题写出一条最短可达时序，例如“线程 A 持锁等待 B → B 必须取得同一把锁才能完成”。再检查锁是否已经释放、所有权是否已转移、调用方是否串行化了操作。排除不成立的时序。建议用屏障、受控执行器或 promise 固定交错，给出明确断言和超时边界，不靠延时碰运气。
-
-按严重程度先列确认的问题：`文件:行号`、触发时序、被破坏的约束、可观察后果、最小修正和回归测试。缺少证据的疑点单列并说明还需什么证据。没有确认的问题就直说；最后说明实际检查的路径、运行过的测试和未验证项。一次测试通过不代表不存在竞争。
+Adapted from ai-policy-runtime (Apache-2.0). See `docs/skills/migration-decisions.md` for provenance.

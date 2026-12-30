@@ -1,0 +1,21 @@
+---
+name: Production Readiness Review
+command: production-review
+description: Review working code for behavior preservation, accidental complexity, duplication, API friction and incomplete boundaries.
+---
+
+Start with observable behavior and a representative caller. Identify unnecessary steps, repetition and unfinished paths. Preserve meaningful complexity. Rank concrete improvements and specify the smallest test that would detect behavioral drift.
+
+Use the request, code and build settings to interpret `when` and `unless`; these are conditions, not executable expressions. Do not assume a flag is true because a module is present. Respect exceptions and their required evidence. Apply hard constraints first, recommendations second, preferences only to break ties. Examples are illustrative, not findings.
+
+Stay within the requested scope and permissions. For reviews, report concrete evidence and distinguish confirmed issues from hypotheses. State what was verified and what was not. Answer in the user's language.
+
+## Included guidance
+
+- [Generic Complexity Reduction](references/complexity-reduction.md)
+- [Generic Expressive Implementation](references/expressive-implementation.md)
+- [Generic Implementation Polish](references/implementation-polish.md)
+- [Generic API Usability](references/api-usability.md)
+- [Generic Duplication Extraction](references/duplication-extraction.md)
+
+Adapted from ai-policy-runtime (Apache-2.0). See `docs/skills/migration-decisions.md` for provenance.

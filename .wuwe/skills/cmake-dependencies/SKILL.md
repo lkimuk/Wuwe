@@ -1,0 +1,20 @@
+---
+name: CMake Dependencies
+command: cmake-dependencies
+description: Choose imported targets, find_package, FetchContent or external builds with reproducible dependency versions.
+---
+
+Inspect existing package providers and toolchains. Compare installed and fetched paths; verify target identity, version, configuration and transitive requirements without relying on the local package registry.
+
+Use the request, code and build settings to interpret `when` and `unless`; these are conditions, not executable expressions. Do not assume a flag is true because a module is present. Respect exceptions and their required evidence. Apply hard constraints first, recommendations second, preferences only to break ties. Examples are illustrative, not findings.
+
+Stay within the requested scope and permissions. For reviews, report concrete evidence and distinguish confirmed issues from hypotheses. State what was verified and what was not. Answer in the user's language.
+
+## Included guidance
+
+- [CMake Target Model](references/target-model.md)
+- [CMake Usage Requirements](references/usage-requirements.md)
+- [CMake Dependency and Package Management](references/package-management.md)
+- [CMake Presets and Toolchains](references/presets-toolchains.md)
+
+Adapted from ai-policy-runtime (Apache-2.0). See `docs/skills/migration-decisions.md` for provenance.

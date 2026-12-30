@@ -1,0 +1,20 @@
+---
+name: Python CLI and Input Safety
+command: python-cli
+description: Check CLI entry points, validation, subprocess arguments, data handling and resource cleanup.
+---
+
+Trace untrusted input to its use. Check import-time behavior, main(argv), exit status, redaction, cleanup and diagnostic streams. Test with temporary data and no real credentials.
+
+Use the request, code and build settings to interpret `when` and `unless`; these are conditions, not executable expressions. Do not assume a flag is true because a module is present. Respect exceptions and their required evidence. Apply hard constraints first, recommendations second, preferences only to break ties. Examples are illustrative, not findings.
+
+Stay within the requested scope and permissions. For reviews, report concrete evidence and distinguish confirmed issues from hypotheses. State what was verified and what was not. Answer in the user's language.
+
+## Included guidance
+
+- [Pythonic Baseline](references/pythonic-baseline.md)
+- [Python CLI Applications](references/cli-applications.md)
+- [Python Security Boundaries](references/security-boundaries.md)
+- [Python Resources And Errors](references/resources-and-errors.md)
+
+Adapted from ai-policy-runtime (Apache-2.0). See `docs/skills/migration-decisions.md` for provenance.

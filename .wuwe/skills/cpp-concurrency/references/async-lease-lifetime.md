@@ -1,14 +1,14 @@
-### C-03 · Worker 已返回，为什么还不能接管？
+### C-03 · Why is a lease still held after the worker returns?
 
-**历史时序**：A 写入挂起状态后退出，B 尝试恢复却一直拿不到租约。只有查询 A 触发 `reap()` 后，B 才能成功。检查 `pending_` 以及 `std::async` 可能保留的闭包：任一处仍有强引用，租约都可能活得比任务久。
+**Historical failure.** Host A suspended a run and its worker exited. Host B could not resume until polling A called `reap()`. Check both `pending_` and the callable that `std::async` may retain in its shared state. A strong owner in either place can keep the lease alive beyond the last write.
 
-**修正**（`ba6ee9d`，`runtime/src/runtime_agent_host_service.cpp` 的 `run_with_lease`）：`pending_` 只留 `weak_ptr`。仅把租约移入捕获列表还不够；在异步函数开始时再移到栈上，让正常返回、挂起和异常退出都能释放它：
+**Fix** (`ba6ee9d`, `run_with_lease` in `runtime/src/runtime_agent_host_service.cpp`). Keep only a `weak_ptr` in `pending_`. Moving the lease into the capture alone is insufficient. Move it again onto the worker stack so normal return, suspension and exceptions release it:
 
 ```cpp
 [lease = std::move(lease), work = std::move(work)]() mutable {
   const auto ownership = std::move(lease);
-  work();  // 包含最后一次持久化写入
+  work();  // Includes the last durable write.
 }
 ```
 
-**验证**：参照 `runtime/tests/runtime_agent_host_service_tests.cpp` 的 `peer_resumes_without_owner_polling`。分别使用共享内存 Store 和同一 SQLite 文件的两个连接。只从 Store 观察挂起，不查询或销毁 A。B 应能在限时内恢复，之后 A 不能取消 B 的工作。挂起状态可先于线程退出被看到，首次短暂拒绝不能单独证明泄漏。
+**Verify.** See `peer_resumes_without_owner_polling` in `runtime/tests/runtime_agent_host_service_tests.cpp`. Use a shared in-memory store and then two connections to one SQLite file. Observe suspension through the store only. Without polling or destroying A, B must resume within a deadline; A must no longer be able to cancel B's work. Suspension can become visible just before exit, so one transient refusal is not proof of a leak.

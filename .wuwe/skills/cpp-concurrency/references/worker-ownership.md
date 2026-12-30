@@ -1,7 +1,7 @@
-### C-02 · 记录已取消，谁通知了执行器？
+### C-02 · The record says cancelled. Who notified the executor?
 
-**历史时序**：Host A 持有执行器的 `stop_source`，Host B 连接同一 SQLite 文件。B 按正确 revision 把记录改成 `cancelled`，却无法通知 A。A 再取消时看到终态就返回，执行器仍可能产生副作用。版本匹配只能证明记录未变，不能证明调用者拥有执行权。
+**Historical failure.** Host A held the executor's `stop_source`. Host B opened the same SQLite file and wrote `cancelled` with the correct revision but could not notify A. A's subsequent cancellation returned early on the terminal state. Side effects could continue. A matching revision proves freshness, not ownership.
 
-**修正**（`c58c0f7`，`runtime/src/runtime_agent_host_service.cpp` 的 `cancel_run`）：对 `created` 或 `running` 的任务，写入前确认本地 Worker 的租约仍有效，否则返回 `unavailable`。所有者写入成功后复制停止源，释放 Host 锁再调用 `request_stop()`，避免同步回调重入死锁。没有执行中工作的挂起任务可以按版本取消；已有可靠跨进程转发的系统也不必照搬本地拒绝策略。
+**Fix** (`c58c0f7`, `cancel_run` in `runtime/src/runtime_agent_host_service.cpp`). For `created` or `running`, require a live local worker lease before writing; otherwise return `unavailable`. After a successful write, copy the stop source and unlock the Host before `request_stop()` because callbacks can re-enter synchronously. Suspended work without an executor can be cancelled by revision. Systems with reliable remote cancellation need not reject peers locally.
 
-**验证**：参照 `runtime/tests/runtime_agent_host_service_tests.cpp` 的 `domain_execution_has_one_owner`。让执行器通过 `stop_callback` 唤醒信号量。B 查询应仍见 `running`，取消应被拒绝；A 用原版本取消应成功。必须在 A 析构前限时观察到停止信号，否则析构时的自动停止会掩盖故障。收到信号不代表线程已经退出。
+**Verify.** See `domain_execution_has_one_owner` in `runtime/tests/runtime_agent_host_service_tests.cpp`. Have a `stop_callback` release a semaphore. B must still read `running` and fail to cancel. A must succeed with the original revision. Observe the signal within a deadline before A's destructor can mask a missing stop. A stop signal does not prove thread exit.
