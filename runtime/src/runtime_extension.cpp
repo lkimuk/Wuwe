@@ -115,9 +115,21 @@ void extension_registry::activate(composite_tool_provider& tools, const QString&
     }
     const auto domain = QDir(data_directory).filePath("extensions/" + QString::fromStdString(manifest.id));
     QDir().mkpath(domain);
+    // An embedded package defaults to application trust. A non-trusted extension
+    // must not acquire that trust by registering an embedded package directly.
+    agent::skills::skill_registry staged;
     extension_context context(tools, data_directory, workspace,
-      execution && permissions.execution, std::move(permissions), domain, skill_registry);
+      execution && permissions.execution, std::move(permissions), domain, manifest.trusted ? skill_registry : staged);
     extension->registerExtension(context);
+    if (!manifest.trusted) {
+      for (const auto& package : staged.snapshot().packages()) {
+        auto provenance = package->provenance();
+        provenance.trust = agent::core::content_trust_level::retrieved_untrusted;
+        const auto registered = skill_registry.register_package(std::make_shared<agent::skills::skill_package>(
+          package->manifest(), std::move(provenance), package->resources()));
+        if (!registered) throw std::invalid_argument(registered.error.message);
+      }
+    }
   }
 }
 

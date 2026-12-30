@@ -1,6 +1,7 @@
 #include "runtime_controller.hpp"
 #include "runtime_desktop.hpp"
 #include "runtime_settings.hpp"
+#include "runtime_skills.hpp"
 #include "service_settings.hpp"
 #include <wuwe/agent/runtime/sqlite_agent_run_store.hpp>
 #include <QCoreApplication>
@@ -362,6 +363,21 @@ void project_tool_rounds() {
     final.at("messages").back().at("role") == "user" && final.dump().find("not-run.txt") == std::string::npos &&
     final.dump().find("missing.txt") != std::string::npos && !QFile::exists(project.filePath("not-run.txt")),
     "Final answer lost evidence, advertised tools or executed the excess request");
+  // Deliberately return a call even when no tools were advertised. Auto must
+  // not grant an execution capability to a proposal-only turn.
+  skill_manager skills(data.path());
+  ui.setSkills(&skills);
+  server.sequence.clear();
+  server.chat.clear();
+  server.tool = "write_file";
+  server.arguments = {{"path", "proposal.txt"}, {"content", "do not execute"}};
+  ui.setDraftPrompt("/plan propose a change");
+  ui.submit();
+  until([&] { return !ui.running() || !ui.approvalText().isEmpty(); });
+  check(server.chat.size() == 1 && server.chat.front().value("tools", json::array()).empty() &&
+      ui.status() == "failed" && ui.approvalText().isEmpty() && !QFile::exists(project.filePath("proposal.txt")),
+    "Plan-only turn allowed a workspace edit");
+  ui.setSkills(nullptr);
 }
 
 void pending_workspace_recovery(workspace_catalog original, bool editsOnly = false) {

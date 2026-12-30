@@ -112,6 +112,9 @@ void controller::respond(const QString& id, const QVariantMap& response) {
             error->details.at("reason") == "interaction_response_too_large")
           ui.setOperationError(
             tr("Your reply exceeds the model budget. Shorten it and try again."));
+        else if (error->message == "Cannot verify pinned skill")
+          ui.setOperationError(
+            tr("The original skill is unavailable. Restore its snapshot or stop the run."));
         else
           ui.setOperationError(tr("Could not resume. Refreshing the task."));
       }

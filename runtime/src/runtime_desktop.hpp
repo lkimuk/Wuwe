@@ -6,8 +6,10 @@
 #include <wuwe/agent/skills/skill_registry.hpp>
 #include <QString>
 
+namespace wuwe { class llm_client; }
 namespace wuwe::runtime {
 struct provider_settings;
+std::shared_ptr<llm_client> preview_client(const provider_settings& settings);
 std::shared_ptr<backend> configured_backend(const provider_settings& settings, const QString& directory,
   const QString& workspace, workspace_catalog catalog, const extension_registry* extensions,
   agent::skills::skill_registry* skills);

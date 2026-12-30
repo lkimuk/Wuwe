@@ -32,6 +32,8 @@ struct run_request {
   std::vector<std::vector<std::uint8_t>> png_images;
   bool prompt_suggestions = false;
   std::optional<workspace_mode> permission_mode;
+  // Opaque keys from the desktop skill manager, never model-generated commands.
+  std::vector<std::string> skill_snapshots;
   int context_window {}; // Snapshot of the detected or manually selected budget.
   int output_reserve {};
 };

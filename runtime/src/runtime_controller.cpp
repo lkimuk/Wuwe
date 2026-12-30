@@ -6,6 +6,7 @@
 #include "runtime_plan_projection.hpp"
 #include "runtime_plan_snapshot.hpp"
 #include "prompt_suggestion.hpp"
+#include "runtime_skills.hpp"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -73,10 +74,16 @@ controller::controller(
   connect(&git_, &workspace_git::branchesReady, this, &controller::gitBranchesReady);
   connect(this, &controller::statusChanged, this, [this] {
     git_.setFolder(workspaceConnected() ? workspace_ : QString{});
+    if (skills_) skills_->setWorkspace(workspaceConnected() ? workspace_ : QString{});
   });
   poll_timer_.setSingleShot(true);
   connect(&poll_timer_, &QTimer::timeout, this, &controller::schedulePoll);
   restore();
+}
+
+void controller::setSkills(skill_manager* manager) {
+  skills_ = manager;
+  if (skills_) skills_->setWorkspace(workspaceConnected() ? workspace_ : QString{});
 }
 
 QString controller::draftPrompt() const {
@@ -673,6 +680,21 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
   const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
   run_request request { prompt.toStdString(), sessions_->active()->conversation_id.toStdString(),
     id.toStdString() };
+  if (skills_) {
+    auto selected = skills_->select(prompt);
+    if (!selected.error.isEmpty()) {
+      setOperationError(selected.error);
+      return false;
+    }
+    if (selected.creator) {
+      emit skills_->createRequested(selected.prompt);
+      return false;
+    }
+    if (!selected.command.isEmpty()) {
+      request.skill_snapshots = std::move(selected.snapshots);
+      request.prompt = selected.prompt.toStdString();
+    }
+  }
   request.prompt_suggestions = suggestions_enabled_;
   if (!workspace_.isEmpty()) request.permission_mode = mode_;
   auto history = context::project(std::span(messages_).first(keep), summary_);
@@ -810,6 +832,8 @@ void controller::applySnapshot(run_snapshot snapshot) {
     setOperationError(tr("Could not confirm cancellation. Check the task status before trying again."));
   if (status_ == "resuming" && !interaction_ && !snapshot.error.empty())
     setOperationError(tr("Could not resume. Refreshing the task."));
+  if (snapshot.error == "Cannot verify pinned skill")
+    setOperationError(tr("The original skill is unavailable. Restore its snapshot or stop the run."));
   if (!snapshot.run_id.empty())
     active_run_id_ = QString::fromStdString(snapshot.run_id);
   const auto previous = revision_;

@@ -1,6 +1,8 @@
 #include <wuwe/runtime/prompt_suggestion.hpp>
 #include <wuwe/runtime/prompt_suggestion_client.hpp>
 #include <wuwe/runtime/runtime_backend.hpp>
+#include <wuwe/runtime/runtime_skills.hpp>
+#include <QTemporaryDir>
 #include <wuwe/runtime/runtime_session_migration.hpp>
 #include <wuwe/runtime/runtime_agent_host_service.hpp>
 #include <wuwe/agent/llm/llm_client.h>
@@ -140,6 +142,10 @@ void verifies_host_run_and_event_cursor() {
 int main(int argc, char** argv) {
   QCoreApplication app(argc, argv);
   try {
+    QTemporaryDir directory;
+    wuwe::runtime::skill_manager skills(directory.path());
+    require(skills.select("/review changes").snapshots.size() == 1,
+      "installed Runtime missing bundled skill resources");
     verifies_prompt_suggestion_sdk();
     verifies_session_migration();
     verifies_host_run_and_event_cursor();

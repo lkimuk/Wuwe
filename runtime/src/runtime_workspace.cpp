@@ -39,6 +39,8 @@ bool linked(const fs::path& path) {
     (fs::exists(state) && !fs::is_regular_file(state) && !fs::is_directory(state));
 }
 
+} // namespace
+
 // Reject path aliases before passing the same bytes to the framework. Its
 // canonical-root checks still apply when the actual operation is performed.
 fs::path checked_path(const fs::path& root, const std::string& value) {
@@ -65,6 +67,7 @@ fs::path checked_path(const fs::path& root, const std::string& value) {
   return current;
 }
 
+namespace {
 class workspace_files {
 public:
   workspace_files(const fs::path& root, bool include_git)

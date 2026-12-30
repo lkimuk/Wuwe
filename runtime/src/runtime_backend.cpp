@@ -65,6 +65,8 @@ void host_backend::submit(run_request request, run_callback callback) {
   // prompt or tool arguments. Resume uses the original run's context.
   if (!context.workspace_id.empty() && request.permission_mode)
     context.metadata[workspace_mode_key] = *request.permission_mode == workspace_mode::automatic ? auto_commands_mode : "manual";
+  if (!request.skill_snapshots.empty())
+    context.metadata["wuwe.runtime.skill_packages"] = nlohmann::json(request.skill_snapshots).dump();
   const auto conversation_id = context.conversation_id;
   agent::host::create_run_request host_request {
     .context = std::move(context),
@@ -204,7 +206,8 @@ void host_backend::decide(const std::string& id, std::uint64_t revision,
       { .request_id = next_id("request"), .idempotency_key = next_id("resume") },
       { id, revision, approval.approval_id });
     if (!resumed) {
-      callback({ .run_id = id, .status = "running", .error = "Could not resume. Refreshing run." });
+      callback({ .run_id = id, .status = "running", .error = resumed.error_if()->message == "Cannot verify pinned skill"
+        ? "Cannot verify pinned skill" : "Could not resume. Refreshing run." });
       return;
     }
   }

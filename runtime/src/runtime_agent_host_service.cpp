@@ -1,7 +1,10 @@
 #include "runtime_agent_host_service.hpp"
 #include "runtime_context.hpp"
 #include "prompt_suggestion_client.hpp"
+#include "runtime_skill_package.hpp"
 #include "runtime_plan_policy.hpp"
+#include <wuwe/agent/skills/skill_tool_provider.hpp>
+
 #include <wuwe/agent/runtime/sqlite_agent_run_store.hpp>
 #include <wuwe/common/sha256.hpp>
 #include <QCryptographicHash>
@@ -385,10 +388,24 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   if (answer && (!saved || !saved->pending_interaction ||
                  saved->pending_interaction->request.id != answer->interaction_id))
     return submission_result::failure(make_error(code::conflict, "Interaction is no longer pending"));
+  // Reconstruct the exact original packages before starting or claiming a continuation.
+  skills::activation scope;
+  if (context.metadata.contains(skills::binding_key)) {
+    try {
+      scope = skills::activate(QString::fromStdString(config_.skill_directory), context,
+        tools_ ? tools_->descriptors() : std::vector<agent::tools::tool_descriptor>{}, revision != 0);
+    } catch (const std::invalid_argument& e) {
+      return submission_result::failure(make_error(code::invalid_request, revision ? "Cannot verify pinned skill" : e.what()));
+    } catch (...) {
+      return submission_result::failure(make_error(code::invalid_request, revision ? "Cannot verify pinned skill" : "Skill snapshot unavailable or corrupt"));
+    }
+  } else if (context.metadata.contains(skills::fingerprint_key)) {
+    return submission_result::failure(make_error(code::invalid_request, "Missing skill snapshots"));
+  }
   plans::run_policy policy;
   policy.declined = answer && answer->response.decision == ar::interaction_response::action::decline;
   const auto plan_error = policy.bind(context, saved ? &*saved : nullptr, *runtime_,
-    tools_.get(), config_);
+    scope.restricted ? nullptr : tools_.get(), config_);
   if (!plan_error.empty()) return submission_result::failure(make_error(code::conflict, plan_error));
   const auto run_tools = policy.tool ? compose_tool_providers(tools_, policy.tool) : tools_;
   auto& log = journals_[id];
@@ -397,8 +414,10 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   if (!revision && prompt_suggestions) log->suggestions = std::make_unique<prompt_suggestion_client>(client_);
   llm_client& provider = log->suggestions ? *log->suggestions : *client_;
   const int rounds = static_cast<int>(config_.max_tool_rounds);
-  auto runner = run_tools ? llm_agent_runner(provider, run_tools, rounds)
-                          : llm_agent_runner(provider, rounds);
+  using scoped = agent::skills::scoped_tool_provider<composite_tool_provider>;
+  auto runner = !tools_ ? llm_agent_runner(provider, rounds)
+    : scope.restricted ? llm_agent_runner(provider, std::make_shared<scoped>(tools_, scope.tools), rounds)
+                       : llm_agent_runner(provider, run_tools, rounds);
   const bool responding = answer.has_value();
   const auto interactionId = responding ? answer->interaction_id : std::string{};
   // Construct the worker locally. A failed continuation read must not leave an
@@ -417,10 +436,11 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   // Keep the current turn available through tool approvals in this live Host only.
   if (!revision && !request.messages.empty() && !request.messages.back().images.empty())
     log->turn_images = std::make_shared<const std::vector<llm_image_input>>(request.messages.back().images);
-  if (!config_.analysis_model.empty() || (revision && log->turn_images) || log->suggestions) {
+  if (!scope.instructions.empty() || !config_.analysis_model.empty() || (revision && log->turn_images) || log->suggestions) {
     llm_agent_callbacks presentation;
     presentation.prepare_model_request = [model = config_.analysis_model, images = log->turn_images,
-        planning = bool(policy.tool), suggest = bool(log->suggestions)](llm_request next) {
+        planning = bool(policy.tool), instructions = std::move(scope.instructions),
+        suggest = bool(log->suggestions)](llm_request next) {
       // Only the provider-facing request receives this instruction, not the continuation.
       if (suggest) prepare_prompt_suggestions(next);
       if (images) {
@@ -437,6 +457,11 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
             return m.role == "tool" && (!planning || m.name != plans::plan_tool::name);
           }))
         next.model = model;
+      // Only the model-facing copy gets skill text. Do not restore tools on a final answer round.
+      if (!instructions.empty()) {
+        auto pos = std::find_if(next.messages.begin(), next.messages.end(), [](const auto& m) { return m.role != "system"; });
+        next.messages.insert(pos, instructions.begin(), instructions.end());
+      }
       return next;
     };
     options.callbacks = compose_llm_agent_callbacks(std::move(options.callbacks), std::move(presentation));
@@ -463,7 +488,8 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   auto signal = [started, once = std::make_shared<std::once_flag>()](std::optional<host::host_error> error = {}) {
     std::call_once(*once, [&] { started->set_value(std::move(error)); });
   };
-  options.callbacks.on_event = [signal, log, id, runtime = runtime_, planning = bool(policy.tool)](const llm_agent_event& e) {
+  options.callbacks.on_event = [signal, log, id, runtime = runtime_, planning = bool(policy.tool),
+      skillNames = std::move(scope.instruction_names)](const llm_agent_event& e) {
     if (planning && e.tool_call && e.tool_call->name == plans::plan_tool::name) return;
     if (e.type == llm_agent_event_type::model_started ||
         e.type == llm_agent_event_type::agent_resumed)
@@ -485,7 +511,7 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
       .data = nlohmann::json::object(),
     };
     if (e.type == llm_agent_event_type::model_completed && e.request && e.response)
-      event.data["context"] = context::report(*e.request, *e.response, {});
+      event.data["context"] = context::report(*e.request, *e.response, skillNames);
     if (e.tool_call) {
       event.tool_call_id = e.tool_call->id;
       event.data["tool_name"] = e.tool_call->name;

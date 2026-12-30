@@ -66,10 +66,8 @@ std::shared_ptr<backend> configured_backend(const provider_settings& settings, c
     execution ? workspace_catalog::legacy_commands : workspace_catalog::legacy_files, extensions, skills);
 }
 
-std::shared_ptr<backend> configured_backend(const provider_settings& settings, const QString& directory,
-  const QString& workspace, workspace_catalog catalog, const extension_registry* extensions,
-  agent::skills::skill_registry* skills) {
-  if (!settings.validationError().isEmpty()) return std::make_shared<unavailable_backend>();
+static std::shared_ptr<llm_client> configured_client(const provider_settings& settings, std::string& identity) {
+  if (!settings.validationError().isEmpty()) return {};
   const auto provider = settings.provider.toStdString();
   const auto model = settings.model.toStdString();
   const auto* info = find_llm_provider(provider);
@@ -79,13 +77,12 @@ std::shared_ptr<backend> configured_backend(const provider_settings& settings, c
   config.load_api_key_from_environment = false;
   config.require_api_key = settings.needsKey();
   config.api_key = settings.resolveKey().toStdString();
-  if ((config.require_api_key || !settings.protectedKey.isEmpty()) && config.api_key.empty())
-    return std::make_shared<unavailable_backend>();
+  if ((config.require_api_key || !settings.protectedKey.isEmpty()) && config.api_key.empty()) return {};
   config = normalize_llm_client_config(*info, std::move(config));
   // Custom gateways have no model capability catalogue. The Chat Completions
   // transport supports image_url; let the explicitly selected model decide.
   if (provider == "OpenAICompatible") config.capabilities_override->multimodal_input = true;
-  auto identity =
+  identity =
     common::sha256_hex(nlohmann::json::array({ provider, model, config.base_url }).dump());
   if (!settings.analysisModel.isEmpty() || !settings.protectedKey.isEmpty())
     identity = common::sha256_hex(nlohmann::json::array({identity, settings.analysisModel.toStdString(),
@@ -94,7 +91,19 @@ std::shared_ptr<backend> configured_backend(const provider_settings& settings, c
   // Version anonymous access too: legacy identities did not distinguish it from a keyed run.
   if (settings.protectedKey.isEmpty() && !settings.keyVariable().isEmpty())
     identity = common::sha256_hex(identity + ":auth-v1:" + common::sha256_hex(config.api_key));
-  auto client = make_llm_client(provider, std::move(config));
+  return make_llm_client(provider, std::move(config));
+}
+
+std::shared_ptr<llm_client> preview_client(const provider_settings& settings) {
+  std::string identity;
+  return configured_client(settings, identity);
+}
+
+std::shared_ptr<backend> configured_backend(const provider_settings& settings, const QString& directory,
+  const QString& workspace, workspace_catalog catalog, const extension_registry* extensions,
+  agent::skills::skill_registry* skills) {
+  std::string identity;
+  auto client = configured_client(settings, identity);
   if (!client)
     return std::make_shared<unavailable_backend>();
   auto tools = compose_tool_providers(std::make_shared<desktop_tools>());

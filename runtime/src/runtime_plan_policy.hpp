@@ -7,7 +7,7 @@
 namespace wuwe::runtime {
 struct agent_host_options;
 namespace plans {
-// Created once per worker. No mutable shared catalog.
+// Created after Skills activation, once per worker. No mutable shared catalog.
 struct run_policy {
   std::shared_ptr<plan_tool> tool;
   std::size_t consecutive_failures = 0;

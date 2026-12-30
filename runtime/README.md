@@ -383,7 +383,9 @@ output is sent to the model.
 In ordinary and project chats, a tool-capable model can start a checklist for
 multi-stage work with `update_plan`. No separate classification request is made:
 the model decides whether a plan is useful. For example, ask it to inspect a
-project, implement a change and verify it, showing a live plan. An existing extension named `update_plan`
+project, implement a change and verify it, showing a live plan. `/plan` produces
+only a proposal: its tool scope is empty, including in Auto. Explicitly tool-restricted
+Skills do not acquire the planning tool. An existing extension named `update_plan`
 keeps its own meaning; a suspended built-in plan cannot resume into a collision.
 
 The desktop tracks 2–8 ordered steps, one active at a time. Each `update_plan`

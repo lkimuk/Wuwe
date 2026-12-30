@@ -19,6 +19,7 @@
 namespace wuwe::runtime {
 namespace context { struct history; }
 
+class skill_manager;
 class controller final : public QObject {
   Q_OBJECT
   Q_PROPERTY(QVariantMap contextUsage READ contextUsage NOTIFY contextChanged)
@@ -59,6 +60,7 @@ public:
   QString promptSuggestion() const { return suggestion_.visible; }
   void setPromptSuggestionsEnabled(bool enabled);
   Q_INVOKABLE void dismissPromptSuggestion();
+  void setSkills(skill_manager* manager);
   void setImageDirectory(const QString& directory);
   QStringList draftImages() const { return draft_images_; }
   bool stageImage(const QByteArray& png);
@@ -185,6 +187,7 @@ private:
     const std::optional<feedback_state>& current, bool useCorrection);
   bool saving_feedback_ {};
 
+  skill_manager* skills_ = nullptr;
   workspace_git git_;
   workspace_factory factory_;
   std::shared_ptr<backend> default_backend_;

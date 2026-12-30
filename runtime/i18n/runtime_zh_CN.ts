@@ -1533,6 +1533,10 @@
         <translation>请恢复原项目文件夹后再继续此任务。</translation>
     </message>
     <message>
+        <source>The original skill is unavailable. Restore its snapshot or stop the run.</source>
+        <translation>原 Skill 版本不可用，请恢复对应的快照或停止本次运行。</translation>
+    </message>
+    <message>
         <source>Cannot change permissions. Check storage and program settings.</source>
         <translation>无法切换权限，请检查存储空间和程序配置。</translation>
     </message>

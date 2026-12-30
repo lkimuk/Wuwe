@@ -14,6 +14,8 @@ add_library(wuwe_runtime_core STATIC
     src/runtime_services.cpp src/runtime_services.hpp src/runtime_mcp.cpp src/runtime_knowledge.cpp
     src/service_settings.cpp src/service_settings.hpp
     src/runtime_backend.cpp src/runtime_session.cpp src/runtime_session_manager.cpp
+    src/runtime_skill_package.cpp src/runtime_skill_package.hpp
+    src/runtime_skills.cpp src/runtime_skills.hpp
     src/prompt_suggestion.cpp src/prompt_suggestion.hpp
     src/prompt_suggestion_client.cpp src/prompt_suggestion_client.hpp
     src/workspace_git.cpp src/workspace_git.hpp
@@ -26,6 +28,15 @@ add_library(wuwe_runtime_core STATIC
     src/runtime_plan_policy.cpp src/runtime_plan_policy.hpp
     src/runtime_controller.cpp src/runtime_agent_host_service.cpp src/runtime_desktop.cpp src/runtime_workspace.cpp src/runtime_extension.cpp src/runtime_session_migration.cpp
 )
+file(GLOB builtin_skills CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/skills/*/SKILL.md")
+set(skill_resources "<RCC><qresource prefix=\"/wuwe/skills\">")
+foreach(skill IN LISTS builtin_skills)
+    file(RELATIVE_PATH alias "${CMAKE_CURRENT_SOURCE_DIR}/skills" "${skill}")
+    string(APPEND skill_resources "<file alias=\"${alias}\">${skill}</file>")
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/runtime_skills.qrc" CONTENT "${skill_resources}</qresource></RCC>" @ONLY)
+qt_add_resources(skill_sources "${CMAKE_CURRENT_BINARY_DIR}/runtime_skills.qrc")
+target_sources(wuwe_runtime_core PRIVATE ${skill_sources})
 target_compile_features(wuwe_runtime_core PUBLIC cxx_std_20)
 target_include_directories(wuwe_runtime_core PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>"
@@ -182,6 +193,10 @@ if(WUWE_RUNTIME_BUILD_TESTS)
     runtime_test(environment runtime_environment_tests Qt6::Network)
     set_tests_properties(wuwe_runtime_workspace_tests PROPERTIES SKIP_RETURN_CODE 77)
     runtime_test(extension runtime_extension_tests)
+    runtime_test(skills runtime_skills_tests)
+    if(MSVC)
+        target_compile_options(wuwe_runtime_skills_tests PRIVATE /utf-8 /bigobj)
+    endif()
     runtime_test(prompt_suggestion runtime_prompt_suggestion_tests)
     if(MSVC)
         target_compile_options(wuwe_runtime_prompt_suggestion_tests PRIVATE /utf-8)
@@ -221,6 +236,8 @@ if(WUWE_ENABLE_INSTALL)
         src/prompt_suggestion.hpp
         src/prompt_suggestion_client.hpp
         src/runtime_backend.hpp
+        src/runtime_skill_package.hpp
+        src/runtime_skills.hpp
         src/workspace_permissions.hpp
         src/runtime_desktop.hpp
         src/runtime_settings.hpp
