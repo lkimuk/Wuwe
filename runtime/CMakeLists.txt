@@ -14,7 +14,7 @@ add_library(wuwe_runtime_core STATIC
     src/runtime_services.cpp src/runtime_services.hpp src/runtime_mcp.cpp src/runtime_knowledge.cpp
     src/service_settings.cpp src/service_settings.hpp
     src/runtime_backend.cpp src/runtime_session.cpp src/runtime_session_manager.cpp
-    src/runtime_skill_package.cpp src/runtime_skill_package.hpp
+    src/runtime_skill_package.cpp src/runtime_skill_package.hpp src/runtime_skill_catalog.cpp
     src/runtime_skills.cpp src/runtime_skills.hpp
     src/prompt_suggestion.cpp src/prompt_suggestion.hpp
     src/prompt_suggestion_client.cpp src/prompt_suggestion_client.hpp

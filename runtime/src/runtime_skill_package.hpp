@@ -38,7 +38,36 @@ struct reference_reader {
   void expand(llm_request& request) const;
 };
 
+// The desktop binds aliases to reviewed snapshots, never to paths supplied by the model.
+using catalog_keys = std::map<std::string, std::string>;
+inline constexpr auto catalog_key = "wuwe.runtime.skill_catalog.v1";
+bool modelSelectable(const Package& package);
+
+class model_catalog {
+public:
+  static constexpr auto name = "activate_skill";
+  static constexpr std::size_t limit = 32;
+  void add(const std::string& command, const Package& package);
+  [[nodiscard]] std::size_t entryTokens() const;
+  [[nodiscard]] std::vector<agent::tools::tool_descriptor> descriptors() const;
+  [[nodiscard]] llm_tool_result invoke(const agent::tools::tool_invocation& call) const;
+  // Advance only on admitted receipts (including those replayed after suspension).
+  void observe(const std::string& tool, const llm_tool_result& result);
+  void prepare(llm_request& request) const;
+  [[nodiscard]] std::vector<std::string> selectedNames() const;
+
+private:
+  struct candidate {
+    std::string title, description, instructions;
+    std::shared_ptr<const reference_reader> reader;
+    bool selected = false;
+  };
+  std::map<std::string, candidate> entries_;
+  [[nodiscard]] chat_message directory() const;
+};
+
 struct activation {
+  std::shared_ptr<model_catalog> catalog;
   std::shared_ptr<const reference_reader> reader;
   std::vector<chat_message> instructions;
   std::vector<std::string> tools;

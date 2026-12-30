@@ -101,6 +101,12 @@ void skill_manager::add(skills::Package package, const QString& source) {
   fields["enabled"] = !invalid_ && (review ? state_.value(key).toString() == revision
                                            : state_.value(key).toBool(true));
   fields["review"] = review;
+  // A separate, revision-bound grant: old enablement never opts a Skill into ordinary chats.
+  const bool selectable = source != extension && (source == personal ||
+    package->provenance().origin == sdk::skill_origin_kind::embedded) && skills::modelSelectable(package);
+  fields["canSelect"] = selectable;
+  fields["modelSelectable"] = selectable && fields.value("enabled").toBool() &&
+    state_.value("model." + key).toString() == revision;
   fields["autoMatch"] =
     source == personal && state_.value(id).toObject().value("autoMatch").toBool();
   entries_.push_back({ std::move(package), std::move(fields), key });
@@ -233,6 +239,28 @@ QString skill_manager::setEnabled(const QString& id, const QString& revision, bo
   auto next = state_;
   next[item->preference] =
     item->fields.value("review").toBool() && enabled ? QJsonValue(revision) : QJsonValue(enabled);
+  if (!enabled) next.remove("model." + item->preference);
+  return persist(next);
+}
+
+QString skill_manager::setModelSelectable(const QString& id, const QString& revision, bool allowed) {
+  refresh();
+  const auto* item = find(id);
+  if (!item || revision != revisionOf(item->package) || !item->fields.value("enabled").toBool() ||
+      !item->fields.value("canSelect").toBool())
+    return tr("Reload this skill before saving.");
+  const auto key = "model." + item->preference;
+  auto next = state_;
+  if (allowed) {
+    const auto count = std::count_if(entries_.begin(), entries_.end(), [](const auto& entry) {
+      return entry.fields.value("modelSelectable").toBool();
+    });
+    if (!item->fields.value("modelSelectable").toBool() && count >= skills::model_catalog::limit)
+      return tr("Allow at most %1 Skills for model selection.").arg(skills::model_catalog::limit);
+    next[key] = revision;
+  } else {
+    next.remove(key);
+  }
   return persist(next);
 }
 
@@ -243,6 +271,7 @@ QString skill_manager::remove(const QString& id, const QString& revision) {
   auto next = state_;
   next.remove(id);
   next.remove(item->preference);
+  next.remove("model." + item->preference);
   return persist(next); // Snapshots can still be pinned by an approval in another chat.
 }
 
@@ -327,16 +356,31 @@ QString skill_manager::match(const QString& text) const {
 }
 
 skill_manager::selection skill_manager::select(const QString& text) try {
-  // Avoid scanning user and project folders on ordinary chat turns.
-  if (!text.startsWith('/') && match(text).isEmpty())
+  // Recheck grants and package revisions before offering any catalog to a new run.
+  if (!text.startsWith('/') && match(text).isEmpty() &&
+      std::none_of(entries_.begin(), entries_.end(), [](const auto& item) {
+        return item.fields.value("modelSelectable").toBool();
+      }))
     return { .prompt = text };
   refresh();
   selection result { .prompt = text };
   static const QRegularExpression slash("^/([a-z][a-z0-9_-]*)(?:\\s+|$)");
   const auto token = slash.match(text);
   const auto name = token.hasMatch() ? token.captured(1) : match(text);
-  if (name.isEmpty())
+  if (name.isEmpty()) {
+    if (text.startsWith('/')) return result;
+    skills::model_catalog catalog;
+    for (const auto& item : entries_) {
+      if (!item.fields.value("modelSelectable").toBool()) continue;
+      if (result.catalog.size() >= skills::model_catalog::limit)
+        return { .error = tr("Allow at most %1 Skills for model selection.").arg(skills::model_catalog::limit) };
+      const auto command = item.fields.value("command").toString().toStdString();
+      catalog.add(command, item.package);
+      result.catalog.emplace(command, skills::freeze(directory_, item.package).toStdString());
+    }
+    if (!result.catalog.empty()) result.entry_tokens = catalog.entryTokens();
     return result;
+  }
   const entry* selected = nullptr;
   sdk::skill_registry available;
   for (const auto& item : entries_) {

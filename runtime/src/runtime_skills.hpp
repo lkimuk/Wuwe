@@ -33,6 +33,7 @@ public:
   Q_INVOKABLE void refresh();
   Q_INVOKABLE QString publish(const QVariantMap& draft);
   Q_INVOKABLE QString setEnabled(const QString& id, const QString& revision, bool enabled);
+  Q_INVOKABLE QString setModelSelectable(const QString& id, const QString& revision, bool allowed);
   Q_INVOKABLE QString exportFile(const QString& id, const QUrl& file) const;
   Q_INVOKABLE QVariantMap importFile(const QUrl& file) const;
   Q_INVOKABLE QVariantList history(const QString& id) const;
@@ -45,6 +46,7 @@ public:
     std::vector<std::string> snapshots;
     bool creator = false;
     std::size_t entry_tokens = 0;
+    skills::catalog_keys catalog;
   };
   selection select(const QString& text);
 signals:

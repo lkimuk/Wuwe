@@ -532,6 +532,24 @@ includes chat history, uses tools or publishes anything.
 Save explicitly; select a previous version and save again to restore it as a new
 version. Removal drops the index and history, not snapshots pinned by old runs.
 
+**Allow the model to choose this version** is a separate opt-in in Manage skills.
+Enable a reviewed Skill first. For example, allow `cpp-concurrency`, then ask
+“Why does the pool hang during shutdown?” without a slash command. Ordinary chats
+share only the allowed commands and short descriptions up front. The model may
+skip them, or call `activate_skill` with a command to load its workflow. For
+on-demand references it then calls `read_skill_reference` with both `command`
+and `path`. Multiple Skills can be selected without mixing their files. The
+context details list selected Skills. Each selection/read uses normal tool rounds
+and grants no extra permissions. A tight budget can omit the directory or whole
+results. Use an explicit command to guarantee selection.
+
+This requires tool support. The catalog accepts up to 32 standalone Markdown
+Skills with normal chat permissions. `/plan`, `/skill-creator`, tool-restricted
+Skills, SDK directory packages and extensions are not offered. Project grants
+are workspace-specific. Disabling a Skill clears its grant. Approval is tied to
+its exact revision; a suspended run retains its own verified snapshots. Explicit
+commands and personal keyword matches take precedence over model choice.
+
 Personal auto-match is opt-in. List specific comma-separated phrases (at least
 two characters). The longest case-insensitive substring wins; ties between
 skills do not activate. Explicit commands take precedence. Automatic matches

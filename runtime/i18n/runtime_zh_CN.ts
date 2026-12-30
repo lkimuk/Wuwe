@@ -2109,6 +2109,18 @@
         <translation>启用</translation>
     </message>
     <message>
+        <source>Model choice</source>
+        <translation>模型可选</translation>
+    </message>
+    <message>
+        <source>Allow the model to choose this version</source>
+        <translation>允许模型自主调用此版本</translation>
+    </message>
+    <message>
+        <source>Share the command and description in ordinary chats. Load instructions only when selected. Tool permissions stay the same.</source>
+        <translation>普通对话会向模型提供命令和描述，选中后才加载指令。工具权限不变。</translation>
+    </message>
+    <message>
         <source>Review the instructions and tools before enabling. Changes require approval again.</source>
         <translation>请先检查工作指令与工具列表。内容变动后需重新确认。</translation>
     </message>
@@ -2202,6 +2214,10 @@
     <message>
         <source>Copy the skill to change its command.</source>
         <translation>请先复制此 Skill，再更改命令。</translation>
+    </message>
+    <message>
+        <source>Allow at most %1 Skills for model selection.</source>
+        <translation>最多允许模型自主调用 %1 个 Skills。</translation>
     </message>
     <message>
         <source>Reload this skill before saving.</source>

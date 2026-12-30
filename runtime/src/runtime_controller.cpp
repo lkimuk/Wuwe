@@ -691,8 +691,9 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
       emit skills_->createRequested(selected.prompt);
       return false;
     }
+    skillTokens = selected.entry_tokens;
+    request.skill_catalog = std::move(selected.catalog);
     if (!selected.command.isEmpty()) {
-      skillTokens = selected.entry_tokens;
       request.skill_snapshots = std::move(selected.snapshots);
       request.prompt = selected.prompt.toStdString();
     }
@@ -718,8 +719,15 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
   // Compact before dispatch, never in a live tool/approval loop. Preserve the
   // exact skill snapshots, attachments and draft until the message is saved.
   const auto limit = compactLimit();
-  const auto promptTokens = skillTokens + agent::llm::heuristic_context_token_estimator{}.estimate_message(
+  const auto messageTokens = agent::llm::heuristic_context_token_estimator{}.estimate_message(
     {.role = "user", .content = request.prompt});
+  // Discovery is optional. Do not reject an otherwise valid prompt just for the catalog.
+  if (!request.skill_catalog.empty() && request.context_window &&
+      messageTokens + history.tokens + skillTokens > static_cast<std::size_t>(request.context_window - request.output_reserve)) {
+    request.skill_catalog.clear();
+    skillTokens = 0;
+  }
+  const auto promptTokens = skillTokens + messageTokens;
   if (clearDraft && history.canCompact() && limit > 0 && backend_->contextProfile().client &&
       contextUsage().value("used").toLongLong() + static_cast<qint64>(promptTokens) >= limit) {
     startCompaction(std::move(history), [this, request = std::move(request), prompt, keep, ids, promptTokens]() mutable {
@@ -919,6 +927,8 @@ void controller::applySnapshot(run_snapshot snapshot) {
       const bool success = event.data.value("succeeded", true);
       const auto state = started ? "started" : success ? "completed" : "failed";
       auto label = (started ? tr("Started: ") : success ? tr("Completed: ") : tr("Failed: ")) + name;
+      if (event.data.contains("skill_command"))
+        label += " /" + QString::fromStdString(event.data.value("skill_command", ""));
       if (event.data.contains("timeout_ms"))
         label += tr(" (timed out after %1 ms)").arg(QString::fromStdString(event.data.value("timeout_ms", "")));
       else if (event.data.contains("exit_code"))

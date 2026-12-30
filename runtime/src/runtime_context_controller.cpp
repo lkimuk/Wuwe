@@ -108,8 +108,10 @@ QVariantMap controller::contextUsage() const {
   const auto profile = backend_ ? backend_->contextProfile() : context_profile{};
   // A completed turn's temporary tool results, Skills and pixels are not replayed
   // next turn. Show that round separately from the projected history.
+  // Per-run Skill schemas are priced again for the next selection, not replayed.
   const auto overhead = last_context_.value("system").toLongLong() +
-    last_context_.value("tools").toLongLong() + last_context_.value("mcp").toLongLong();
+    last_context_.value("tools").toLongLong() + last_context_.value("mcp").toLongLong() -
+    last_context_.value("skillToolTokens").toLongLong();
   auto last = last_context_;
   last.remove("host");
   const auto source = context_window_ ? QStringLiteral("manual") : effectiveWindow()

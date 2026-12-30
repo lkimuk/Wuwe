@@ -30,7 +30,10 @@ Popup {
             at += n
         }
         add(qsTr("Messages"), previous ? last.conversation : usage.history, hues[0])
-        add(qsTr("System tools"), last.tools, hues[1], last.toolNames)
+        const excludeSkills = !previous && last.skillToolTokens > 0
+        const toolNames = excludeSkills ? (last.toolNames || []).filter(name =>
+            name !== "activate_skill" && name !== "read_skill_reference") : last.toolNames
+        add(qsTr("System tools"), excludeSkills ? last.tools - last.skillToolTokens : last.tools, hues[1], toolNames)
         add(qsTr("System prompt"), last.system, hues[2])
         add(qsTr("MCP tools"), last.mcp, hues[3], last.mcpNames)
         if (previous) {

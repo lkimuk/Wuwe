@@ -178,6 +178,9 @@ struct agent_host_service::journal {
             event.type = plan ? plans::updated_event : plans::rejected_event;
             event.data = plan ? plans::snapshot(*plan) : nlohmann::json::object();
           } else {
+            if (admitted.tool_name == skills::model_catalog::name && outcome.succeeded() &&
+                outcome.metadata.contains("skill_activation") && record->context.metadata.contains(skills::catalog_key))
+              event.data["skill_command"] = outcome.content;
             if (outcome.metadata.contains("exit_code")) event.data["exit_code"] = outcome.metadata.at("exit_code");
             if (outcome.error_code == std::errc::timed_out && outcome.metadata.contains("timeout_ms"))
               event.data["timeout_ms"] = outcome.metadata.at("timeout_ms");
@@ -390,7 +393,7 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
     return submission_result::failure(make_error(code::conflict, "Interaction is no longer pending"));
   // Reconstruct the exact original packages before starting or claiming a continuation.
   skills::activation scope;
-  if (context.metadata.contains(skills::binding_key)) {
+  if (context.metadata.contains(skills::binding_key) || context.metadata.contains(skills::catalog_key)) {
     try {
       scope = skills::activate(QString::fromStdString(config_.skill_directory), context,
         tools_ ? tools_->descriptors() : std::vector<agent::tools::tool_descriptor>{}, revision != 0);
@@ -408,6 +411,22 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
     scope.restricted ? nullptr : tools_.get(), config_);
   if (!plan_error.empty()) return submission_result::failure(make_error(code::conflict, plan_error));
   auto run_tools = policy.tool ? compose_tool_providers(tools_, policy.tool) : tools_;
+  if (scope.catalog) {
+    const auto capabilities = client_->capabilities();
+    if (!config_.max_tool_rounds || (capabilities.declared && !capabilities.tools)) {
+      if (saved) return submission_result::failure(make_error(code::unavailable, "Cannot restore Skill catalog"));
+      scope.catalog.reset();
+      context.metadata.erase(skills::catalog_key);
+      context.metadata.erase(skills::fingerprint_key);
+    } else {
+      if (saved) {
+        for (const auto& [_, admitted] : saved->admitted_tool_results)
+          scope.catalog->observe(admitted.tool_name, admitted.outcome);
+      }
+      run_tools = run_tools ? compose_tool_providers(scope.catalog, run_tools)
+                            : compose_tool_providers(scope.catalog);
+    }
+  }
   if (scope.reader) {
     if (!config_.max_tool_rounds)
       return submission_result::failure(make_error(code::unavailable, "Skill references require a tool round"));
@@ -443,10 +462,15 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   // Keep the current turn available through tool approvals in this live Host only.
   if (!revision && !request.messages.empty() && !request.messages.back().images.empty())
     log->turn_images = std::make_shared<const std::vector<llm_image_input>>(request.messages.back().images);
-  if (!scope.instructions.empty() || !config_.analysis_model.empty() || (revision && log->turn_images) || log->suggestions) {
+  if (scope.catalog || !scope.instructions.empty() || !config_.analysis_model.empty() || (revision && log->turn_images) || log->suggestions) {
     llm_agent_callbacks presentation;
+    if (scope.catalog) {
+      presentation.on_tool_result = [catalog = scope.catalog](const llm_tool_call& call, const llm_tool_result& result) {
+        catalog->observe(call.name, result);
+      };
+    }
     presentation.prepare_model_request = [model = config_.analysis_model, images = log->turn_images,
-        planning = bool(policy.tool), reader = scope.reader, instructions = std::move(scope.instructions),
+        planning = bool(policy.tool), reader = scope.reader, catalog = scope.catalog, instructions = std::move(scope.instructions),
         suggest = bool(log->suggestions)](llm_request next) {
       // Only the provider-facing request receives this instruction, not the continuation.
       if (suggest) prepare_prompt_suggestions(next);
@@ -462,7 +486,8 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
       // Only this turn's real tool results trigger analysis, including after approval.
       if (!model.empty() && std::any_of(next.messages.begin(), next.messages.end(), [&](const auto& m) {
             return m.role == "tool" && (!planning || m.name != plans::plan_tool::name) &&
-              (!reader || m.name != skills::reference_reader::name);
+              (!catalog || m.name != skills::model_catalog::name) &&
+              (!(reader || catalog) || m.name != skills::reference_reader::name);
           }))
         next.model = model;
       // Only the model-facing copy gets skill text. Do not restore tools on a final answer round.
@@ -471,6 +496,7 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
         next.messages.insert(pos, instructions.begin(), instructions.end());
       }
       if (reader) reader->expand(next);
+      if (catalog) catalog->prepare(next);
       return next;
     };
     options.callbacks = compose_llm_agent_callbacks(std::move(options.callbacks), std::move(presentation));
@@ -498,7 +524,7 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
     std::call_once(*once, [&] { started->set_value(std::move(error)); });
   };
   options.callbacks.on_event = [signal, log, id, runtime = runtime_, planning = bool(policy.tool),
-      skillNames = std::move(scope.instruction_names)](const llm_agent_event& e) {
+      catalog = scope.catalog, skillNames = std::move(scope.instruction_names)](const llm_agent_event& e) {
     if (planning && e.tool_call && e.tool_call->name == plans::plan_tool::name) return;
     if (e.type == llm_agent_event_type::model_started ||
         e.type == llm_agent_event_type::agent_resumed)
@@ -520,7 +546,7 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
       .data = nlohmann::json::object(),
     };
     if (e.type == llm_agent_event_type::model_completed && e.request && e.response)
-      event.data["context"] = context::report(*e.request, *e.response, skillNames);
+      event.data["context"] = context::report(*e.request, *e.response, catalog ? catalog->selectedNames() : skillNames);
     if (e.tool_call) {
       event.tool_call_id = e.tool_call->id;
       event.data["tool_name"] = e.tool_call->name;

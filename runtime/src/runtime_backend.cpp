@@ -1,4 +1,5 @@
 #include "runtime_backend.hpp"
+#include "runtime_skill_package.hpp"
 #include "prompt_suggestion.hpp"
 
 #include <stdexcept>
@@ -66,7 +67,9 @@ void host_backend::submit(run_request request, run_callback callback) {
   if (!context.workspace_id.empty() && request.permission_mode)
     context.metadata[workspace_mode_key] = *request.permission_mode == workspace_mode::automatic ? auto_commands_mode : "manual";
   if (!request.skill_snapshots.empty())
-    context.metadata["wuwe.runtime.skill_packages"] = nlohmann::json(request.skill_snapshots).dump();
+    context.metadata[skills::binding_key] = nlohmann::json(request.skill_snapshots).dump();
+  if (!request.skill_catalog.empty())
+    context.metadata[skills::catalog_key] = nlohmann::json(request.skill_catalog).dump();
   const auto conversation_id = context.conversation_id;
   agent::host::create_run_request host_request {
     .context = std::move(context),

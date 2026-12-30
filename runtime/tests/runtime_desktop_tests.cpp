@@ -72,6 +72,11 @@ public:
         stream = socket;
         socket->write(
           "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n");
+        if (requests.back()["messages"].back().value("content", json{}) == "inspect the changes") {
+          socket->write(R"({"message":{"role":"assistant","content":"","tool_calls":[{"id":"s1","function":{"name":"activate_skill","arguments":{"command":"review"}}}]},"done":true})" "\n");
+          socket->disconnectFromHost();
+          return;
+        }
         if (requests.back()["messages"].back().value("content", json{}) == "checklist fixture") {
           socket->write(R"({"message":{"role":"assistant","content":"","tool_calls":[{"id":"p1","function":{"name":"update_plan","arguments":{"action":"start","goal":"Check both clocks","steps":["Check UTC","Compare clocks"]}}}]},"done":true})" "\n");
           socket->disconnectFromHost();
@@ -365,6 +370,13 @@ int main(int argc, char** argv) {
     auto skillWindow = root->findChild<QQuickWindow*>("skillsWindow");
     check(skillWindow && skillWindow->isVisible() && skillWindow->transientParent() == preferences,
       "Missing skill center");
+    auto modelChoice = skillWindow->findChild<QQuickItem*>("allowModelSkill");
+    check(modelChoice && modelChoice->isVisible() && modelChoice->isEnabled() &&
+      !modelChoice->property("checked").toBool(), "Missing opt-in for built-in Skill");
+    click("allowModelSkill");
+    check(modelChoice->property("checked").toBool() && skills.select("hello").catalog.size() == 1, "Opt-in failed");
+    click("allowModelSkill");
+    check(!modelChoice->property("checked").toBool() && skills.select("hello").catalog.empty(), "Opt-out failed");
     click("describeSkill");
     auto idea = skillWindow->findChild<QQuickItem*>("skillIdea");
     check(idea && idea->isVisible() && idea->property("text").toString().isEmpty() &&
@@ -1101,6 +1113,28 @@ int main(int argc, char** argv) {
     until([&] { return !ui->running(); }, "Draft review did not resume");
     check(server.requests.back()["messages"].back().dump().find("Use the original dates") != std::string::npos,
       "Requested feedback did not reach the model");
+    check(!ui->createSession().isEmpty(), "Cannot start model-selected Skill conversation");
+    for (const auto& value : skills.items()) {
+      const auto item = value.toMap();
+      if (item["command"] == "review")
+        check(skills.setModelSelectable(item["id"].toString(), item["revision"].toString(), true).isEmpty(), "Allow review");
+    }
+    const auto beforeChoice = server.requests.size();
+    ui->setDraftPrompt("inspect the changes");
+    ui->submit();
+    until([&] { return !ui->running(); }, "Model-selected Skill did not finish");
+    check(ui->status() == "completed" && server.requests.size() == beforeChoice + 2 &&
+      server.requests[beforeChoice]["tools"].dump().find("activate_skill") != std::string::npos &&
+      server.requests[beforeChoice]["messages"].dump().find("Review the requested code") == std::string::npos &&
+      server.requests.back()["messages"].back().at("role") == "tool" &&
+      server.requests.back()["messages"].back().at("content").get<std::string>().starts_with("review\n\nReview the requested code") &&
+      ui->contextUsage()["last"].toMap()["skillNames"].toList().size() == 1,
+      "Model-selected Skill or context details missing");
+    const auto choiceUsage = ui->contextUsage();
+    const auto choiceRound = choiceUsage["last"].toMap();
+    check(choiceRound["skillToolTokens"].toInt() > 0 && choiceUsage["used"].toInt() ==
+      choiceUsage["history"].toInt() + choiceRound["system"].toInt() + choiceRound["tools"].toInt() +
+      choiceRound["mcp"].toInt() - choiceRound["skillToolTokens"].toInt(), "Skill tools counted twice");
     check(!ui->createSession().isEmpty(), "Cannot start plan conversation");
     ui->setDraftPrompt("/plan checklist only");
     ui->submit();

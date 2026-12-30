@@ -1,4 +1,4 @@
-// Integration check for the project Skills. No provider, tools or user settings.
+// Integration check for project Skills. Local mock model; no user settings.
 #include "runtime_skills.hpp"
 #include "runtime_agent_host_service.hpp"
 #include <wuwe/agent/llm/context_budget.hpp>
@@ -39,13 +39,28 @@ QVariantMap find(const skill_manager& manager, const QString& name) {
 // Test the prepared provider request, not just package activation. The mock
 // requests the largest document and verifies the full response on round two.
 struct reader_client final : wuwe::llm_client {
-  std::string entry, path, expected;
+  std::string entry, path, expected, command;
   int calls = 0;
   size_t firstTokens = 0;
   bool completeRead = false;
 
   wuwe::llm_response complete(const wuwe::llm_request& request) override {
-    if (++calls == 1) {
+    ++calls;
+    if (!command.empty() && calls == 1) {
+      check(request.messages.size() == 2 && request.messages.front().role == "user" &&
+        request.messages.front().content.find(command + ": ") != std::string::npos &&
+        request.messages.front().content.find(entry) == std::string::npos && request.messages.back().content == "test" &&
+        request.tools.size() == 1 && request.tools.front().name == skills::model_catalog::name, "unexpected catalog");
+      firstTokens = wuwe::agent::llm::context_budget_manager{}.measure(request).input_total();
+      return {.tool_calls={{"choose", skills::model_catalog::name, json{{"command",command}}.dump()}}};
+    }
+    if (!command.empty() && calls == 2) {
+      check(request.messages.back().content == command + "\n\n" + entry &&
+        request.messages.back().context_source == wuwe::llm_context_source::skill &&
+        request.tools.size() == 2 && request.tools.back().name == skills::reference_reader::name, "workflow not activated");
+      return {.tool_calls={{"read-1", skills::reference_reader::name, json{{"command",command},{"path",path}}.dump()}}};
+    }
+    if (calls == 1) {
       check(request.messages.size() == 2 && request.messages.front().content == entry &&
         request.messages.back().content == "test", "unexpected initial payload");
       check(request.tools.size() == 1 && request.tools.front().name == skills::reference_reader::name,
@@ -55,15 +70,17 @@ struct reader_client final : wuwe::llm_client {
     }
     const auto& reply = request.messages.back();
     completeRead = reply.role == "tool" && reply.context_source == wuwe::llm_context_source::skill &&
-      reply.content == path + "\n\n" + expected;
+      reply.content == (command.empty() ? "" : command + "/") + path + "\n\n" + expected;
     return { .content = "done" };
   }
 };
 
 size_t checkHost(const QString& directory, const std::vector<std::string>& snapshots,
-    const skills::activation& activation, int window, const std::string& key) {
+    const skills::activation& activation, int window, const std::string& key,
+    const skills::catalog_keys& choices = {}) {
   namespace ar = wuwe::agent::runtime;
   auto client = std::make_shared<reader_client>();
+  if (!choices.empty()) client->command = key;
   client->entry = activation.instructions.at(0).content;
   for (const auto& [path, text] : activation.reader->files) {
     if (text.size() > client->expected.size()) {
@@ -77,7 +94,8 @@ size_t checkHost(const QString& directory, const std::vector<std::string>& snaps
   wuwe::agent::host::create_run_request request;
   request.context.run_id = "probe";
   request.context.conversation_id = "local";
-  request.context.metadata[skills::binding_key] = json(snapshots).dump();
+  if (choices.empty()) request.context.metadata[skills::binding_key] = json(snapshots).dump();
+  else request.context.metadata[skills::catalog_key] = json(choices).dump();
   request.input = {{"prompt", "test"}, {"contextWindow", window}};
   check(bool(host.create_run({}, request)), key + ": Host refused request");
   auto run = store->load("probe");
@@ -85,9 +103,11 @@ size_t checkHost(const QString& directory, const std::vector<std::string>& snaps
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
     run = store->load("probe");
   }
-  check(run && run->status == ar::agent_run_status::completed && client->calls == 2 && client->completeRead,
+  check(run && run->status == ar::agent_run_status::completed &&
+    client->calls == (choices.empty() ? 2 : 3) && client->completeRead,
     key + ": reference failed at window " + std::to_string(window) + (run ? ": " + run->error : ""));
-  check(run->admitted_tool_results.at("read-1").outcome.content == client->path,
+  if (!choices.empty()) check(run->admitted_tool_results.at("choose").outcome.content == key, "activation receipt");
+  check(run->admitted_tool_results.at("read-1").outcome.content == (choices.empty() ? "" : key + "/") + client->path,
     key + ": reference body persisted instead of receipt");
   return client->firstTokens;
 }
@@ -163,6 +183,23 @@ void verify(const QString& project, const json& suite) {
     check(result.error.isEmpty() && result.command == name && result.prompt == text &&
       json(result.snapshots).dump() == pinned.at(name.toStdString()).metadata.at(skills::binding_key), label);
   }
+  check(manager.select("test").catalog.empty(), "implicit grant");
+  for (const auto& [key, _] : pinned) {
+    const auto item = find(manager, QString::fromStdString(key));
+    check(manager.setModelSelectable(item.value("id").toString(), item.value("revision").toString(), true).isEmpty(), key);
+  }
+  const auto choice = manager.select("test");
+  check(choice.catalog.size() == pinned.size() && choice.snapshots.empty() && choice.command.isEmpty(), "catalog missing");
+  for (auto& [key, context] : pinned) {
+    const auto result = skills::activate(settings.path(), context, {}, true);
+    for (int window : {8192, 16384, 32768}) {
+      const auto tokens = checkHost(settings.path(), {}, result, window, key, choice.catalog);
+      check(tokens == choice.entry_tokens + wuwe::agent::llm::heuristic_context_token_estimator{}.estimate_message(
+        {.role = "user", .content = "test"}), key + ": catalog preflight mismatch");
+    }
+  }
+  std::cout << "Model-selected workflows and references: " << pinned.size() * 3 << " OK; catalog "
+            << choice.entry_tokens << " tokens\n";
   // Change only temporary copies, after all commands have been authorized together.
   for (const auto& [key, info] : commands.items()) {
     const auto file = asString(info.at("references").at(0));

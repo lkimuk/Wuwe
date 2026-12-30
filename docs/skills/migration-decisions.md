@@ -7,7 +7,7 @@ The English guidance, source metadata, packs and test fixtures come from `ai-pol
 - [Catalog and pack passes](catalog.md) · [Rule-by-rule coverage](migration-coverage.md) · [Original module metadata, task analysis, packs and activation hashes](source-index.json).
 - All 66 module titles and descriptions, 412 rule IDs and their fields, exceptions, checks, examples, notes and source anchors retain the original English. The conversion reads YAML values, so quoting, wrapping, comments and trailing scalar line breaks can differ. No prose is translated or condensed by a model.
 - Hard, soft and preference sections stay distinct. The single low-latency pack override is additional to the 412 rules. Its conditional preference is local to `/cpp-low-latency`. Pack inheritance and Python groups are preserved in the index. A pack's passes cover its transitive modules; they are not a promise to evaluate the old policy DSL.
-- The old keyword aliases, confidence scores, feature detection and pack metadata remain offline for traceability. Project Skills use explicit slash commands, not an embedding router or policy compiler. The model evaluates applicability and exceptions from the actual task. The original [evaluation fixtures](../../tests/skills/README.md) remain multilingual on purpose.
+- The old keyword aliases, confidence scores, feature detection and pack metadata remain offline for traceability. Project Skills use explicit slash commands or, with separate per-version approval, model-selected tool calls. No embedding router or policy compiler is required. The model evaluates applicability and exceptions from the actual task. The original [evaluation fixtures](../../tests/skills/README.md) remain multilingual on purpose.
 
 ## Why focused commands?
 

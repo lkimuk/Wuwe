@@ -319,6 +319,33 @@ std::shared_ptr<const reference_reader> readerFor(const Package& package) {
 }
 } // namespace
 
+bool modelSelectable(const Package& package) {
+  const auto& m = package->manifest();
+  const auto command = m.metadata.find("command");
+  // Only standalone, guidance-only Skills. A late tool call cannot retroactively
+  // narrow the tools already offered or satisfy an SDK dependency contract.
+  return command != m.metadata.end() && command->second != "plan" && command->second != "skill-creator" &&
+    !m.descriptor.deprecated && !m.metadata.contains("tools") && m.tools.empty() &&
+    m.capabilities.empty() && m.knowledge.empty() && m.dependencies.empty() &&
+    !m.instruction_resources.empty() && !m.descriptor.description.empty() &&
+    m.descriptor.description.size() <= 1024 && m.descriptor.name.size() <= 256;
+}
+
+void model_catalog::add(const std::string& command, const Package& package) {
+  static const QRegularExpression valid("\\A[a-z][a-z0-9_-]{0,63}\\z");
+  if (!modelSelectable(package) || entries_.size() >= limit || !valid.match(str(command)).hasMatch())
+    throw std::invalid_argument("Invalid model-selectable Skill");
+  const auto& original = package->manifest().metadata.at("command");
+  if (command != original && command != "project-" + original && command != "installed-" + original)
+    throw std::invalid_argument("Skill command changed");
+  checkText(textOf(package));
+  auto reader = readerFor(package);
+  auto text = textOf(package, !reader).toStdString();
+  if (text.empty() || !entries_.emplace(command, candidate{package->descriptor().name,
+        package->descriptor().description, std::move(text), std::move(reader)}).second)
+    throw std::invalid_argument("Empty or duplicate Skill");
+}
+
 std::size_t entryTokens(const Package& package) {
   const auto reader = readerFor(package);
   const auto content = textOf(package, !reader).toStdString();
@@ -380,6 +407,23 @@ void reference_reader::expand(llm_request& request) const {
 
 activation activate(const QString& directory, agent::core::agent_execution_context& context,
   const std::vector<agent::tools::tool_descriptor>& tools, bool resume) {
+  if (context.metadata.contains(catalog_key)) {
+    const auto keys = json::parse(context.metadata.at(catalog_key));
+    if (directory.isEmpty() || context.metadata.contains(binding_key) || !keys.is_object() ||
+        keys.empty() || keys.size() > model_catalog::limit)
+      throw std::invalid_argument("Invalid Skill catalog binding");
+    for (const auto& tool : tools)
+      if (tool.name == model_catalog::name || tool.name == reference_reader::name)
+        throw std::invalid_argument("Conflicting Skill catalog tool");
+    const auto fingerprint = "catalog-v1:" + common::sha256_hex(keys.dump());
+    if (resume && context.metadata.at(fingerprint_key) != fingerprint)
+      throw std::invalid_argument("Skill catalog changed");
+    auto catalog = std::make_shared<model_catalog>();
+    for (const auto& [command, key] : keys.items())
+      catalog->add(command, thaw(directory, str(key.get<std::string>())));
+    context.metadata[fingerprint_key] = fingerprint;
+    return { .catalog = std::move(catalog) };
+  }
   sdk::skill_resolution_result resolved { .success = true };
   const auto keys = json::parse(context.metadata.at(binding_key));
   if (directory.isEmpty() || !keys.is_array() || keys.empty() || keys.size() > 32)

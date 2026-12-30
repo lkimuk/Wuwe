@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QTemporaryDir>
 #include <QThread>
+#include <algorithm>
 #include <atomic>
 #include <iostream>
 #include <wuwe/agent/runtime/sqlite_agent_run_store.hpp>
@@ -331,6 +332,146 @@ void on_demand_references() {
   }
 }
 
+void modelSelection(bool corrupt) {
+  QTemporaryDir data, workspace;
+  const auto root = workspace.filePath(".wuwe/skills/");
+  for (const auto& key : {QString("threads"), QString("lifetime"), QString("hidden")}) {
+    write(root + key + "/SKILL.md", "---\nname: " + key.toUtf8() + "\ndescription: inspect " + key.toUtf8() +
+      "\nreferences: on-demand\n---\nWORKFLOW " + key.toUtf8());
+    write(root + key + "/references/common.md", "PRIVATE " + key.toUtf8());
+  }
+  skill_manager manager(data.path());
+  manager.setWorkspace(workspace.path());
+  const auto grant = [&](const QString& key, bool allow) {
+    const auto item = get(manager, key);
+    return manager.setModelSelectable(item["id"].toString(), item["revision"].toString(), allow);
+  };
+  const auto enable = [&](const QString& key, bool value) {
+    const auto item = get(manager, key);
+    check(manager.setEnabled(item["id"].toString(), item["revision"].toString(), value).isEmpty(), "enable version");
+  };
+  check(!grant("threads", true).isEmpty() && !grant("plan", true).isEmpty() &&
+    !grant("skill-creator", true).isEmpty(), "off or reserved Skill allowed");
+  enable("threads", true); enable("lifetime", true); enable("hidden", true);
+  check(manager.select("hello").catalog.empty(), "old enablement shared with model");
+  check(grant("threads", true).isEmpty() && grant("lifetime", true).isEmpty(), "allow model selection");
+  check(manager.publish(weekly()).isEmpty() && !grant("weekly", true).isEmpty(), "restricted tool scope");
+  check(manager.select("/plan check").catalog.empty() && manager.select("写周报").catalog.empty() &&
+    manager.select("/threads check").catalog.empty(), "explicit or personal selection lost priority");
+  const auto selected = manager.select("check shutdown");
+  check(selected.catalog.size() == 2 && selected.snapshots.empty() && selected.command.isEmpty() &&
+    selected.prompt == "check shutdown" && selected.entry_tokens > 0, "catalog not pinned");
+  agent::core::agent_execution_context ctx;
+  ctx.metadata[skills::catalog_key] = nlohmann::json(selected.catalog).dump();
+  auto scope = skills::activate(data.path(), ctx, {}, false);
+  auto& catalog = *scope.catalog;
+  check(scope.instructions.empty() && catalog.descriptors().size() == 1 &&
+    !catalog.invoke({.name = "activate_skill", .arguments_json = R"({"command":"hidden"})"}).succeeded() &&
+    !catalog.invoke({.name = "read_skill_reference", .arguments_json = R"({"command":"threads","path":"references/common.md"})"}).succeeded(),
+    "unselected content exposed");
+  bool denied = false;
+  try { (void)skills::activate(data.path(), ctx, catalog.descriptors(), true); }
+  catch (const std::invalid_argument&) { denied = true; }
+  check(denied, "tool collision");
+  for (const auto* key : {"threads", "lifetime"}) {
+    auto receipt = catalog.invoke({.name = "activate_skill", .arguments_json = nlohmann::json{{"command", key}}.dump()});
+    check(receipt.succeeded() && receipt.content == key, "activation receipt");
+    catalog.observe("activate_skill", receipt);
+  }
+  check(catalog.selectedNames().size() == 2 &&
+    !catalog.invoke({.name = "read_skill_reference", .arguments_json = R"({"command":"threads","path":"../SKILL.md"})"}).succeeded(),
+    "reference boundary");
+  llm_request wire;
+  wire.messages = {{.role="user", .content="retain"},
+    {.role="tool", .content="threads/references/common.md", .name="read_skill_reference", .tool_call_id="a"},
+    {.role="tool", .content="lifetime/references/common.md", .name="read_skill_reference", .tool_call_id="b"}};
+  auto tiny = wire;
+  tiny.context_budget = llm_context_budget{.context_window_tokens = 512, .reserved_output_tokens = 511};
+  catalog.prepare(tiny);
+  check(tiny.messages.front().content == "retain" && tiny.messages.back().content == "Omitted", "over budget");
+  catalog.prepare(wire);
+  check(wire.tools.empty() && wire.messages.size() == 3 && wire.messages[1].content.ends_with("PRIVATE threads") &&
+    wire.messages[2].content.ends_with("PRIVATE lifetime"), "cross-skill path or finalization");
+
+  struct choice_client final : llm_client {
+    int calls = 0;
+    llm_response complete(const llm_request& req) override {
+      const auto& reply = req.messages.back();
+      const auto has = [&](const auto& name) {
+        return std::any_of(req.tools.begin(), req.tools.end(), [&](const auto& t) { return t.name == name; });
+      };
+      switch (++calls) {
+      case 1:
+        check(req.messages.size() == 2 && req.messages.front().role == "user" &&
+          req.messages.front().content.find("inspect threads") != std::string::npos &&
+          req.messages.front().content.find("hidden") == std::string::npos &&
+          req.messages.front().content.find("WORKFLOW") == std::string::npos &&
+          reply.content == "check shutdown" && has("activate_skill") && !has("read_skill_reference"), "directory");
+        return {.tool_calls={{"choose", "activate_skill", R"({"command":"threads"})"}}};
+      case 2:
+        check(reply.content == "threads\n\nWORKFLOW threads" && has("read_skill_reference") &&
+          has("local_time") && req.model != "analysis", "missing workflow or changed tools/model");
+        return {.tool_calls={{"clock", "local_time", "{}"}}};
+      case 3:
+        check(reply.content == "ok" && req.model == "analysis" && has("read_skill_reference"), "reader after approval");
+        return {.tool_calls={{"read", "read_skill_reference", R"({"command":"threads","path":"references/common.md"})"}}};
+      case 4:
+        check(reply.content == "threads/references/common.md\n\nPRIVATE threads" &&
+          reply.context_source == llm_context_source::skill, "wrong pinned reference");
+        return {.content="done"};
+      default:
+        check(!has("activate_skill") && !has("read_skill_reference") && req.messages.size()==1, "leaked catalog");
+        return {.content="plain"};
+      }
+    }
+  };
+  auto client = std::make_shared<choice_client>();
+  auto clock = std::make_shared<provider>();
+  auto tools = compose_tool_providers(clock);
+  const auto db = QFileInfo(data.filePath("choice.sqlite")).filesystemFilePath();
+  using status = ar::agent_run_status;
+  {
+    auto store = std::make_shared<ar::sqlite_agent_run_store>(db);
+    auto host = std::make_shared<agent_host_service>(client, tools, nullptr, 4, store, "analysis", 1, data.path().toStdString());
+    host_backend backend(host, {});
+    backend.submit({.prompt="check shutdown", .conversation_id="chat", .run_id="auto", .context_window=8192,
+      .skill_catalog=selected.catalog}, [](run_snapshot s) { check(s.error.empty(), "catalog rejected"); });
+    wait([&] { return store->load("auto")->status != status::running; });
+    const auto record = store->load("auto");
+    check(record->status == status::waiting_for_approval && !clock->count && client->calls == 2, "approval skipped");
+    const auto durable = ar::agent_run_record_to_json(*record).dump();
+    check(durable.find("WORKFLOW") == std::string::npos && durable.find("inspect threads") == std::string::npos &&
+      durable.find("PRIVATE threads") == std::string::npos, "Skill text persisted");
+  }
+  write(root + "threads/references/common.md", "changed");
+  check(manager.select("new").catalog.size() == 1 && !get(manager,"threads")["enabled"].toBool(), "stale permission");
+  enable("lifetime", false); enable("lifetime", true);
+  check(manager.select("new").catalog.empty(), "disabling did not revoke model choice");
+  manager.setWorkspace({});
+  check(manager.select("new").catalog.empty(), "workspace catalog leaked");
+  if (corrupt) write(data.filePath("skills/snapshots/" + QString::fromStdString(selected.catalog.at("threads"))), "corrupt");
+  auto store = std::make_shared<ar::sqlite_agent_run_store>(db);
+  agent_host_service host(client, tools, nullptr, 4, store, "analysis", 1, data.path().toStdString());
+  const auto record = store->load("auto");
+  const auto approval = record->suspension->approval_id;
+  const auto decision = host.resolve_approval({}, {"auto", record->revision, approval, ar::approval_resolution::approved});
+  check(bool(decision), "resolve");
+  const auto resumed = host.resume_run({}, {"auto", decision.value_if()->revision, approval});
+  if (corrupt) {
+    check(!resumed && !clock->count, "tampered catalog resumed");
+    return;
+  }
+  check(bool(resumed), "recover model choice");
+  wait([&] { return ar::terminal(store->load("auto")->status); });
+  check(store->load("auto")->status == status::completed && clock->count == 1 && client->calls == 4, "resume flow");
+  agent::host::create_run_request plain;
+  plain.context.run_id = "plain";
+  plain.input = {{"prompt", "hello"}};
+  check(bool(host.create_run({}, plain)), "plain run");
+  wait([&] { return ar::terminal(store->load("plain")->status); });
+  check(store->load("plain")->status == status::completed && client->calls == 5, "catalog not isolated");
+}
+
 void preview() {
   struct generator final : llm_client {
     llm_response complete(const llm_request& request) override {
@@ -368,6 +509,8 @@ int main(int argc, char** argv) try {
   catalog();
   professionalPackages();
   on_demand_references();
+  modelSelection(false);
+  modelSelection(true);
   preview();
   resume(false);
   resume(true);

@@ -1,6 +1,6 @@
 # Wuwe project Skills
 
-Review and enable the desired revision in Skills for this workspace. Invoke a single command followed by the task, e.g. `/cpp-lifetime Review views returned by this parser`. The command selects guidance, not permission to change files or publish anything. Each command is self-contained. The initial instruction includes the workflow and catalog. The model can request individual files with `read_skill_reference` from the reviewed snapshot. Sizes are UTF-8 bytes, excluding tool schemas.
+Review and enable the desired revision in Skills for this workspace. To let the model choose, check **Allow the model to choose this version** and ask normally. Only allowed commands and descriptions are offered initially. The model can call `activate_skill` to load a workflow. To select one directly, use e.g. `/cpp-lifetime Review views returned by this parser`. Neither path grants permission to change files or publish anything. Each workflow includes a reference catalog. The model can request individual files with `read_skill_reference` from the reviewed snapshot. Initial and full review sizes are per Skill in UTF-8 bytes, excluding tool schemas.
 
 | Command | Use it for | Modules | Initial | Full review |
 |---|---|---:|---:|---:|

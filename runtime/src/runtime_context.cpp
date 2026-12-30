@@ -11,8 +11,10 @@ nlohmann::json report(const llm_request& request, const llm_response& response,
   agent::llm::heuristic_context_token_estimator estimator;
   auto tools = nlohmann::json::array();
   auto mcp = nlohmann::json::array();
-  std::size_t bridge = 0;
+  std::size_t bridge = 0, skillTools = 0;
   for (const auto& tool : request.tools) {
+    if (tool.name == "activate_skill" || tool.name == "read_skill_reference")
+      skillTools += estimator.estimate_tool(tool);
     // These are the MCP bridge schemas, not all deferred tools on the server.
     const bool remote = tool.name == "mcp_list_tools" || tool.name == "mcp_call_tool";
     if (remote) bridge += estimator.estimate_tool(tool);
@@ -22,7 +24,7 @@ nlohmann::json report(const llm_request& request, const llm_response& response,
     [](const auto& m) { return !m.images.empty(); });
   return {{"conversation", usage.conversation}, {"system", usage.system}, {"memory", usage.memory},
     {"knowledge", usage.knowledge}, {"skills", usage.skills}, {"results", usage.tool_results},
-    {"tools", usage.tool_schemas - bridge}, {"mcp", bridge}, {"other", usage.other},
+    {"tools", usage.tool_schemas - bridge}, {"skillToolTokens", skillTools}, {"mcp", bridge}, {"other", usage.other},
     {"toolNames", std::move(tools)}, {"mcpNames", std::move(mcp)}, {"skillNames", skills},
     {"input", usage.input_total()}, {"actual", response.usage.prompt_tokens}, {"images", images}};
 }

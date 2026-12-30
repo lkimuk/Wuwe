@@ -7,6 +7,7 @@
 #include <wuwe/agent/host/host_service.hpp>
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -36,6 +37,7 @@ struct run_request {
   std::vector<std::string> skill_snapshots;
   int context_window {}; // Snapshot of the detected or manually selected budget.
   int output_reserve {};
+  std::map<std::string, std::string> skill_catalog; // command -> immutable snapshot key
 };
 
 struct run_snapshot {

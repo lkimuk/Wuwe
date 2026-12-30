@@ -172,7 +172,7 @@ AppDialogWindow {
                         }
                         RowLayout {
                             Label { Layout.fillWidth: true; text: "/" + skillRow.modelData.command; color: ink.secondary; elide: Text.ElideRight; font.pixelSize: 12 }
-                            Label { text: skillRow.modelData.enabled ? sheet.origins[skillRow.modelData.source] : qsTr("Off"); font.pixelSize: 12; color: ink.secondary }
+                            Label { text: skillRow.modelData.enabled ? (skillRow.modelData.modelSelectable ? qsTr("Model choice") : sheet.origins[skillRow.modelData.source]) : qsTr("Off"); font.pixelSize: 12; color: ink.secondary }
                         }
                     }
                     onClicked: sheet.select(modelData)
@@ -217,6 +217,24 @@ AppDialogWindow {
                             if (!sheet.error) sheet.reload(id)
                         }
                     }
+                }
+                RowLayout {
+                    visible: !!sheet.current.id && !!sheet.current.canSelect
+                    CheckBox {
+                        id: modelChoice
+                        objectName: "allowModelSkill"
+                        text: qsTr("Allow the model to choose this version")
+                        enabled: !!sheet.current.enabled
+                        checked: !!sheet.current.modelSelectable
+                        nextCheckState: () => modelChoice.checkState
+                        onClicked: {
+                            const id = sheet.current.id
+                            sheet.error = sheet.manager.setModelSelectable(id, sheet.current.revision, !sheet.current.modelSelectable)
+                            const updated = sheet.manager.items.find(item => item.id === id)
+                            if (updated && updated.revision === sheet.current.revision) sheet.current = updated
+                        }
+                    }
+                    Note { text: qsTr("Share the command and description in ordinary chats. Load instructions only when selected. Tool permissions stay the same.") }
                 }
                 Note { visible: !!sheet.current.review; text: qsTr("Review the instructions and tools before enabling. Changes require approval again.") }
                 RowLayout {

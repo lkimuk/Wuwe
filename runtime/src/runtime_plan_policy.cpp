@@ -15,7 +15,8 @@ result_kind account(std::size_t& failures, const plan_tool* plan, const std::str
   const bool control = plan && name == plan_tool::name;
   if (control && outcome.succeeded())
     return result_kind::checkpoint;
-  if (outcome.metadata.contains("human_response") || outcome.metadata.contains("skill_reference"))
+  if (outcome.metadata.contains("human_response") || outcome.metadata.contains("skill_reference") ||
+      outcome.metadata.contains("skill_activation"))
     return result_kind::other;
   failures = outcome.succeeded() ? 0 : failures + 1;
   return control ? result_kind::other : result_kind::operation;
