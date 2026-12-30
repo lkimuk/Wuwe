@@ -34,7 +34,6 @@ Rectangle {
     readonly property color focusColor: dark ? "#89adf0" : "#3469bf"
     readonly property bool busy: agent.running || agent.savePending
     readonly property int inset: 11
-    readonly property int indent: 43
 
     HistoryModel {
         id: sidebarModel
@@ -318,7 +317,7 @@ Rectangle {
             readonly property bool more: row.kind === "more"
             objectName: more ? "projectShowMore" : "projectStart"
             height: more ? 28 : 32
-            leftPadding: row.kind === "open" ? pane.inset : pane.indent
+            leftPadding: pane.inset
             hoverEnabled: true; enabled: more || !pane.busy
             text: more ? (row.all ? qsTr("Show less") : qsTr("Show more"))
                        : row.kind === "open" ? qsTr("Open project folder") : qsTr("New chat")
@@ -366,7 +365,7 @@ Rectangle {
             property bool renamePending: false
             objectName: project ? "projectRow" : "historyChat-" + row.id
             height: project ? 36 : 31
-            leftPadding: project ? 8 : row.workspace && !pinned ? pane.indent : pane.inset
+            leftPadding: project ? 8 : pane.inset
             rightPadding: showActions ? (project ? 61 : 33) : statusText ? 27 : 11
             hoverEnabled: true
             enabled: project || !pane.busy

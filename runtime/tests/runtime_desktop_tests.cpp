@@ -573,6 +573,9 @@ int main(int argc, char** argv) {
     check(!visible("historyChat-" + firstChat) && QMetaObject::invokeMethod(visible("projectShowMore"), "clicked"),
       "Cannot expand long project");
     until([&] { return visible("historyChat-" + firstChat); }, "Show more lost older chat");
+    check(visible("historyChat-" + firstChat)->property("leftPadding").toInt() == 11 &&
+      visible("projectShowMore") && visible("projectShowMore")->property("leftPadding").toInt() == 11,
+      "Project chats or their action row reserve unused icon space");
     check(QMetaObject::invokeMethod(visible("projectRow"), "clicked") &&
       sidebar->property("count").toInt() == regularRows + 1, "Project collapse hid ordinary chats or left children");
     click("searchChats");
