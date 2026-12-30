@@ -2196,6 +2196,122 @@
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
+    <message>
+        <source>Engineering</source>
+        <translation>工程实践</translation>
+    </message>
+    <message>
+        <source>General</source>
+        <translation>通用</translation>
+    </message>
+    <message>
+        <source>Use a unique .md filename with letters, digits, dots, underscores or hyphens.</source>
+        <translation>请使用不重复的 .md 文件名，仅含英文字母、数字、点、下划线或连字符。</translation>
+    </message>
+    <message>
+        <source>Export a new Skill folder into…</source>
+        <translation>将新的 Skill 文件夹导出到…</translation>
+    </message>
+    <message>
+        <source>Discard unsaved changes?</source>
+        <translation>放弃未保存的修改？</translation>
+    </message>
+    <message>
+        <source>Restore built-in instructions?</source>
+        <translation>恢复内置版本？</translation>
+    </message>
+    <message>
+        <source>This removes local versions and clears model access. Existing runs keep their snapshots.</source>
+        <translation>此操作会删除本地版本并撤销模型自主调用权限。已开始的任务仍使用原快照。</translation>
+    </message>
+    <message>
+        <source>Allow model choice for %1 Skills?</source>
+        <translation>允许模型自主调用这 %1 个 Skills？</translation>
+    </message>
+    <message>
+        <source>Revoke model choice for %1 Skills?</source>
+        <translation>撤销这 %1 个 Skills 的自主调用权限？</translation>
+    </message>
+    <message>
+        <source>Ordinary chats share these commands and descriptions. Tool permissions do not change.</source>
+        <translation>普通对话会向模型提供这些命令及描述。工具权限保持不变。</translation>
+    </message>
+    <message>
+        <source>You can still use these commands directly.</source>
+        <translation>仍可直接输入命令调用。</translation>
+    </message>
+    <message>
+        <source>Rename file</source>
+        <translation>重命名文件</translation>
+    </message>
+    <message>
+        <source>Add file</source>
+        <translation>添加文件</translation>
+    </message>
+    <message>
+        <source>Templates are always included.</source>
+        <translation>模板会随指令一起加载。</translation>
+    </message>
+    <message>
+        <source>References load on demand. A link is added to SKILL.md.</source>
+        <translation>参考资料按需加载，链接会添加到 SKILL.md。</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>应用</translation>
+    </message>
+    <message>
+        <source>Remove %1 from this draft?</source>
+        <translation>从草稿移除 %1？</translation>
+    </message>
+    <message>
+        <source>All engineering Skills</source>
+        <translation>全部工程 Skills</translation>
+    </message>
+    <message>
+        <source>All categories</source>
+        <translation>全部分类</translation>
+    </message>
+    <message>
+        <source>%1 matches · Model choice %2/%3</source>
+        <translation>匹配 %1 项 · 模型可选 %2/%3</translation>
+    </message>
+    <message>
+        <source>Allow matched</source>
+        <translation>批量允许</translation>
+    </message>
+    <message>
+        <source>Revoke matched</source>
+        <translation>批量撤销</translation>
+    </message>
+    <message>
+        <source>Customized</source>
+        <translation>已自定义</translation>
+    </message>
+    <message>
+        <source>Customize</source>
+        <translation>自定义</translation>
+    </message>
+    <message>
+        <source>Restore default</source>
+        <translation>恢复默认</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>重命名</translation>
+    </message>
+    <message>
+        <source>Delete file</source>
+        <translation>删除文件</translation>
+    </message>
+    <message>
+        <source>Export folder</source>
+        <translation>导出文件夹</translation>
+    </message>
+    <message>
+        <source>Save local override</source>
+        <translation>保存本地版本</translation>
+    </message>
 </context>
 <context>
     <name>wuwe::runtime::skill_manager</name>
@@ -2258,6 +2374,14 @@
     <message>
         <source>Cannot verify the skill. Nothing was sent.</source>
         <translation>无法验证此 Skill，未发送消息。</translation>
+    </message>
+    <message>
+        <source>Choose a local folder.</source>
+        <translation>请选择本地文件夹。</translation>
+    </message>
+    <message>
+        <source>Choose a folder without a subfolder named %1.</source>
+        <translation>请选择不含 %1 子目录的文件夹。</translation>
     </message>
 </context>
 <context>

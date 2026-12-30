@@ -533,6 +533,26 @@ Maintain the engineering entries with [the converter](../docs/skills/migration-d
 and rebuild after changing `runtime/skills/`. Only embedded resources and packages
 explicitly trusted by the application can supply system instructions.
 
+Filter by source, category and search text together. **All engineering Skills**
+selects the 27 bundled engineering commands, including local overrides, not the
+other built-ins or project commands. **Allow matched** and
+**Revoke matched** show the exact commands before changing the eligible versions
+in one operation. Disabled and restricted entries are never enabled by a batch.
+If a version changes or the 32-Skill limit would be exceeded, nothing is applied.
+
+Choose **Customize** on a built-in to edit it locally without changing its slash
+command or tool policy. Saved overrides use user-level instructions, not system
+trust. Saving and **Restore default** clear the model grant. Restore removes
+local versions, not snapshots used by suspended runs. To create a different
+command instead, use **Copy**. Personal and customized Skills retain version history.
+
+The file selector switches between `SKILL.md`, on-demand `references/*.md` and
+always-included `templates/*.md`. Add, rename or delete files in the draft, then
+save the whole version. For a new personal Skill clear `none` in Tools before
+adding references. **Export folder** creates a new command directory, never
+replaces an existing one. Import its `SKILL.md` to edit the files again. Project
+and installed packages remain read-only in the library; copy to edit locally.
+
 **New** creates a personal skill without calling a model. **Describe a skill**,
 `/skill-creator <description>` and requests such as `帮我创建一个周报 Skill` use the
 selected model to generate an editable draft from your description. A preview

@@ -377,6 +377,43 @@ int main(int argc, char** argv) {
     check(modelChoice->property("checked").toBool() && skills.select("hello").catalog.size() == 1, "Opt-in failed");
     click("allowModelSkill");
     check(!modelChoice->property("checked").toBool() && skills.select("hello").catalog.empty(), "Opt-out failed");
+    auto category = skillWindow->findChild<QObject*>("skillCategory");
+    auto bulk = skillWindow->findChild<QObject*>("bulkSkillDialog");
+    check(category && bulk && category->setProperty("currentIndex", 1), "Missing domain filter");
+    click("allowFilteredSkills");
+    check(skills.select("test").catalog.empty() && QMetaObject::invokeMethod(bulk, "accept") &&
+      skills.select("test").catalog.size() == 11, "Filtered grants not confirmed or wrong scope");
+    click("revokeFilteredSkills");
+    check(QMetaObject::invokeMethod(bulk, "accept") && skills.select("test").catalog.empty(), "Filtered revoke");
+    category->setProperty("currentIndex", category->property("count").toInt() - 1);
+    click("allowFilteredSkills");
+    check(QMetaObject::invokeMethod(bulk, "accept"), "Confirm engineering Skills");
+    const auto engineering = skills.select("test").catalog;
+    check(engineering.size() == 27 && engineering.contains("cpp-review") && !engineering.contains("review"),
+      "Engineering filter included general commands or missed a workflow");
+    click("revokeFilteredSkills");
+    check(QMetaObject::invokeMethod(bulk, "accept") && skills.select("test").catalog.empty(), "Engineering revoke");
+    category->setProperty("currentIndex", 0);
+    const auto originalSkill = skillWindow->property("current").toMap();
+    click("customizeSkill");
+    auto files = skillWindow->findChild<QObject*>("skillFiles");
+    auto skillEditor = skillWindow->findChild<QObject*>("skillBody");
+    check(files && files->property("count").toInt() > 1 && skillEditor && !skillEditor->property("readOnly").toBool(), "Missing file editor");
+    click("addSkillFile");
+    auto filename = skillWindow->findChild<QObject*>("skillFileName");
+    check(filename && filename->setProperty("text", "extra.md"), "File name input");
+    click("confirmSkillFile");
+    check(skillWindow->property("activeFile") == "references/extra.md" && skillEditor->setProperty("text", "Extra advice"), "Add reference");
+    check(QMetaObject::invokeMethod(files, "activated", Q_ARG(int, 0)) &&
+      skillEditor->property("text").toString().contains("references/extra.md"), "Switch document and link");
+    click("publishSkill");
+    const auto customized = skillWindow->property("current").toMap();
+    check(customized["customized"].toBool() && customized["files"].toMap()["references/extra.md"] == "Extra advice",
+      "Save local files");
+    click("resetSkill");
+    auto reset = skillWindow->findChild<QObject*>("resetSkillDialog");
+    check(reset && QMetaObject::invokeMethod(reset, "accept") &&
+      skillWindow->property("current").toMap()["revision"] == originalSkill["revision"], "Restore built-in");
     click("describeSkill");
     auto idea = skillWindow->findChild<QQuickItem*>("skillIdea");
     check(idea && idea->isVisible() && idea->property("text").toString().isEmpty() &&
