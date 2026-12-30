@@ -36,6 +36,12 @@ constexpr auto installed = "installed";
 constexpr auto project = "project";
 constexpr auto builtin = "builtin";
 constexpr auto extension = "extension";
+QString domain(const QString& command) {
+  const auto prefix = command.section('-', 0, 0);
+  if (prefix == "cpp" || prefix == "cmake" || prefix == "python" || prefix == "git") return prefix;
+  if (command == "refactor" || command == "production-review") return "engineering";
+  return "general";
+}
 } // namespace
 
 skill_manager::skill_manager(
@@ -83,6 +89,7 @@ void skill_manager::add(skills::Package package, const QString& source) {
   auto fields = skills::describe(package);
   const auto id = fields.value("id").toString();
   auto command = fields.value("command").toString();
+  if (fields.value("category").toString().isEmpty()) fields["category"] = domain(command);
   static const QRegularExpression valid("^[a-z][a-z0-9_-]{0,47}$");
   if (!valid.match(command).hasMatch() || find(id) ||
       fields.value("body").toString().toUtf8().size() > 65536)
@@ -104,6 +111,7 @@ void skill_manager::add(skills::Package package, const QString& source) {
     source == project || source == installed ||
     (source == extension && !agent::core::trusted_for_system_message(package->provenance().trust));
   fields["source"] = source;
+  fields["scope"] = key;
   fields["command"] = command;
   fields["revision"] = revision;
   fields["enabled"] = !invalid_ && (review ? state_.value(key).toString() == revision
@@ -253,24 +261,32 @@ QString skill_manager::setEnabled(const QString& id, const QString& revision, bo
 }
 
 QString skill_manager::setModelSelectable(const QString& id, const QString& revision, bool allowed) {
+  return setModelChoices({QVariantMap{{"id", id}, {"revision", revision}}}, allowed);
+}
+
+QString skill_manager::setModelChoices(const QVariantList& versions, bool allowed) {
   refresh();
-  const auto* item = find(id);
-  if (!item || revision != revisionOf(item->package) || !item->fields.value("enabled").toBool() ||
-      !item->fields.value("canSelect").toBool())
-    return tr("Reload this skill before saving.");
-  const auto key = "model." + item->preference;
   auto next = state_;
-  if (allowed) {
-    const auto count = std::count_if(entries_.begin(), entries_.end(), [](const auto& entry) {
-      return entry.fields.value("modelSelectable").toBool();
-    });
-    if (!item->fields.value("modelSelectable").toBool() && count >= skills::model_catalog::limit)
-      return tr("Allow at most %1 Skills for model selection.").arg(skills::model_catalog::limit);
-    next[key] = revision;
-  } else {
-    next.remove(key);
+  // Validate the entire reviewed set before one atomic write. Never infer new
+  // grants from the current filter after a workspace or revision change.
+  for (const auto& value : versions) {
+    const auto selected = value.toMap();
+    const auto* item = find(selected.value("id").toString());
+    if (!item || selected.value("revision").toString() != revisionOf(item->package) ||
+        !item->fields.value("enabled").toBool() || !item->fields.value("canSelect").toBool() ||
+        (selected.contains("scope") && selected.value("scope").toString() != item->preference))
+      return tr("Reload this skill before saving.");
+    const auto key = "model." + item->preference;
+    if (allowed) next[key] = revisionOf(item->package);
+    else next.remove(key);
   }
-  return persist(next);
+  const auto count = std::count_if(entries_.begin(), entries_.end(), [&](const auto& item) {
+    return item.fields.value("enabled").toBool() && item.fields.value("canSelect").toBool() &&
+      next.value("model." + item.preference).toString() == revisionOf(item.package);
+  });
+  if (allowed && count > skills::model_catalog::limit)
+    return tr("Allow at most %1 Skills for model selection.").arg(skills::model_catalog::limit);
+  return next == state_ ? QString{} : persist(next);
 }
 
 QString skill_manager::remove(const QString& id, const QString& revision) {
