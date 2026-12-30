@@ -320,6 +320,33 @@ int main(int argc, char** argv) {
     until([&] { return !ui->running(); }, "No final answer");
     check(ui->messages().size() == 4 && ui->messages().last().toMap()["content"] == "partial",
       "Duplicate or missing transcript");
+    auto root = engine.rootObjects().first();
+    const auto usage = ui->contextUsage();
+    const auto round = usage["last"].toMap();
+    check(round["results"].toInt() > 0 && round["tools"].toInt() > 0 &&
+      usage["history"].toInt() > 0 && !usage["compactable"].toBool(), "Missing tool round or wrong history projection");
+    click("contextIndicator");
+    auto popup = root->findChild<QObject*>("contextPopup");
+    until([&] { return popup && popup->property("visible").toBool() && popup->property("height").toInt() > 240; },
+      "Context popup is missing or clipped");
+    click("contextLastRequest");
+    check(popup->property("previous").toBool() && popup->property("used").toInt() == round["input"].toInt(),
+      "Last request did not show the actual round breakdown");
+    click("contextSettings");
+    check(popup->property("editing").toBool(), "Context settings unavailable");
+    auto* capacity = root->findChild<QQuickItem*>("contextWindow");
+    auto* policy = root->findChild<QQuickItem*>("contextPolicy");
+    check(capacity && policy && capacity->setProperty("text", "64000") && policy->setProperty("currentIndex", 1),
+      "Cannot edit context policy");
+    click("saveContextSettings");
+    check(ui->contextUsage()["window"].toInt() == 64000 && ui->contextUsage()["threshold"].toInt() == -1 &&
+      ui->contextUsage()["windowSource"] == "manual", "Context policy was not applied");
+    click("contextSettings");
+    click("restoreAutoWindow");
+    check(capacity->property("text").toString().isEmpty() && policy->setProperty("currentIndex", 0), "Cannot reset model window");
+    click("saveContextSettings");
+    check(ui->contextUsage()["windowSource"] == "reference" && ui->contextUsage()["threshold"].toInt() == 0 &&
+      QMetaObject::invokeMethod(popup, "close"), "Automatic window was not restored");
     ui->setDraftPrompt("next");
     ui->submit();
     until([&] { return !ui->running(); }, "Second turn incomplete");

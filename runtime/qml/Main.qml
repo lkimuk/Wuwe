@@ -34,7 +34,7 @@ ApplicationWindow {
     readonly property string stateLabel: ({"ready": qsTr("Ready"), "running": qsTr("Working…"),
         "completed": qsTr("Completed"), "submitting": qsTr("Sending…"), "failed": qsTr("Failed"),
         "cancelled": qsTr("Cancelled"), "interrupted": qsTr("Interrupted"), "waiting_for_approval": qsTr("Awaiting approval"),
-        "waiting_for_input": qsTr("Waiting for your reply"),
+        "compacting": qsTr("Compacting context…"), "waiting_for_input": qsTr("Waiting for your reply"),
         "recovering": qsTr("Recovering…"), "cancelling": qsTr("Stopping…"), "resuming": qsTr("Resuming…"),
         "denying": qsTr("Denying…")})[runtime.status] || runtime.status
     font.family: Qt.platform.os === "windows" ? "Microsoft YaHei UI" : Qt.application.font.family

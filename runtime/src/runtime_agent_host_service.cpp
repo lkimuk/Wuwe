@@ -1,4 +1,5 @@
 #include "runtime_agent_host_service.hpp"
+#include "runtime_context.hpp"
 #include "prompt_suggestion_client.hpp"
 #include "runtime_plan_policy.hpp"
 #include <wuwe/agent/runtime/sqlite_agent_run_store.hpp>
@@ -483,6 +484,8 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
       .timestamp = std::chrono::system_clock::now(),
       .data = nlohmann::json::object(),
     };
+    if (e.type == llm_agent_event_type::model_completed && e.request && e.response)
+      event.data["context"] = context::report(*e.request, *e.response, {});
     if (e.tool_call) {
       event.tool_call_id = e.tool_call->id;
       event.data["tool_name"] = e.tool_call->name;
@@ -616,6 +619,24 @@ submission_result agent_host_service::create_run(
     return submission(*runtime_->get(id));
   }
   llm_request model;
+  if (request.input.contains("contextWindow")) {
+    const auto& value = request.input.at("contextWindow");
+    if (!value.is_number_integer() || value < 4096 || value > 10000000)
+      return submission_result::failure(make_error(code::invalid_request, "Invalid context window"));
+    const auto window = value.get<int>();
+    int reserve = context::reserve(window);
+    if (request.input.contains("outputReserve")) {
+      const auto& output = request.input.at("outputReserve");
+      if (!output.is_number_integer() || output < 1 || output > reserve)
+        return submission_result::failure(make_error(code::invalid_request, "Invalid output reserve"));
+      reserve = output.get<int>();
+    }
+    // Never silently trim a user prompt or a pending decision to fit a configured window.
+    model.context_budget = llm_context_budget{
+      .context_window_tokens = static_cast<std::size_t>(window),
+      .reserved_output_tokens = static_cast<std::size_t>(reserve),
+      .overflow = llm_context_overflow_policy::reject};
+  }
   if (request.input.contains("history")) {
     const auto& history = request.input.at("history");
     if (!history.is_array())

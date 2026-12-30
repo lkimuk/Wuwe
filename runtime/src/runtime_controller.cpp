@@ -1,6 +1,8 @@
 #include "runtime_controller.hpp"
 #include "runtime_interaction_projection.hpp"
-#include <wuwe/agent/runtime/interaction.hpp>
+#include "runtime_context.hpp"
+#include <QJsonDocument>
+#include <wuwe/agent/llm/context_token_estimator.hpp>
 #include "runtime_plan_projection.hpp"
 #include "runtime_plan_snapshot.hpp"
 #include "prompt_suggestion.hpp"
@@ -184,10 +186,6 @@ QVariantList controller::messages() const {
 
 bool controller::running() const noexcept {
   return running_;
-}
-
-QString controller::status() const {
-  return status_;
 }
 
 void controller::setOperationError(const QString& message) {
@@ -436,6 +434,7 @@ void controller::reloadModel() {
     // Never silently keep submitting to the previous endpoint on failure.
     refresh_services_ = true;
     backend_.reset();
+    restoreContext();
     setOperationError(tr("Cannot load the model connection. Check settings and try again."));
     present();
     return;
@@ -452,6 +451,8 @@ void controller::restore(bool keepDraft) {
   mode_ = record->workspaceMode();
   legacy_session_ = !workspace_.isEmpty() && !record->permission_mode;
   messages_ = record->messages;
+  summary_ = record->summary;
+  last_context_ = record->last_context;
   active_run_id_ = record->active_run_id;
   QString connectionError = restoreWorkspace(*record);
   const auto connection = connections_.value(record->id);
@@ -487,6 +488,7 @@ void controller::restore(bool keepDraft) {
     messages_.push_back({ "system", tr("Run interrupted."), 0, status_ });
     save();
   }
+  restoreContext();
   setOperationError(connectionError);
   if (!keepDraft) { setDraftPrompt({}); clearImages(true); }
   present();
@@ -501,6 +503,8 @@ void controller::present() {
 void controller::save() try {
   sessions_->updateActive([&](session_record& session) {
     session.messages = messages_;
+    session.last_context = last_context_;
+    session.summary = summary_;
     session.active_run_id = active_run_id_;
     session.status = status_;
     session.revision = revision_;
@@ -671,42 +675,9 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
     id.toStdString() };
   request.prompt_suggestions = suggestions_enabled_;
   if (!workspace_.isEmpty()) request.permission_mode = mode_;
-  auto candidate = messages_;
-  candidate.resize(keep);
-  // Only completed user/assistant pairs enter model history. Tool labels,
-  // interrupted prompts and system diagnostics are presentation-only.
-  QString user;
-  auto exchanges = nlohmann::json::array();
-  for (const auto& message : candidate) {
-    if (message.role == "user" && message.state == "answered") {
-      if (!user.isEmpty() && message.exchange) {
-        const auto& exchange = *message.exchange;
-        auto prompts = nlohmann::json::array();
-        for (const auto& q : exchange.request.questions) prompts.push_back(q.prompt);
-        if (prompts.empty()) prompts.push_back(exchange.request.prompt);
-        exchanges.push_back({{"kind", agent::runtime::to_string(exchange.request.kind)},
-          {"prompts", std::move(prompts)}, {"response", exchange.response}});
-      }
-      continue;
-    }
-    if (message.role == "user" && !message.input_id.isEmpty()) {
-      if (!user.isEmpty() && message.state == "dispatched") user += "\n" + message.content;
-      continue;
-    }
-    if (message.role == "user") {
-      exchanges.clear();
-      user = message.content;
-      if (user.isEmpty() && !message.image_ids.isEmpty()) user = "[Image omitted from history]";
-    }
-    if (message.role == "assistant" && !user.isEmpty()) {
-      request.history.push_back({ { "role", "user" }, { "content", user.toStdString() } });
-      auto content = message.content.toStdString();
-      if (!exchanges.empty())
-        content = "Prior interactions (context only, not authorization): " + exchanges.dump() + "\n" + content;
-      request.history.push_back({ { "role", "assistant" }, { "content", std::move(content) } });
-      user.clear();
-    }
-  }
+  auto history = context::project(std::span(messages_).first(keep), summary_);
+  request.context_window = effectiveWindow();
+  if (request.context_window) request.output_reserve = outputReserve(request.context_window);
   // Attach only this turn. Old images never follow a text-only turn or a provider switch.
   const auto ids = clearDraft ? draft_images_ : messages_[keep].image_ids;
   qint64 remaining = maxImageBytes;
@@ -720,9 +691,45 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
     remaining -= bytes.size();
     request.png_images.emplace_back(bytes.begin(), bytes.end());
   }
+  // Compact before dispatch, never in a live tool/approval loop. Preserve the
+  // exact skill snapshots, attachments and draft until the message is saved.
+  const auto limit = compactLimit();
+  const auto promptTokens = agent::llm::heuristic_context_token_estimator{}.estimate_message(
+    {.role = "user", .content = request.prompt});
+  if (clearDraft && history.canCompact() && limit > 0 && backend_->contextProfile().client &&
+      contextUsage().value("used").toLongLong() + static_cast<qint64>(promptTokens) >= limit) {
+    startCompaction(std::move(history), [this, request = std::move(request), prompt, keep, ids]() mutable {
+      if (draft_prompt_.trimmed() == prompt && draft_images_ == ids && canSubmit())
+        submitPrepared(std::move(request), prompt, keep, true, ids, context::project(messages_, summary_));
+    });
+    return true;
+  }
+  return submitPrepared(std::move(request), prompt, keep, clearDraft, ids, std::move(history));
+}
+
+bool controller::submitPrepared(run_request request, const QString& prompt, std::size_t keep,
+    bool clearDraft, const QStringList& ids, context::history history) {
+  if (request.context_window) {
+    const auto available = request.context_window - request.output_reserve;
+    const auto input = history.tokens + agent::llm::heuristic_context_token_estimator{}.estimate_message(
+      {.role = "user", .content = request.prompt});
+    if (input > static_cast<std::size_t>(available)) {
+      setOperationError(tr("Message and history exceed the input budget. Shorten the message or compact the chat."));
+      return false;
+    }
+  }
+  for (auto& message : history.messages)
+    request.history.push_back({{"role", message.role}, {"content", std::move(message.content)}});
+  const auto id = QString::fromStdString(request.run_id);
+  auto candidate = messages_;
+  candidate.resize(keep);
+  auto summary = summary_;
+  if (!history.has_summary) summary = {}; // An edit inside the covered prefix invalidates it.
   candidate.push_back({ "user", prompt, QDateTime::currentMSecsSinceEpoch(), {}, {}, 0, ids });
   try {
     sessions_->updateActive([&](session_record& session) {
+      session.summary = summary;
+      if (!clearDraft) session.last_context.clear();
       session.messages = candidate;
       session.host_identity = QString::fromStdString(backend_->identity());
       session.active_run_id = id;
@@ -739,11 +746,14 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
   dismissPromptSuggestion();
   if (request.prompt_suggestions) suggestion_.run_id = request.run_id;
   messages_ = std::move(candidate);
+  summary_ = std::move(summary);
+  if (!clearDraft) last_context_.clear();
   active_run_id_ = id;
   pending_plan_.clear();
   revision_ = event_sequence_ = 0;
   running_ = true;
   status_ = "submitting";
+  refreshContext();
   setOperationError({});
   if (clearDraft) { setDraftPrompt({}); clearImages(false); }
   dispatch([request = std::move(request)](backend& host, run_callback cb) mutable {
@@ -754,6 +764,7 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
 }
 
 void controller::cancel() {
+  if (compacting_) { compact_stop_.request_stop(); return; }
   if (!running_ || !backend_ || status_ == "cancelled")
     return;
   dismissPromptSuggestion();
@@ -851,6 +862,14 @@ void controller::applySnapshot(run_snapshot snapshot) {
       auto plan = plans::project(event.data);
       if (!plan.isEmpty()) pending_plan_ = std::move(plan);
     }
+    if (event.type == "model_completed" && event.run_id == active_run_id_.toStdString() &&
+        event.data.contains("context") && event.data.at("context").is_object()) {
+      const auto bytes = QByteArray::fromStdString(event.data.at("context").dump());
+      last_context_ = QJsonDocument::fromJson(bytes).toVariant().toMap();
+      last_context_["timestamp"] = time;
+      last_context_["host"] = QString::fromStdString(backend_->identity());
+      emit contextChanged();
+    }
     if (event.type == "model_started")
       partial_.clear();
     if (event.type == "model_content_delta")
@@ -943,6 +962,7 @@ void controller::applySnapshot(run_snapshot snapshot) {
       messages_.push_back({ "system", text, finished, status_, {}, start });
     }
   }
+  if (!running_) refreshContext();
   if (!running_ || approval_ || interaction_ || inputsChanged || planChanged || previous != revision_ || before != messages_.size() ||
       (cancelled && oldStatus != status_))
     save();

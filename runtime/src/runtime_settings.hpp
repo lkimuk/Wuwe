@@ -5,6 +5,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <stop_token>
+#include <wuwe/agent/llm/llm_model_discovery.h>
 
 namespace wuwe::runtime {
 // Only modelProfiles() crosses the QML boundary; it strips protected values.
@@ -19,6 +20,8 @@ struct provider_settings {
   QString endpointError() const;
   QString validationError() const;
   QString keyVariable() const;
+  std::string contextKey() const;
+  llm_model_window contextWindow(const std::vector<llm_model_info>& catalog = {}) const;
   static provider_settings environment();
 };
 
@@ -51,6 +54,8 @@ public:
   QStringList chatModels() const { return chatModels_; }
   bool loadingChatModels() const { return loadingChatModels_; }
   Q_INVOKABLE void loadChatModels();
+  void detectModelWindow();
+  llm_model_window modelWindow() const { return current_.contextWindow(chatCatalog_); }
   Q_INVOKABLE QString selectChatModel(const QString& profileId, const QString& model);
   QString selectedModelProfileId() const { return selected_; }
   bool promptSuggestionsEnabled() const { return promptSuggestionsEnabled_; }
@@ -74,6 +79,7 @@ public:
   Q_INVOKABLE QString save(const QString& provider, const QString& model, const QString& endpoint);
 signals:
   void chatCatalogChanged();
+  void modelWindowChanged();
   void modelsDiscovered(const QStringList& models, const QString& message);
   void saved();
   void connectionChanged();
@@ -86,6 +92,8 @@ private:
   problem problem_ {problem::none};
   std::stop_source chatStop_;
   QStringList chatModels_;
+  std::vector<llm_model_info> chatCatalog_;
+  void fetchCatalog();
   bool loadingChatModels_ {};
   std::stop_source discoveryStop_;
   quint64 discoveryGeneration_ {};

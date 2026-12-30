@@ -2,6 +2,7 @@
 #define WUWE_RUNTIME_BACKEND_HPP
 
 #include "workspace_permissions.hpp"
+#include <wuwe/agent/llm/llm_model_discovery.h>
 #include <wuwe/agent/core/execution_context.hpp>
 #include <wuwe/agent/host/host_service.hpp>
 
@@ -12,7 +13,16 @@
 #include <string_view>
 #include <vector>
 
+namespace wuwe { class llm_client; }
 namespace wuwe::runtime {
+
+// Desktop-only context management is opt-in for embedded Host adapters.
+struct context_profile {
+  std::shared_ptr<llm_client> client;
+  std::string settings_file;
+  std::string model_key;
+  llm_model_window window;
+};
 
 struct run_request {
   std::string prompt;
@@ -22,6 +32,8 @@ struct run_request {
   std::vector<std::vector<std::uint8_t>> png_images;
   bool prompt_suggestions = false;
   std::optional<workspace_mode> permission_mode;
+  int context_window {}; // Snapshot of the detected or manually selected budget.
+  int output_reserve {};
 };
 
 struct run_snapshot {
@@ -52,6 +64,7 @@ struct feedback_state {
 class backend {
 public:
   virtual ~backend() = default;
+  virtual context_profile contextProfile() const { return {}; }
   virtual std::string identity() const {
     return {};
   }
@@ -95,8 +108,9 @@ public:
 class host_backend final : public backend {
 public:
   host_backend(std::shared_ptr<agent::host::agent_host_service> service,
-    agent::core::agent_execution_context context);
+    agent::core::agent_execution_context context, context_profile profile = {});
 
+  context_profile contextProfile() const override { return profile_; }
   std::string identity() const override {
     return context_.agent_id;
   }
@@ -121,6 +135,7 @@ public:
 private:
   std::shared_ptr<agent::host::agent_host_service> service_;
   agent::core::agent_execution_context context_;
+  context_profile profile_;
 };
 
 // Used only when the application has not configured a host service. It fails

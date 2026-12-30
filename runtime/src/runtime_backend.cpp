@@ -48,8 +48,8 @@ run_snapshot submission_snapshot(
 } // namespace
 
 host_backend::host_backend(std::shared_ptr<agent::host::agent_host_service> service,
-  agent::core::agent_execution_context context)
-    : service_(std::move(service)), context_(std::move(context)) {
+  agent::core::agent_execution_context context, context_profile profile)
+    : service_(std::move(service)), context_(std::move(context)), profile_(std::move(profile)) {
   if (!service_)
     throw std::invalid_argument("host_backend requires an Agent Host service");
 }
@@ -70,6 +70,10 @@ void host_backend::submit(run_request request, run_callback callback) {
     .context = std::move(context),
     .input = { { "prompt", std::move(request.prompt) }, { "history", std::move(request.history) } },
   };
+  if (request.context_window) {
+    host_request.input["contextWindow"] = request.context_window;
+    if (request.output_reserve) host_request.input["outputReserve"] = request.output_reserve;
+  }
   set_prompt_suggestions(host_request, request.prompt_suggestions);
   // Binary values only cross the in-process desktop Host boundary.
   for (auto& bytes : request.png_images)

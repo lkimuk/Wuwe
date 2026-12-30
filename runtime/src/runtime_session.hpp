@@ -34,6 +34,15 @@ struct session_message {
   QVariantMap task_plan; // Public snapshot on the original prompt, never part of model history.
 };
 
+struct session_summary {
+  QString text;
+  std::size_t covered {}; // Exclusive transcript row, never a display message.
+  qint64 timestamp {};
+  qint64 before {};
+  qint64 after {};
+  int count {};
+};
+
 struct session_record {
   QString id;
   QString title;
@@ -51,6 +60,8 @@ struct session_record {
   // A path alone is not consent. Disconnect is per chat and survives restart.
   QString trusted_folder_id;
   bool stay_disconnected {false};
+  session_summary summary;
+  QVariantMap last_context; // Public counts and catalog labels, never model input or output.
 
   workspace_mode workspaceMode() const noexcept {
     return permission_mode.value_or(workspace_mode::manual);

@@ -136,6 +136,47 @@ once, above projects; opening a chat clears its unread mark. Press F2 on a
 focused project or chat to rename it. Enter saves and Escape cancels.
 Sidebar preferences are local to `desktop.ini`.
 
+## Context and summaries
+
+Select the meter next to the model picker. **Next turn** estimates the completed
+chat history (including any summary), plus the last system prompt and tool
+schemas. Draft text is added at send time. **Last request** shows one model
+round, not the sum of all calls in the chat. Expand the tools and Skills rows
+to see their names. MCP counts the two bridge schemas when enabled, not every
+remote tool. The local estimate excludes image pixels. Provider input usage,
+when available, is shown separately.
+
+Window detection is automatic. The desktop reads the selected provider's model
+catalog asynchronously on startup and on connection changes, reusing it when
+switching models. This is a metadata request, not a chat. Automatic startup
+requests exclude remote plaintext HTTP; the explicit model picker can still
+load its catalog. **Auto · provider** uses the advertised window; **Auto · input
+limit** uses a conservative input-only ceiling. When metadata is unavailable,
+known exact IDs use a built-in specification (e.g. `deepseek-v4-pro`: 1,048,576).
+Unknown models use a clearly marked 128K reference, not a hard cap. Local Ollama
+models do not inherit cloud limits based on their names.
+
+If an analysis model is configured the shared budget uses the smaller limit,
+using the reference for an unknown peer. The output reserve is one eighth of
+that window, capped at 8,192 and any lower advertised output limit. Detected
+or overridden windows reject over-budget requests instead of silently truncating
+instructions. A running request keeps its original budget. To override the window,
+open **Auto-compact at**, enter a token count and save. **Restore automatic**
+clears the override when saved. Settings are stored per endpoint and model in
+`desktop.ini`.
+
+**Auto** checks before a new send at 90% of the available input budget. Choose
+a lower threshold for earlier summaries, or **Manual** for no automatic calls.
+**Compact session** uses the current chat model without tools, in chunks if
+needed. These extra calls can incur charges. It keeps the newest completed pair
+verbatim and replaces older pairs only in model history. There must be at least
+two unsummarized pairs. Stopping, a provider failure, or a summary that does not
+save space leaves history and the draft intact; no queued send goes through.
+The current summary, its boundary, time, savings and count are saved alongside
+the original searchable transcript. Editing inside the covered prefix clears
+the summary. Summaries carry no permissions. Active tool and approval exchanges
+are never compacted.
+
 ## Configure the desktop Host
 
 Open **Menu → File → Preferences → Settings → Models**. Choose **New** to save a named

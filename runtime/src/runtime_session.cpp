@@ -62,6 +62,13 @@ QJsonObject toJson(const session_record& session) {
     { QStringLiteral("eventSequence"), static_cast<qint64>(session.event_sequence) },
     { QStringLiteral("messages"), messages },
   };
+  if (!session.last_context.isEmpty())
+    object.insert("lastContext", QJsonObject::fromVariantMap(session.last_context));
+  const auto& summary = session.summary;
+  if (summary.covered) object.insert("contextSummary", QJsonObject{
+    {"text", summary.text}, {"covered", static_cast<qint64>(summary.covered)},
+    {"timestamp", summary.timestamp}, {"before", summary.before}, {"after", summary.after},
+    {"count", summary.count}});
   if (session.permission_mode)
     object.insert("permissionMode", *session.permission_mode == workspace_mode::automatic ? "auto" : "manual");
   if (!session.trusted_folder_id.isEmpty()) object.insert("trustedFolderId", session.trusted_folder_id);
@@ -138,6 +145,19 @@ session_record fromJson(const QJsonObject& object) {
       }
     }
   }
+  session.last_context = object.value("lastContext").toObject().toVariantMap();
+  const auto summary = object.value("contextSummary").toObject();
+  const auto end = summary.value("covered").toInteger();
+  const auto text = summary.value("text").toString();
+  const auto before = summary.value("before").toInteger();
+  const auto after = summary.value("after").toInteger();
+  const int count = summary.value("count").toInt();
+  // Invalid optional snapshots fall back to projecting the original transcript.
+  if (end >= 2 && end < messages.size() && session.messages[end - 1].role == "assistant" &&
+      !text.trimmed().isEmpty() && text.size() <= 16384 && before > after && after > 0 &&
+      count > 0 && count <= end / 2)
+    session.summary = {text, static_cast<std::size_t>(end), summary.value("timestamp").toInteger(),
+      before, after, count};
   if (session.id.isEmpty() || session.conversation_id.isEmpty())
     throw std::runtime_error("session file is missing required identity");
   return session;

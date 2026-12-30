@@ -20,6 +20,7 @@ add_library(wuwe_runtime_core STATIC
     src/workspace_environment.cpp src/workspace_environment.hpp
     src/workspace_permissions.cpp src/workspace_permissions.hpp
     src/runtime_interactions.cpp src/runtime_interaction_projection.cpp src/runtime_interaction_projection.hpp
+    src/runtime_context.cpp src/runtime_context.hpp src/runtime_context_controller.cpp
     src/runtime_plan.cpp src/runtime_plan.hpp src/runtime_plan_snapshot.hpp
     src/runtime_plan_projection.cpp src/runtime_plan_projection.hpp
     src/runtime_plan_policy.cpp src/runtime_plan_policy.hpp
@@ -85,6 +86,8 @@ qt_add_qml_module(wuwe_runtime
         qml/FeedbackEditor.qml
         qml/InteractionPanel.qml
         qml/WorkspaceBar.qml
+        qml/ContextIndicator.qml
+        qml/ContextPopup.qml
         qml/GitBranchMenu.qml
         qml/WorkspacePermissionDialog.qml
         qml/ImageStrip.qml
@@ -184,6 +187,10 @@ if(WUWE_RUNTIME_BUILD_TESTS)
         target_compile_options(wuwe_runtime_prompt_suggestion_tests PRIVATE /utf-8)
     endif()
     runtime_test(plan runtime_plan_tests)
+    runtime_test(context runtime_context_tests)
+    if(MSVC)
+        target_compile_options(wuwe_runtime_context_tests PRIVATE /bigobj /utf-8)
+    endif()
     runtime_test(controller runtime_controller_tests)
     runtime_test(backend runtime_backend_tests)
     runtime_test(agent_host runtime_agent_host_service_tests)

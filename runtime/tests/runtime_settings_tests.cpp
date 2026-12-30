@@ -231,7 +231,7 @@ int main(int argc, char** argv) try {
       if (request.startsWith("GET /v1/models ")) {
         ++catalogRequests;
         authorized = request.contains("Authorization: Bearer synthetic-catalog\r\n");
-        data = R"({"data":[{"id":"chat-beta"},{"id":"chat-alpha"},{"id":"text-embedding-3-small"}]})";
+        data = R"({"data":[{"id":"chat-beta","context_window":1048576,"max_output_tokens":4096},{"id":"chat-alpha","context_length":32768},{"id":"text-embedding-3-small"}]})";
       }
       socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
         + QByteArray::number(data.size()) + "\r\n\r\n" + data);
@@ -324,6 +324,33 @@ int main(int argc, char** argv) try {
   automatic.exec();
   check(authorized && catalogRequests == 1, "key input did not automatically discover models exactly once");
   QCoreApplication::processEvents();
+  // Startup detection and picker changes use one connection-scoped metadata cache.
+  QTemporaryDir autoDir;
+  desktop_settings detected(autoDir.path());
+  check(detected.saveConnection({}, "Auto", {{"provider", "OpenAICompatible"}, {"endpoint", endpoint},
+    {"model", "chat-alpha"}, {"requireKey", false}}, {}).isEmpty(), "auto model fixture");
+  provider_settings mixed{"OpenAICompatible", "deepseek-v4-pro", endpoint, "gpt-4o-mini"};
+  check(mixed.contextWindow().tokens == 128000, "analysis model limit ignored");
+  mixed.analysisModel = "unknown-analysis";
+  check(!mixed.contextWindow().tokens && mixed.contextWindow({{"deepseek-v4-pro", {}, 8192}}).tokens == 8192,
+    "unknown analysis model raised a smaller known limit");
+  const auto priorCatalogRequests = catalogRequests;
+  QEventLoop autoWait;
+  QObject::connect(&detected, &desktop_settings::chatCatalogChanged, &autoWait, [&] {
+    if (!detected.loadingChatModels()) autoWait.quit();
+  });
+  QTimer::singleShot(5000, &autoWait, &QEventLoop::quit);
+  detected.detectModelWindow();
+  if (detected.loadingChatModels()) autoWait.exec();
+  check(detected.modelWindow().tokens == 32768 && detected.modelWindow().source == wuwe::llm_window_source::catalog,
+    "startup did not read model metadata");
+  check(detected.selectChatModel(detected.selectedModelProfileId(), "chat-beta").isEmpty(), "switch model");
+  detected.detectModelWindow();
+  check(detected.modelWindow().tokens == 1048576 && detected.modelWindow().max_output_tokens == 4096 &&
+    !detected.loadingChatModels() && catalogRequests == priorCatalogRequests + 1, "model switch ignored cached capacity");
+  check(detected.saveModelProfile({}, "Other", "Ollama", "chat-beta", endpoint).isEmpty() &&
+    detected.selectModelProfile(detected.modelProfiles().last().toMap()["id"].toString()).isEmpty() &&
+    !detected.modelWindow().tokens, "capacity leaked to another connection");
   auto* models = control("modelPicker");
   auto* analysis = control("analysisPicker");
   check(models->property("visible").toBool() && models->property("count").toInt() == 2 &&

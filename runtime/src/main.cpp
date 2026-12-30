@@ -103,6 +103,14 @@ int main(int argc, char* argv[]) try {
     &runtime, &wuwe::runtime::controller::setPromptSuggestionsEnabled);
   QObject::connect(&settings, &wuwe::runtime::desktop_settings::connectionChanged,
     &runtime, &wuwe::runtime::controller::reloadModel);
+  if (!smoke) {
+    QObject::connect(&settings, &wuwe::runtime::desktop_settings::modelWindowChanged, &runtime, [&] {
+      runtime.updateModelWindow(settings.current().contextKey(), settings.modelWindow());
+    });
+    QObject::connect(&settings, &wuwe::runtime::desktop_settings::connectionChanged,
+      &settings, &wuwe::runtime::desktop_settings::detectModelWindow);
+    settings.detectModelWindow();
+  }
   wuwe::runtime::service_settings services(root);
   QObject::connect(&services, &wuwe::runtime::service_settings::serversChanged,
     &runtime, &wuwe::runtime::controller::invalidateServices);

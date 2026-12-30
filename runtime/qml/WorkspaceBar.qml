@@ -310,4 +310,9 @@ RowLayout {
         onConfigure: bar.configure()
         onSelected: bar.selected()
     }
+    ContextIndicator {
+        Layout.minimumWidth: 34
+        agent: bar.agent
+        dark: bar.dark
+    }
 }

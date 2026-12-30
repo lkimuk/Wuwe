@@ -677,6 +677,7 @@
 </context>
 <context>
     <name>Main</name>
+    <message><source>Compacting context…</source><translation>正在压缩上下文…</translation></message>
     <message>
         <source>Environment profile</source>
         <translation>环境变量配置</translation>
@@ -1504,6 +1505,9 @@
 </context>
 <context>
     <name>wuwe::runtime::controller</name>
+    <message><source>Message and history exceed the input budget. Shorten the message or compact the chat.</source><translation>消息和历史记录超出输入预算。请缩短消息或压缩会话。</translation></message>
+    <message><source>Could not save the summary. Chat history is unchanged.</source><translation>摘要保存失败，聊天记录未更改。</translation></message>
+    <message><source>No shorter summary was available. History is unchanged. Retry or use manual mode.</source><translation>未能生成更短的摘要，历史记录未更改。请重试或改为手动压缩。</translation></message>
     <message>
         <source>Switch to the local Git branch “%1”. Keep my uncommitted changes and stop if there is a conflict.</source>
         <translation>请切换到本地 Git 分支“%1”。保留我未提交的改动，遇到冲突请停止。</translation>
@@ -2043,5 +2047,63 @@
         <source>Send</source>
         <translation>发送</translation>
     </message>
+</context>
+<context>
+    <name>ContextPopup</name>
+    <message><source>Messages</source><translation>对话消息</translation></message>
+    <message><source>System tools</source><translation>系统工具</translation></message>
+    <message><source>System prompt</source><translation>系统提示词</translation></message>
+    <message><source>MCP tools</source><translation>MCP 工具</translation></message>
+    <message><source>Skills</source><translation>Skills</translation></message>
+    <message><source>Tool results</source><translation>工具结果</translation></message>
+    <message><source>Memory</source><translation>记忆</translation></message>
+    <message><source>Knowledge</source><translation>知识库</translation></message>
+    <message><source>Other</source><translation>其他</translation></message>
+    <message><source>Output reserve</source><translation>输出预留</translation></message>
+    <message><source>Free space</source><translation>剩余空间</translation></message>
+    <message><source>Context</source><translation>上下文</translation></message>
+    <message><source>Next turn</source><translation>下一轮</translation></message>
+    <message><source>Last request</source><translation>上次请求</translation></message>
+    <message><source>%1 used</source><translation>已使用 %1</translation></message>
+    <message><source>≈ %1 / %2</source><translation>≈ %1 / %2</translation></message>
+    <message><source>Auto-compact at</source><translation>自动压缩阈值</translation></message>
+    <message><source>Manual</source><translation>手动</translation></message>
+    <message><source>Auto (%1)</source><translation>自动（%1）</translation></message>
+    <message><source>Model window</source><translation>模型窗口</translation></message>
+    <message><source>Auto-compact before sending</source><translation>发送前自动压缩</translation></message>
+    <message><source>Auto · 90% of input budget</source><translation>自动 · 输入预算的 90%</translation></message>
+    <message><source>Custom threshold</source><translation>自定义阈值</translation></message>
+    <message><source>Input tokens, e.g. 64000</source><translation>输入 Token 数，例如 64000</translation></message>
+    <message><source>Cancel</source><translation>取消</translation></message>
+    <message><source>Save</source><translation>保存</translation></message>
+    <message><source>Check the window and enter a threshold from 1,024 to the available input budget.</source><translation>请检查窗口大小。阈值应介于 1,024 和可用输入预算之间。</translation></message>
+    <message><source>Could not save context settings.</source><translation>无法保存上下文设置。</translation></message>
+    <message><source>%1 tokens</source><translation>%1 个 Token</translation></message>
+    <message><source>Provider reported %1 input tokens.</source><translation>服务商报告的输入量为 %1 个 Token。</translation></message>
+    <message><source>Request at %1. Estimates exclude image pixels.</source><translation>请求时间：%1。估算不含图片像素。</translation></message>
+    <message><source>Completed history and the last system prompt and tools. Draft not included.</source><translation>按已完成的对话及上次的系统提示词和工具估算，不含草稿。</translation></message>
+    <message><source>Compacting context…</source><translation>正在压缩上下文…</translation></message>
+    <message><source>Connect a model to compact.</source><translation>连接模型后即可压缩。</translation></message>
+    <message><source>Needs two completed turns since the last summary.</source><translation>需要至少两轮尚未压缩的完整对话。</translation></message>
+    <message><source>Will compact before sending.</source><translation>将在发送前压缩。</translation></message>
+    <message><source>Keeps your chat and the latest turn intact.</source><translation>保留全部聊天记录，最近一轮原文不变。</translation></message>
+    <message><source>Stop</source><translation>停止</translation></message>
+    <message><source>Compact session</source><translation>压缩会话</translation></message>
+    <message><source>Last summary: %1 · %2 → %3 tokens (%4 total)</source><translation>上次压缩：%1 · %2 → %3 个 Token（共 %4 次）</translation></message>
+    <message><source>Summaries use the selected model and may incur charges.</source><translation>摘要由当前模型生成，可能产生额外费用。</translation></message>
+    <message><source>Manual override</source><translation>手动指定</translation></message>
+    <message><source>Auto · provider</source><translation>自动 · 服务商返回</translation></message>
+    <message><source>Auto · input limit</source><translation>自动 · 输入上限</translation></message>
+    <message><source>Auto · model specification</source><translation>自动 · 模型规格</translation></message>
+    <message><source>Unknown · reference only</source><translation>未识别 · 参考值</translation></message>
+    <message><source>Override window (tokens)</source><translation>指定窗口大小（Token）</translation></message>
+    <message><source>Restore automatic</source><translation>恢复自动识别</translation></message>
+    <message><source>Automatic (%1)</source><translation>自动识别（%1）</translation></message>
+    <message><source>A lower threshold summarizes earlier. Output reserve follows the model limit, up to 8,192 tokens.</source><translation>阈值越低，越早生成摘要。输出预留随模型上限调整，最多 8,192 个 Token。</translation></message>
+</context>
+<context>
+    <name>ContextIndicator</name>
+    <message><source>Compacting context…</source><translation>正在压缩上下文…</translation></message>
+    <message><source>Context: %1% used (estimated)</source><translation>上下文：已使用 %1%（估算）</translation></message>
 </context>
 </TS>

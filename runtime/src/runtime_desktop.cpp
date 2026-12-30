@@ -141,9 +141,11 @@ std::shared_ptr<backend> configured_backend(const provider_settings& settings, c
     .skill_directory = directory.toStdString(),
     .planning = {.enabled = true},
   };
-  auto service = std::make_shared<agent_host_service>(std::move(options), std::move(client), tools, approvals, store);
+  auto service = std::make_shared<agent_host_service>(std::move(options), client, tools, approvals, store);
   return std::make_shared<host_backend>(service,
     agent::core::agent_execution_context {
-      .application_id = "wuwe-runtime", .workspace_id = scope, .agent_id = identity });
+      .application_id = "wuwe-runtime", .workspace_id = scope, .agent_id = identity },
+    context_profile{std::move(client), QDir(directory).filePath("desktop.ini").toStdString(),
+      settings.contextKey(), settings.contextWindow()});
 }
 } // namespace wuwe::runtime

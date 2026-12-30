@@ -1,5 +1,8 @@
 #include "runtime_settings.hpp"
 #include "profile_secret.hpp"
+#include "runtime_context.hpp"
+#include <nlohmann/json.hpp>
+#include <wuwe/common/sha256.hpp>
 #include <QRegularExpression>
 #include <QCoreApplication>
 #include <QDir>
@@ -20,6 +23,30 @@ provider_settings provider_settings::environment() {
   return {qEnvironmentVariable("WUWE_RUNTIME_PROVIDER").trimmed(),
     qEnvironmentVariable("WUWE_RUNTIME_MODEL").trimmed(),
     qEnvironmentVariable("WUWE_RUNTIME_BASE_URL").trimmed()};
+}
+
+std::string provider_settings::contextKey() const {
+  // Match existing desktop.ini keys, including saved manual overrides.
+  return common::sha256_hex(nlohmann::json::array({provider.toStdString(), endpoint.toStdString(),
+    model.toStdString(), analysisModel.toStdString()}).dump());
+}
+
+llm_model_window provider_settings::contextWindow(const std::vector<llm_model_info>& catalog) const {
+  const auto chat = resolve_llm_model_window(provider.toStdString(), model.toStdString(), catalog);
+  if (analysisModel.isEmpty() || analysisModel == model) return chat;
+  // A tool loop can switch models while sharing one request budget.
+  const auto analysis = resolve_llm_model_window(provider.toStdString(), analysisModel.toStdString(), catalog);
+  auto result = chat.tokens <= analysis.tokens ? chat : analysis;
+  if (!result.tokens) {
+    // One unknown peer: never raise a smaller known limit. A larger known
+    // limit cannot establish a hard cap for the pair, so use the UI reference.
+    const auto known = chat.tokens ? chat : analysis;
+    if (known.tokens && known.tokens <= context::default_window) result = known;
+  }
+  result.max_output_tokens = chat.max_output_tokens && analysis.max_output_tokens
+    ? (std::min)(chat.max_output_tokens, analysis.max_output_tokens)
+    : (std::max)(chat.max_output_tokens, analysis.max_output_tokens);
+  return result;
 }
 
 QString provider_settings::keyVariable() const {
@@ -357,6 +384,7 @@ QString desktop_settings::persist(const QVariantList& profiles, const QString& s
     if (catalogChanged) {
       chatStop_.request_stop();
       chatModels_.clear();
+      chatCatalog_.clear();
       loadingChatModels_ = false;
     }
     current_ = next;
@@ -396,22 +424,41 @@ QStringList chatModelIds(const llm_model_list_result& result) {
 }
 
 void desktop_settings::loadChatModels() {
-  if (managed_ || selected_.isEmpty() || problem_ != problem::none || loadingChatModels_) return;
+  if (!managed_ && !selected_.isEmpty()) fetchCatalog();
+}
+
+void desktop_settings::detectModelWindow() {
+  // Reuse a picker result when only the model changed. Never automatically
+  // send a saved key to a remote plaintext endpoint on startup.
+  emit modelWindowChanged();
+  if (!chatCatalog_.empty()) return;
+  const QUrl url(current_.endpoint);
+  if (url.scheme() == "http" && url.host() != "localhost" && url.host() != "127.0.0.1" && url.host() != "::1") return;
+  fetchCatalog();
+}
+
+void desktop_settings::fetchCatalog() {
+  if (problem_ != problem::none || loadingChatModels_) return;
   chatStop_ = std::stop_source{};
   const auto token = chatStop_.get_token();
-  auto* watcher = new QFutureWatcher<QStringList>(this);
-  connect(watcher, &QFutureWatcher<QStringList>::finished, this, [this, watcher, token] {
+  auto* watcher = new QFutureWatcher<llm_model_list_result>(this);
+  connect(watcher, &QFutureWatcher<llm_model_list_result>::finished, this, [this, watcher, token] {
     watcher->deleteLater();
     if (token.stop_requested()) return;
-    chatModels_ = watcher->result();
+    auto result = watcher->result();
+    if (!result.error_code) {
+      if (!managed_) chatModels_ = chatModelIds(result);
+      chatCatalog_ = std::move(result.models);
+      emit modelWindowChanged();
+    }
     loadingChatModels_ = false;
     emit chatCatalogChanged();
   });
   loadingChatModels_ = true;
   emit chatCatalogChanged();
   watcher->setFuture(QtConcurrent::run([profile = current_, token] {
-    try { return chatModelIds(catalog(profile, {}, token)); }
-    catch (...) { return QStringList{}; }
+    try { return catalog(profile, {}, token); }
+    catch (...) { return llm_model_list_result{.error_code = std::make_error_code(std::errc::io_error)}; }
   }));
 }
 

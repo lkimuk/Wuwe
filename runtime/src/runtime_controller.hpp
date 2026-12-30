@@ -14,11 +14,14 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <stop_token>
 
 namespace wuwe::runtime {
+namespace context { struct history; }
 
 class controller final : public QObject {
   Q_OBJECT
+  Q_PROPERTY(QVariantMap contextUsage READ contextUsage NOTIFY contextChanged)
   Q_PROPERTY(QString workspace READ workspace NOTIFY statusChanged)
   Q_PROPERTY(QString gitBranch READ gitBranch NOTIFY gitBranchChanged)
   Q_PROPERTY(QString permissionMode READ permissionMode NOTIFY statusChanged)
@@ -46,6 +49,11 @@ public:
   explicit controller(std::shared_ptr<backend> backend, std::shared_ptr<session_manager> sessions,
     QObject* parent = nullptr);
 
+  ~controller() override { compact_stop_.request_stop(); }
+  QVariantMap contextUsage() const;
+  void updateModelWindow(std::string key, llm_model_window window);
+  Q_INVOKABLE bool configureContext(int window, int threshold);
+  Q_INVOKABLE void compactSession();
   [[nodiscard]] QString draftPrompt() const;
   void setDraftPrompt(const QString& value);
   QString promptSuggestion() const { return suggestion_.visible; }
@@ -60,7 +68,7 @@ public:
   Q_INVOKABLE bool renameSession(const QString& id, const QString& title);
   [[nodiscard]] QVariantList messages() const;
   [[nodiscard]] bool running() const noexcept;
-  [[nodiscard]] QString status() const;
+  [[nodiscard]] QString status() const { return compacting_ ? QStringLiteral("compacting") : status_; }
   [[nodiscard]] QString operationError() const { return operation_error_; }
   [[nodiscard]] QVariantList sessions() const;
   [[nodiscard]] QString activeSessionId() const;
@@ -110,6 +118,7 @@ public:
   Q_INVOKABLE bool removeSession(const QString& id);
 
 signals:
+  void contextChanged();
   void feedbackChanged();
   void feedbackSaved();
   void feedbackReady(int row, const QString& runId, const QString& kind, const QString& comment);
@@ -137,6 +146,26 @@ private:
   void setOperationError(const QString& message);
   void save();
   bool submitPrompt(const QString& prompt, std::size_t keep, bool clearDraft);
+  bool submitPrepared(run_request request, const QString& prompt, std::size_t keep, bool clearDraft,
+    const QStringList& ids, context::history history);
+  void restoreContext();
+  void refreshContext();
+  int compactLimit() const;
+  int automaticWindow() const;
+  int effectiveWindow() const;
+  int outputReserve(int capacity) const;
+  std::string catalog_key_;
+  llm_model_window catalog_window_;
+  llm_model_window detected_window_;
+  void startCompaction(context::history history, std::function<void()> resume = {});
+  session_summary summary_;
+  QVariantMap last_context_;
+  qint64 history_tokens_ {};
+  bool compactable_ {};
+  bool compacting_ {};
+  std::stop_source compact_stop_;
+  int context_window_ {}; // Manual override; zero follows the selected model.
+  int compact_threshold_ {}; // -1 manual; 0 automatic; positive = tokens.
   bool save_pending_ {};
   bool read_pending_ {};
   std::uint64_t beginDispatch();
