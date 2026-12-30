@@ -27,23 +27,10 @@ Rectangle {
     RowLayout {
         anchors.fill: parent
         spacing: 0
-        Image {
-            id: brand
-            Layout.leftMargin: 12
-            Layout.preferredWidth: 16; Layout.preferredHeight: 16
-            source: "icons/flow.svg"
-            mipmap: true
-            MouseArea {
-                anchors.fill: parent
-                enabled: root.customFrame
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                onClicked: root.systemMenu(Qt.point(brand.x, root.height))
-                onDoubleClicked: root.shell.close()
-            }
-        }
         AppMenuBar {
-            objectName: "appMenuBar"
-            Layout.leftMargin: 8
+            objectName: "titleMenuButton"
+            Layout.leftMargin: 10
+            Layout.preferredWidth: 28; Layout.preferredHeight: 28
             shell: root.shell
             agent: root.agent
         }

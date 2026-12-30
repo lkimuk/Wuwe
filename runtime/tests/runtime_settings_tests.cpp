@@ -63,12 +63,19 @@ int main(int argc, char** argv) try {
     check(item != nullptr, "settings control missing");
     return item;
   };
-  check(control("windowTitleBar")->property("height").toInt() == 32 &&
-    control("appMenuBar")->property("count").toInt() == 2 &&
+  auto* header = control("windowTitleBar");
+  auto* menuButton = control("titleMenuButton");
+  auto* appMenu = control("appMenuBar");
+  check(header->property("height").toInt() == 32 &&
     control("titleDragArea")->property("width").toInt() > 0, "missing window chrome");
+  check(menuButton->property("symbol") == "menu" && !appMenu->property("visible").toBool() &&
+    QMetaObject::invokeMethod(menuButton, "clicked") && appMenu->property("visible").toBool() &&
+    appMenu->property("count").toInt() == 2, "title menu unavailable");
+  QCoreApplication::processEvents();
   auto* menu = control("fileMenu");
   check(QMetaObject::invokeMethod(menu, "open") && menu->property("visible").toBool(), "file menu unavailable");
-  QMetaObject::invokeMethod(menu, "close");
+  QMetaObject::invokeMethod(menu, "dismiss");
+  check(!appMenu->property("visible").toBool(), "title menu stayed open after dismissal");
   QCoreApplication::processEvents();
   check(control("preferencesMenu")->property("count").toInt() == 4 &&
     control("themeMenu")->property("count").toInt() == 3 &&

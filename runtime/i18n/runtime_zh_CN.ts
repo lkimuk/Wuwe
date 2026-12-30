@@ -65,6 +65,10 @@
 <context>
     <name>AppMenuBar</name>
     <message>
+        <source>Menu</source>
+        <translation>菜单</translation>
+    </message>
+    <message>
         <source>File</source>
         <translation>文件</translation>
     </message>
@@ -734,8 +738,8 @@
         <translation>取消</translation>
     </message>
     <message>
-        <source>Choose a provider and model in File → Preferences → Settings. Save to start chatting.</source>
-        <translation>在「文件 → 偏好设置 → 设置」中选择模型服务和模型，保存后即可开始对话。</translation>
+        <source>Choose a provider and model in Menu → File → Preferences → Settings. Save to start chatting.</source>
+        <translation>在「菜单 → 文件 → 偏好设置 → 设置」中选择模型服务和模型，保存后即可开始对话。</translation>
     </message>
     <message>
         <source>Close</source>

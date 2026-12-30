@@ -56,6 +56,7 @@ AbstractButton {
                 function circle(x,y,r) { c.moveTo(x+r,y); c.arc(x,y,r,0,2*Math.PI) }
                 c.beginPath()
                 switch (shape) {
+                case "menu": line(3,5,17,5); line(3,10,17,10); line(3,15,10,15); break
                 case "check": line(3,10,8,15); c.lineTo(17,5); break
                 case "pencil": line(4,13,14,3); c.lineTo(17,6); c.lineTo(7,16); c.lineTo(3,17); c.closePath(); line(12,5,15,8); break
                 case "connection": line(8,4,8,8); line(12,4,12,8); line(5,8,15,8); c.lineTo(15,10); c.arc(10,10,5,0,Math.PI); c.closePath(); line(10,15,10,18); break

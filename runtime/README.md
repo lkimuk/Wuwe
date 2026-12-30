@@ -138,7 +138,7 @@ Sidebar preferences are local to `desktop.ini`.
 
 ## Configure the desktop Host
 
-Open **File → Preferences → Settings → Models**. Choose **New** to save a named
+Open **Menu → File → Preferences → Settings → Models**. Choose **New** to save a named
 provider, model and optional endpoint. The first connection is selected by default;
 use the checkmark to change it. Deleting the selected connection does not select a
 replacement. A legacy single profile is imported on read and upgraded on the next
@@ -234,7 +234,7 @@ The existing `submit`, `decide`, `cancel` and `poll` callbacks are unchanged.
 
 ## Optional services
 
-Open **File → Preferences → Settings**. Service settings are local plaintext
+Open **Menu → File → Preferences → Settings**. Service settings are local plaintext
 metadata (`knowledge.json` and `mcp.json`), separate from chat history.
 Use HTTPS or loopback HTTP. Never put secrets in URLs, commands or arguments.
 

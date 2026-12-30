@@ -172,7 +172,7 @@ ApplicationWindow {
             width: parent.width; spacing: 14
             Label {
                 Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: qsTr("Choose a provider and model in File → Preferences → Settings. Save to start chatting.")
+                text: qsTr("Choose a provider and model in Menu → File → Preferences → Settings. Save to start chatting.")
             }
             Label {
                 Layout.fillWidth: true; wrapMode: Text.Wrap

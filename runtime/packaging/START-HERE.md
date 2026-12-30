@@ -4,7 +4,7 @@ Extract the entire ZIP to a new directory and open `bin/wuwe-runtime.exe`.
 Do not run it from the ZIP or mix DLLs from different versions. No Qt SDK,
 Python, model server or API key is needed to open the application.
 
-1. Open **File → Preferences → Settings → Models → New** and name the connection.
+1. Open **Menu → File → Preferences → Settings → Models → New** and name the connection.
    For an existing local Ollama server, select Ollama,
    enter an installed model name and leave the base URL blank (localhost:11434).
    The application does not download models or start a server.
@@ -48,7 +48,7 @@ to cancel. Check the remote state after a timeout before trying a push again.
 
 ## Optional services
 
-Open **File → Preferences → Settings**. Service settings are local plaintext
+Open **Menu → File → Preferences → Settings**. Service settings are local plaintext
 metadata (`knowledge.json` and `mcp.json`), separate from chat history.
 Use HTTPS or loopback HTTP. Never put secrets in URLs, commands or arguments.
 
