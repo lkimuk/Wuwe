@@ -26,6 +26,7 @@ public:
   [[nodiscard]] QString activeSessionId() const;
   [[nodiscard]] std::shared_ptr<const session_record> active() const;
   [[nodiscard]] bool contains(const QString& id) const;
+  [[nodiscard]] bool containsWorkspace(const QString& folder) const;
   [[nodiscard]] bool trustsWorkspace(const QString& folder, const QString& folderId) const;
 
   Q_INVOKABLE QString create(const QString& title = {});

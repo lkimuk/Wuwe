@@ -81,6 +81,14 @@ bool session_manager::contains(const QString& id) const {
     sessions_.begin(), sessions_.end(), [&](const auto& session) { return session.id == id; });
 }
 
+bool session_manager::containsWorkspace(const QString& folder) const {
+  if (folder.isEmpty()) return false;
+  std::scoped_lock lock(mutex_);
+  return std::any_of(sessions_.begin(), sessions_.end(), [&](const auto& session) {
+    return session.workspace == folder;
+  });
+}
+
 bool session_manager::trustsWorkspace(const QString& folder, const QString& folderId) const {
   if (folder.isEmpty() || folderId.isEmpty()) return false;
   std::scoped_lock lock(mutex_);
