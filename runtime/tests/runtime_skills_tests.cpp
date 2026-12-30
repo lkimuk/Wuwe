@@ -526,6 +526,72 @@ void modelSelection(bool corrupt) {
   check(store->load("plain")->status == status::completed && client->calls == 5, "catalog not isolated");
 }
 
+void manageLibrary() {
+  QTemporaryDir data, folder;
+  skill_manager manager(data.path());
+  QVariantList cpp, all;
+  for (const auto& item : manager.items()) {
+    const auto fields = item.toMap();
+    if (fields.value("category") == "cpp") cpp << item;
+    if (fields.value("canSelect").toBool()) all << item;
+  }
+  check(cpp.size() == 11 && all.size() == 32, "unexpected built-in categories or eligibility");
+  auto invalid = cpp;
+  invalid << get(manager, "plan");
+  check(!manager.setModelChoices(invalid, true).isEmpty() && manager.select("hello").catalog.empty(), "partial bulk grant");
+  check(manager.setModelChoices(cpp, true).isEmpty() && manager.select("hello").catalog.size() == 11,
+    "filtered authorization");
+  const auto selected = manager.select("/cpp-review sample");
+  auto draft = get(manager, "cpp-review");
+  const auto id = draft["id"].toString();
+  auto files = draft["files"].toMap();
+  check(files.size() == 10 && !draft["entry"].toString().contains("## references/"), "missing editor files");
+  draft["body"] = "Local workflow: references/extra.md";
+  files["references/extra.md"] = "Independent reference";
+  files["templates/report.md"] = "Template";
+  draft["files"] = files;
+  check(manager.publish(draft).isEmpty() && !manager.publish(draft).isEmpty(), "override revision check");
+  check(!manager.setModelChoices(cpp, false).isEmpty() && manager.select("hello").catalog.size() == 10,
+    "stale bulk revoke affected other versions");
+  skill_manager reopened(data.path());
+  auto local = get(reopened, "cpp-review");
+  check(local["customized"].toBool() && !local["modelSelectable"].toBool() && local["files"].toMap() == files &&
+    reopened.history(id).size() == 1, "lost override or inherited grant");
+  const auto custom = reopened.select("/cpp-review now");
+  agent::core::agent_execution_context ctx;
+  ctx.metadata[skills::binding_key] = nlohmann::json(custom.snapshots).dump();
+  const auto scope = skills::activate(data.path(), ctx, {}, false);
+  check(scope.instructions.at(0).role == "user" && scope.instructions[0].content.find("Template") != std::string::npos &&
+    scope.instructions[0].content.find("Independent reference") == std::string::npos &&
+    scope.reader && scope.reader->files.at("references/extra.md") == "Independent reference", "override trust or isolation");
+  check(reopened.exportFolder(id, QUrl::fromLocalFile(folder.path())).isEmpty() &&
+    !reopened.exportFolder(id, QUrl::fromLocalFile(folder.path())).isEmpty(), "folder export overwrote existing files");
+  auto imported = reopened.importFile(QUrl::fromLocalFile(folder.filePath("cpp-review/SKILL.md")));
+  check(imported["files"].toMap() == files && imported["entry"] == draft["body"], "folder round trip");
+  imported["body"] = imported["entry"];
+  imported["command"] = "my-review";
+  check(reopened.publish(imported).isEmpty() && get(reopened, "my-review")["category"] == "cpp", "personal copy");
+  check(reopened.setModelChoices({local}, true).isEmpty() && reopened.select("hello").catalog.contains("cpp-review"),
+    "cannot grant override");
+  for (const auto* path : {"../bad.md", "references/../bad.md", "templates/test.exe", "references/EXTRA.md"}) {
+    auto bad = files;
+    bad[path] = "bad";
+    local["files"] = bad;
+    local["body"] = local["entry"];
+    check(!reopened.publish(local).isEmpty(), "unsafe or duplicate file accepted");
+  }
+  check(reopened.resetBuiltin(id, local["revision"].toString()).isEmpty() &&
+    reopened.select("/cpp-review again").snapshots == selected.snapshots &&
+    !get(reopened, "cpp-review")["modelSelectable"].toBool(), "restore original");
+  check(skills::activate(data.path(), ctx, {}, true).reader->files.contains("references/extra.md"), "reset changed existing run");
+  check(reopened.setModelChoices(cpp, false).isEmpty() && reopened.select("hello").catalog.empty(), "bulk revoke");
+  all << get(reopened, "my-review");
+  check(!reopened.setModelChoices(all, true).isEmpty() && reopened.select("hello").catalog.empty(), "bulk overflow");
+  auto plan = get(reopened, "plan");
+  plan["tools"] = "";
+  check(!reopened.publish(plan).isEmpty(), "changed built-in tool policy");
+}
+
 void preview() {
   struct generator final : llm_client {
     llm_response complete(const llm_request& request) override {
@@ -562,6 +628,7 @@ int main(int argc, char** argv) try {
   QCoreApplication app(argc, argv);
   catalog();
   personalBeforeUpgrade();
+  manageLibrary();
   professionalPackages();
   on_demand_references();
   modelSelection(false);

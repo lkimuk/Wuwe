@@ -43,6 +43,7 @@ QString domain(const QString& command) {
   if (command == "refactor" || command == "production-review") return "engineering";
   return "general";
 }
+QString overrideKey(const QString& id) { return "override." + id; }
 } // namespace
 
 skill_manager::skill_manager(
@@ -88,9 +89,15 @@ QVariantList skill_manager::items() const {
 
 void skill_manager::add(skills::Package package, const QString& source) {
   auto fields = skills::describe(package);
-  const auto id = fields.value("id").toString();
   auto command = fields.value("command").toString();
+  // The UI keeps the original command and preference key. A local override has
+  // its own SDK identity and must never satisfy a dependency on a trusted package.
+  if (source == builtin) fields["id"] = "org.wuwe." + command;
+  const auto id = fields.value("id").toString();
   if (fields.value("category").toString().isEmpty()) fields["category"] = domain(command);
+  fields["customized"] = source == builtin && !agent::core::trusted_for_system_message(package->provenance().trust);
+  fields["customizable"] = source == builtin;
+  fields["engineeringLibrary"] = source == builtin && domain(command) != "general";
   static const QRegularExpression valid("^[a-z][a-z0-9_-]{0,47}$");
   if (!valid.match(command).hasMatch() || find(id) ||
       fields.value("body").toString().toUtf8().size() > 65536)
@@ -119,7 +126,7 @@ void skill_manager::add(skills::Package package, const QString& source) {
                                            : state_.value(key).toBool(true));
   fields["review"] = review;
   // A separate, revision-bound grant: old enablement never opts a Skill into ordinary chats.
-  const bool selectable = source != extension && (source == personal ||
+  const bool selectable = source != extension && (source == personal || source == builtin ||
     package->provenance().origin == sdk::skill_origin_kind::embedded) && skills::modelSelectable(package);
   fields["canSelect"] = selectable;
   fields["modelSelectable"] = selectable && fields.value("enabled").toBool() &&
@@ -154,8 +161,28 @@ void skill_manager::refresh() {
     }
   };
   warnings.append(builtin_warnings_);
-  for (const auto& package : builtins_)
-    attempt(str(package->descriptor().id), [&] { add(package, builtin); });
+  for (const auto& package : builtins_) {
+    const auto id = str(package->descriptor().id);
+    const auto key = overrideKey(id);
+    if (state_.contains(key)) {
+      try {
+        const auto versions = state_.value(key).toObject().value("versions").toArray();
+        if (versions.isEmpty()) throw std::invalid_argument("Empty customization");
+        const auto local = skills::thaw(directory_, versions.last().toString());
+        const auto& command = package->manifest().metadata.at("command");
+        if (local->descriptor().id != "customized." + command ||
+            local->manifest().metadata.at("command") != command ||
+            agent::core::trusted_for_system_message(local->provenance().trust) ||
+            skills::describe(local)["tools"] != skills::describe(package)["tools"])
+          throw std::invalid_argument("Invalid customization");
+        add(local, builtin);
+        continue;
+      } catch (const std::exception& e) {
+        warnings << id + ": " + QString::fromUtf8(e.what());
+      }
+    }
+    attempt(id, [&] { add(package, builtin); });
+  }
   if (extensions_) {
     for (const auto& p : extensions_->snapshot().packages()) {
       if (!p->descriptor().id.starts_with("personal.") &&
@@ -220,6 +247,22 @@ QString skill_manager::publish(const QVariantMap& draft) try {
       return tr("Enter a trigger phrase of at least two characters.");
   }
   const auto editing = draft.value("id").toString();
+  if (!editing.isEmpty()) refresh();
+  if (editing.startsWith("org.wuwe.")) {
+    const auto* old = find(editing);
+    if (!old || !old->fields.value("customizable").toBool() || old->fields.value("command") != command ||
+        old->fields.value("revision") != draft.value("revision") ||
+        old->fields.value("tools").toString() != draft.value("tools").toString())
+      return tr("Reload this skill before saving.");
+    auto next = state_;
+    const auto key = overrideKey(editing);
+    auto versions = next.value(key).toObject().value("versions").toArray();
+    const auto local = skills::build(draft, "customized." + command, "1.1." + QString::number(versions.size()));
+    versions.append(skills::freeze(directory_, local));
+    next[key] = QJsonObject{{"versions", versions}};
+    next.remove("model." + old->preference);
+    return persist(next);
+  }
   const auto id = editing.isEmpty() ? "personal." + command : editing;
   auto saved = draft;
   if (!editing.isEmpty()) {
@@ -290,6 +333,17 @@ QString skill_manager::setModelChoices(const QVariantList& versions, bool allowe
   return next == state_ ? QString{} : persist(next);
 }
 
+QString skill_manager::resetBuiltin(const QString& id, const QString& revision) {
+  refresh();
+  const auto* item = find(id);
+  if (!item || !item->fields.value("customized").toBool() || revision != revisionOf(item->package))
+    return tr("Reload this skill before saving.");
+  auto next = state_;
+  next.remove(overrideKey(id));
+  next.remove("model." + item->preference);
+  return persist(next);
+}
+
 QString skill_manager::remove(const QString& id, const QString& revision) {
   const auto* item = find(id);
   if (!item || item->fields.value("source") != personal || revision != revisionOf(item->package))
@@ -303,7 +357,8 @@ QString skill_manager::remove(const QString& id, const QString& revision) {
 
 QVariantList skill_manager::history(const QString& id) const {
   QVariantList result;
-  for (auto key : state_.value(id).toObject().value("versions").toArray()) {
+  const auto keyName = id.startsWith("org.wuwe.") ? overrideKey(id) : id;
+  for (auto key : state_.value(keyName).toObject().value("versions").toArray()) {
     try {
       result.prepend(skills::describe(skills::thaw(directory_, key.toString())));
     }
@@ -495,8 +550,8 @@ void skill_manager::preview(const QVariantMap& draft, const QString& sample, boo
   // A preview never joins the conversation, gets tools or writes a skill.
   llm_request request;
   if (create)
-    request.messages.push_back(
-      { .role = "system", .content = creator->fields.value("body").toString().toStdString() });
+    request.messages.push_back({ .role = creator->fields.value("customized").toBool() ? "user" : "system",
+      .content = creator->fields.value("body").toString().toStdString() });
   else {
     const auto package = skills::build(draft, "preview.skill", "1.0.0");
     request.messages.push_back({ .role = "user",
