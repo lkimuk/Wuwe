@@ -14,8 +14,10 @@
         "cpp.standard.standard_availability",
         "cpp.verification.tooling"
       ],
-      "bytes": 52928,
-      "sha256": "73c31a63f5ec13cd5f2beb341b15a72e97e753e2f04c7053eaf42feef735396d"
+      "bytes": 53167,
+      "sha256": "166a5a669edb28499123eb34105435b451d9aa1fcc4e7b27dea512f476b73796",
+      "entry_bytes": 1753,
+      "entry_sha256": "227b873e808729b7aca74e5f74b24b6391b3d33e536b5f9e81225417322b7001"
     },
     "cpp-lifetime": {
       "modules": [
@@ -24,8 +26,10 @@
         "cpp.safety.undefined_behavior",
         "cpp.error_handling.error_model"
       ],
-      "bytes": 23679,
-      "sha256": "6423aa0f6b777c75ab8f082ff06cefc6571a526c4cf1752abba71c1aa75e1d4e"
+      "bytes": 23918,
+      "sha256": "8740c9789edbf9449abbb88bc43c2a7e3816be440166a98e0a7ec44dccd7227c",
+      "entry_bytes": 1356,
+      "entry_sha256": "644093140f1f2d2856700709f26a85dc01e45b0669533161f42b013ca10b5256"
     },
     "cpp-api": {
       "modules": [
@@ -42,8 +46,10 @@
         "cpp.safety.undefined_behavior",
         "cpp.standard.cpp23.best_practices"
       ],
-      "bytes": 62722,
-      "sha256": "41be4f8fba981607fa3efe9b65395ad385b3ef0eba29a91b54b080f0031f4bb0"
+      "bytes": 62961,
+      "sha256": "38e43129952ca3d21831d730b17c465070ead8fb030b059f8fc67ca818c92763",
+      "entry_bytes": 1910,
+      "entry_sha256": "574d9d2d270f379c70ef492d85705588b8ac80c1d368f8b6bbc47d0e8c7c2de6"
     },
     "cpp-modernize": {
       "modules": [
@@ -57,8 +63,10 @@
         "cpp.safety.ownership_and_lifetime",
         "cpp.resource_management.raii"
       ],
-      "bytes": 47729,
-      "sha256": "157b2b0bc635c011cf40d99d7840fe638b442f44a06dd077e2ea99d30a918b1f"
+      "bytes": 47968,
+      "sha256": "ae5aac37f71a8f287c33bc80c188ce3a565bf1c97f35bf87b0ba36cd330868dc",
+      "entry_bytes": 1701,
+      "entry_sha256": "b1adf8921beddee0263a2454eff94af1eb1c6ce52bd52266a4822c39552daab1"
     },
     "cpp-templates": {
       "modules": [
@@ -67,8 +75,10 @@
         "cpp.standard.cpp17.best_practices",
         "cpp.standard.cpp20.best_practices"
       ],
-      "bytes": 25023,
-      "sha256": "b13548a0becde9e1d731f3c4271ed34722fc08c1f0166dc64d33c3aeb3fdd42e"
+      "bytes": 25262,
+      "sha256": "1b4f585af17664b85b3c2548bab8af395d342d877b62ff1a50a9c2271d484e6e",
+      "entry_bytes": 1387,
+      "entry_sha256": "3d00fb94cc08ecb3c1e3db7496a1d766e0cb4f7031df350bf4fb3f02e5f62fb6"
     },
     "cpp-concurrency": {
       "modules": [
@@ -83,8 +93,10 @@
         "cpp.concurrency.tasks_and_futures",
         "cpp.concurrency.thread_pools_executors"
       ],
-      "bytes": 53718,
-      "sha256": "65c131a3324885e277fab3011c6d684967028caf286f616187ed5cf5c5a07d39"
+      "bytes": 53957,
+      "sha256": "ec706e392bf3c3c516c050ee78de97c5b04f416ebb54fd2e32be74ff9b6b86ce",
+      "entry_bytes": 2692,
+      "entry_sha256": "3da13079c6c2ffbd49f61eaf129ee1dcd76d6ab68352778fdc6439af35549a5c"
     },
     "cpp-containers": {
       "modules": [
@@ -96,8 +108,10 @@
         "cpp.api_design.interface_intent",
         "cpp.concurrency.concurrent_data_structures"
       ],
-      "bytes": 37566,
-      "sha256": "25e887d8718909d517577f30615e89a11f1a27094b1f96b2e8122b0f3efb5b7c"
+      "bytes": 37805,
+      "sha256": "428b5b62549e261169a35d012615f2eb2cc7db85cfaaea6f22f7deeb8e258b39",
+      "entry_bytes": 1611,
+      "entry_sha256": "5023bfb4ab3821d5740f13747e192846aee5db5840fb842cad054865948439ac"
     },
     "cpp-atomics": {
       "modules": [
@@ -107,8 +121,10 @@
         "cpp.concurrency.atomics_memory_model",
         "cpp.concurrency.lock_free_expert"
       ],
-      "bytes": 25630,
-      "sha256": "6cd0c537ebb3ab27e5677d48d5b775cf4fb0c98721ba16586687b7a4861ff6bc"
+      "bytes": 25869,
+      "sha256": "7939903481cff6ed326a90b2cdf49119f516eedddecd18486f858e96d0d5d345",
+      "entry_bytes": 1473,
+      "entry_sha256": "35c4965f6533a8ffb69c2f9457551be161bcd79b697a1cbf9d69ad201bb1c348"
     },
     "cpp-execution": {
       "modules": [
@@ -122,8 +138,10 @@
         "cpp.concurrency.tasks_and_futures",
         "cpp.concurrency.thread_pools_executors"
       ],
-      "bytes": 43949,
-      "sha256": "6d35a55b94b36a983dce9fbd63538d743e81fb49caee6817808ec6ed72112f5d"
+      "bytes": 44188,
+      "sha256": "37add74887a856734766265f50a9c8e7f9796872b586b56b1f27ce1d08a211a4",
+      "entry_bytes": 1703,
+      "entry_sha256": "4fc4236b11030b014f6924aed7f71b06cd296101942930e486d819f9253ffe46"
     },
     "cpp-low-latency": {
       "modules": [
@@ -137,8 +155,10 @@
         "cpp.standard.cpp17.best_practices",
         "cpp.standard.cpp20.best_practices"
       ],
-      "bytes": 48512,
-      "sha256": "88424c1f15dfd46b4950a95f43a1c65d5e7a01326c7d2f86b99114c87093330d"
+      "bytes": 48751,
+      "sha256": "93ad80dcb32902fcbca333e1621a169eeefa258433ec8965dd40701a002c1b79",
+      "entry_bytes": 2239,
+      "entry_sha256": "48a8d22718577ec59afd70354e29c07d8f69b38c7a1d9f06274d9d92167825fd"
     },
     "cpp-verify": {
       "modules": [
@@ -146,8 +166,10 @@
         "cpp.verification.tooling",
         "cpp.verification.execution"
       ],
-      "bytes": 19905,
-      "sha256": "02675a05c77a73ad9d24a3e7180cd05e1012a97f12d6ab77a8aa5ad9d2060764"
+      "bytes": 20144,
+      "sha256": "2035f911f015bb2347fd17c9bdc15d8cf054c7cffc79e0698c75f32aa9dd08b0",
+      "entry_bytes": 1312,
+      "entry_sha256": "2ef84c6cb52ee24e6ee379307cb3206327525a9d6590cc8ab58b8bb54250fb17"
     },
     "cmake-targets": {
       "modules": [
@@ -156,8 +178,10 @@
         "cmake.project.compiler_options",
         "cmake.project.sources_options_modules"
       ],
-      "bytes": 13890,
-      "sha256": "b072cddbcc7dd12a74ec448a409462a9ba996c31072f8219de6c10fa456c73fb"
+      "bytes": 14129,
+      "sha256": "c1db170fa77ea30173cd684f148d9b3ec2df878323583dae8d9fba9c523a1225",
+      "entry_bytes": 1373,
+      "entry_sha256": "3ba21a9d59828d61536c9b13ae73a48d4fbeddfc9e876aa983e8aa9ecccea970"
     },
     "cmake-package": {
       "modules": [
@@ -166,8 +190,10 @@
         "cmake.distribution.install_export_package",
         "cmake.dependencies.package_management"
       ],
-      "bytes": 15545,
-      "sha256": "10b0f6fb519d4b0bafa3ff05b2f9b096b8dfe955403a37788cf37cadbefc5b3f"
+      "bytes": 15784,
+      "sha256": "b5ac6d13871f8d582f6096393ba1aa50e4c3dfe9ffc686a194c14528916e2a25",
+      "entry_bytes": 2413,
+      "entry_sha256": "84bbf1890ed07ba58c04799fe040b877bae8b657cb082d1b6833548eaba8f087"
     },
     "cmake-dependencies": {
       "modules": [
@@ -176,8 +202,10 @@
         "cmake.dependencies.package_management",
         "cmake.reproducibility.presets_toolchains"
       ],
-      "bytes": 12994,
-      "sha256": "6186917189ea5594c4c280625cdab181bc9446ac6d4e3cc94ba87c0571294844"
+      "bytes": 13233,
+      "sha256": "5764c623c1b3c0c88d550bc21fc42b045ddef37a2f7d70bdae08f1dff2a87514",
+      "entry_bytes": 1403,
+      "entry_sha256": "ccb0c860a7743120c9cedb7503e85840a5e0677d7a6431fa13273f63c5a659ec"
     },
     "cmake-testing": {
       "modules": [
@@ -186,8 +214,10 @@
         "cmake.reproducibility.presets_toolchains",
         "cmake.project.compiler_options"
       ],
-      "bytes": 13538,
-      "sha256": "43794617a5f5137e273167e2773f9850406bbb4bf1bbeb70ff377de8a26666ca"
+      "bytes": 13777,
+      "sha256": "556f1a7488567bc3d2b565d7a48bf0e3e8f87405fc3812a59aa98ee880542ee8",
+      "entry_bytes": 1386,
+      "entry_sha256": "d38cae00eeac55bb3d94061c02b903e6333cdc645f5e106fa55e091369b595bf"
     },
     "python-review": {
       "modules": [
@@ -198,8 +228,10 @@
         "python.typing.static_typing",
         "python.testing.testing_practices"
       ],
-      "bytes": 24749,
-      "sha256": "84558d636eb487f0766f9bb789befe98dba5a555650d118881eec537f6a9603a"
+      "bytes": 24988,
+      "sha256": "79ef114b2936d669e2dfea36b6c631aeaa2c5252dec31e5455d777dc03c3dc7b",
+      "entry_bytes": 1532,
+      "entry_sha256": "7317e25c10c9c84438ee922d5e649be4ede29179c29decf74313605e0f05330b"
     },
     "python-api": {
       "modules": [
@@ -209,8 +241,10 @@
         "python.functions.function_contracts",
         "python.typing.static_typing"
       ],
-      "bytes": 22670,
-      "sha256": "2a94502814f92ebb816b2bb07fdf52289fd3ea7cd11856d5e7b3da9103293416"
+      "bytes": 22909,
+      "sha256": "d1d73859efbd30931110896eeb46e3464eaf9c9f5a3cc3b8696ada3aa6d34ff5",
+      "entry_bytes": 1427,
+      "entry_sha256": "e38f0957364abe902897398fbbdfeb82c1630cd541c83903e22cf7477ded9d76"
     },
     "python-testing": {
       "modules": [
@@ -219,8 +253,10 @@
         "python.typing.static_typing",
         "python.style.readability_and_naming"
       ],
-      "bytes": 17661,
-      "sha256": "0977e8566dfdfeabd4ea4451e0748417eb72d715115ae3d0e7852c58ecdcf69b"
+      "bytes": 17900,
+      "sha256": "4ae0decde95948aecd207058e30313ac11ce944a05bd32f929167328508f5b63",
+      "entry_bytes": 1363,
+      "entry_sha256": "ef7aba2d0f372a5040c0dfc9d61de736932eb036b212370dfb8bcd4397b597d9"
     },
     "python-cli": {
       "modules": [
@@ -229,8 +265,10 @@
         "python.security.security_boundaries",
         "python.safety.resources_and_errors"
       ],
-      "bytes": 17627,
-      "sha256": "5fe4eae73516b066227fc7f32a1a442f3d63bfce3218d63e52e221ae2b1a4707"
+      "bytes": 17866,
+      "sha256": "cdabd8cd56dcbdbd9d98583cd9f8275afc7957378f95ec110ca0b625c7f9d7cf",
+      "entry_bytes": 1363,
+      "entry_sha256": "c79857ab0587ade3abfd19d4529930123a98fc253e24bf15d9b210fd7bb3f831"
     },
     "python-packaging": {
       "modules": [
@@ -239,8 +277,10 @@
         "python.cli.cli_applications",
         "python.testing.testing_practices"
       ],
-      "bytes": 17229,
-      "sha256": "76c6a4a8b826faef77272f124784b88bdb0dcd526b8be4792c5ac470dd968102"
+      "bytes": 17468,
+      "sha256": "9b4e14a62a73ea78c575de859fcde5a30fda2a90d859f0f4c456932a17be9f40",
+      "entry_bytes": 1343,
+      "entry_sha256": "c44d1622ca81b79d63a749903d78f894c02a74c9196525a62069d6c093e216a9"
     },
     "python-concurrency": {
       "modules": [
@@ -249,8 +289,10 @@
         "python.safety.resources_and_errors",
         "python.performance.performance_engineering"
       ],
-      "bytes": 17480,
-      "sha256": "eefba1f569d04f94354880c956360af3a87f99a518ccdfa32f7a450e4016539d"
+      "bytes": 17719,
+      "sha256": "4930afcddcfcf1c9a71946119a85ffc62fdededb47223c6f424d9568aec45f90",
+      "entry_bytes": 1392,
+      "entry_sha256": "80fd9de0be0b4e3bfd986dc07fce3cd56ad9bf6c90dc38a83a492576a400c3d4"
     },
     "python-performance": {
       "modules": [
@@ -260,8 +302,10 @@
         "python.packaging.project_packaging",
         "python.quality.data_model_and_control_flow"
       ],
-      "bytes": 21785,
-      "sha256": "ba1ffb7a6d5f7bf1df29dce817b7e1fdd75927e1dc6dae1aa97bddf4b2ba176b"
+      "bytes": 22024,
+      "sha256": "2ae070b29c35c1e54714bbb72b90f748ac933876b0d0e5d08895bcb801e5f8bb",
+      "entry_bytes": 1461,
+      "entry_sha256": "fb6ef32b090f96de7c6941325de2cc76789625cb453ad406fca51119424592d0"
     },
     "production-review": {
       "modules": [
@@ -271,8 +315,10 @@
         "generic.code_quality.api_usability",
         "generic.refactoring.duplication_extraction"
       ],
-      "bytes": 16785,
-      "sha256": "7db55932cc82a9b0c205c7a8b8021c23a17524d7c114f552b1a8fb0fa98f079d"
+      "bytes": 17024,
+      "sha256": "782a00876067a41a79ea1c5d1e774b368c5140b7a9a48b26135035e1f19a84a8",
+      "entry_bytes": 1527,
+      "entry_sha256": "d041fcf9ec144f4a79f4913052d4f2a4b0b3bb134b6ef4c1a79eb05de68c3ecb"
     },
     "refactor": {
       "modules": [
@@ -283,8 +329,10 @@
         "generic.refactoring.parameterized_abstraction",
         "generic.code_quality.expressive_implementation"
       ],
-      "bytes": 20220,
-      "sha256": "4c3eca31e9731d627a474ecd171ca877e3efa315b1b3869f35c77a6bc78a937a"
+      "bytes": 20459,
+      "sha256": "b5410c74054259ded538539c3a3bb10d2ba90ab27374cdf86c7bbad684f9388f",
+      "entry_bytes": 1568,
+      "entry_sha256": "c44dd044361869dde136c29cf66224c8176f3ef2c5e90d46888f78db9bf9da20"
     },
     "git-workflow": {
       "modules": [
@@ -293,8 +341,10 @@
         "git.collaboration.conflict_and_review",
         "git.history.rewrite_safety"
       ],
-      "bytes": 17807,
-      "sha256": "0f671b6f5dd83b4958e08728cb22b522d02c6b7ab4255f92d82b251e1953352d"
+      "bytes": 18046,
+      "sha256": "a9fd61da93f0ec4a8183747d91bb0253db2eb659e951c5011098994cfe740312",
+      "entry_bytes": 1461,
+      "entry_sha256": "bd5f03aca937509dd6eaa1123cab06d3aad320cc33b7ca16fddf5f1ac7e4fd16"
     },
     "git-commit": {
       "modules": [
@@ -302,16 +352,20 @@
         "git.workflow.commit_hygiene",
         "git.history.rewrite_safety"
       ],
-      "bytes": 14211,
-      "sha256": "177379559ec952de51044796dfb71aa92dbc22b942a6364b49a0744cc9849894"
+      "bytes": 14450,
+      "sha256": "00465699c51498f2de4650d24f2f2e8733e745ae48556c5f2a8063c69beab8d6",
+      "entry_bytes": 1339,
+      "entry_sha256": "0ff8d2805723447072316f504b5e9a95f0f0a1d30f5313836c56ade83b1d2174"
     },
     "git-cleanup": {
       "modules": [
         "git.workflow.working_tree_safety",
         "git.workflow.stash_and_clean_safety"
       ],
-      "bytes": 8116,
-      "sha256": "2abdce4a5db9e8b025082c4545ddbe0c80bef5c4506e1366f9e1edc8aeb04c41"
+      "bytes": 8355,
+      "sha256": "edf9b00aae9a61450671b3739c02bf692691cbb9546c49e4e7814a940f70d8d4",
+      "entry_bytes": 1238,
+      "entry_sha256": "bbf5186c30d9dcc1e610e56c841d3bfc53d489e680044d601e3d552c398a87b5"
     }
   },
   "packs": {

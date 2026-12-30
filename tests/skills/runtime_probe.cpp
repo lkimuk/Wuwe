@@ -1,5 +1,9 @@
 // Integration check for the project Skills. No provider, tools or user settings.
 #include "runtime_skills.hpp"
+#include "runtime_agent_host_service.hpp"
+#include <wuwe/agent/llm/context_budget.hpp>
+#include <chrono>
+#include <thread>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -30,6 +34,62 @@ QVariantMap find(const skill_manager& manager, const QString& name) {
     if (item.value("command") == name && item.value("source") == "project") return item;
   }
   throw std::runtime_error("Missing project command: " + name.toStdString());
+}
+
+// Test the prepared provider request, not just package activation. The mock
+// requests the largest document and verifies the full response on round two.
+struct reader_client final : wuwe::llm_client {
+  std::string entry, path, expected;
+  int calls = 0;
+  size_t firstTokens = 0;
+  bool completeRead = false;
+
+  wuwe::llm_response complete(const wuwe::llm_request& request) override {
+    if (++calls == 1) {
+      check(request.messages.size() == 2 && request.messages.front().content == entry &&
+        request.messages.back().content == "test", "unexpected initial payload");
+      check(request.tools.size() == 1 && request.tools.front().name == skills::reference_reader::name,
+        "missing reader");
+      firstTokens = wuwe::agent::llm::context_budget_manager{}.measure(request).input_total();
+      return { .tool_calls = {{"read-1", skills::reference_reader::name, json{{"path", path}}.dump()}} };
+    }
+    const auto& reply = request.messages.back();
+    completeRead = reply.role == "tool" && reply.context_source == wuwe::llm_context_source::skill &&
+      reply.content == path + "\n\n" + expected;
+    return { .content = "done" };
+  }
+};
+
+size_t checkHost(const QString& directory, const std::vector<std::string>& snapshots,
+    const skills::activation& activation, int window, const std::string& key) {
+  namespace ar = wuwe::agent::runtime;
+  auto client = std::make_shared<reader_client>();
+  client->entry = activation.instructions.at(0).content;
+  for (const auto& [path, text] : activation.reader->files) {
+    if (text.size() > client->expected.size()) {
+      client->path = path;
+      client->expected = text;
+    }
+  }
+  auto store = std::make_shared<ar::in_memory_agent_run_store>();
+  agent_host_service host(agent_host_options{.skill_directory = directory.toStdString()},
+    client, nullptr, nullptr, store);
+  wuwe::agent::host::create_run_request request;
+  request.context.run_id = "probe";
+  request.context.conversation_id = "local";
+  request.context.metadata[skills::binding_key] = json(snapshots).dump();
+  request.input = {{"prompt", "test"}, {"contextWindow", window}};
+  check(bool(host.create_run({}, request)), key + ": Host refused request");
+  auto run = store->load("probe");
+  for (int i = 0; run && !ar::terminal(run->status) && i < 3000; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    run = store->load("probe");
+  }
+  check(run && run->status == ar::agent_run_status::completed && client->calls == 2 && client->completeRead,
+    key + ": reference failed at window " + std::to_string(window) + (run ? ": " + run->error : ""));
+  check(run->admitted_tool_results.at("read-1").outcome.content == client->path,
+    key + ": reference body persisted instead of receipt");
+  return client->firstTokens;
 }
 
 void verify(const QString& project, const json& suite) {
@@ -71,9 +131,22 @@ void verify(const QString& project, const json& suite) {
     check(result.instructions.size() == 1 && result.instructions.front().role == "user", key + ": trust");
     const auto& body = result.instructions.front().content;
     const auto digest = QCryptographicHash::hash(QByteArray::fromStdString(body), QCryptographicHash::Sha256);
-    check(body.size() == info.at("bytes").get<size_t>() &&
-      digest.toHex().toStdString() == info.at("sha256").get<std::string>(), key + ": body mismatch");
-    std::cout << '/' << key << " OK (" << body.size() << " bytes)\n";
+    const auto full = item.value("body").toString().toUtf8();
+    check(result.reader && result.reader->files.size() == info.at("references").size() &&
+      full.size() == info.at("bytes").get<qsizetype>() &&
+      QCryptographicHash::hash(full, QCryptographicHash::Sha256).toHex().toStdString() == info.at("sha256").get<std::string>(),
+      key + ": incomplete reviewed package");
+    for (const auto& [path, contents] : result.reader->files)
+      check(skills::readMarkdown(root + name + '/' + QString::fromStdString(path)).toStdString() == contents,
+        key + ": pinned reference mismatch");
+    check(body.size() == info.at("entry_bytes").get<size_t>() &&
+      digest.toHex().toStdString() == info.at("entry_sha256").get<std::string>(), key + ": body mismatch");
+    size_t tokens = 0;
+    for (int window : {8192, 16384, 32768})
+      tokens = checkHost(settings.path(), selected.snapshots, result, window, key);
+    check(tokens == selected.entry_tokens + wuwe::agent::llm::heuristic_context_token_estimator{}.estimate_message(
+      {.role = "user", .content = "test"}), key + ": preflight estimate mismatch");
+    std::cout << '/' << key << " OK (" << body.size() << " bytes, first input " << tokens << " tokens)\n";
   }
   size_t negatives = 0;
   for (const auto& test : suite.at("cases")) {
@@ -105,7 +178,8 @@ void verify(const QString& project, const json& suite) {
     const auto restored = skills::activate(settings.path(), context, {}, true);
     const auto body = QByteArray::fromStdString(restored.instructions.at(0).content);
     check(QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex().toStdString() ==
-      commands.at(key).at("sha256").get<std::string>(),
+      commands.at(key).at("entry_sha256").get<std::string>() && restored.reader &&
+      restored.reader->files.at("references/" + commands.at(key).at("references").at(0).get<std::string>()).find("\nChanged.") == std::string::npos,
       key + ": changed snapshot");
   }
   manager.setWorkspace({});

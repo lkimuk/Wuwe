@@ -2,15 +2,18 @@
 name: C++ Code Review
 command: cpp-review
 description: Review C++ changes for undefined behavior, ownership, conversions, bounds, API contracts and verification gaps.
+references: on-demand
 ---
 
 Trace changed contracts through callers and failure paths. Rank confirmed regressions by impact, with file, line, triggering input and a focused test. Separate pre-existing issues. For concurrency, also consider /cpp-concurrency or /cpp-atomics.
+
+Use `read_skill_reference` with the exact `references/…md` path below to inspect relevant guidance before applying it. Start with the most specific module, not the entire catalog. If a result is omitted, do not claim to have read it.
 
 Use the request, code and build settings to interpret `when` and `unless`; these are conditions, not executable expressions. Do not assume a flag is true because a module is present. Respect exceptions and their required evidence. Apply hard constraints first, recommendations second, preferences only to break ties. Examples are illustrative, not findings.
 
 Stay within the requested scope and permissions. For reviews, report concrete evidence and distinguish confirmed issues from hypotheses. State what was verified and what was not. Answer in the user's language.
 
-## Included guidance
+## Available on demand
 
 - [C++ Core Baseline](references/language-baseline.md)
 - [C++ Undefined Behavior Safety](references/undefined-behavior.md)

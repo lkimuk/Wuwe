@@ -563,6 +563,17 @@ except for `/plan`, which always has an empty tool scope, including older snapsh
 A comma-separated tool list restricts invocation to the declared tools, subject
 to normal policy and approvals. Small `references/*.md` and `templates/*.md`
 files are included in the reviewed instructions (16 per directory, 64 KiB total).
+By default they are also sent inline. Folder Skills with no `tools` restriction
+can set `references: on-demand` in the header. Link the available files in the
+body and tell the model to call `read_skill_reference` with a listed `path`
+(e.g. `references/usage-requirements.md`). The model initially sees the body,
+templates and the reader schema, not the reference contents. Each read uses the
+normal tool-round budget. It can only access this run's reviewed snapshot, never
+live project paths. Newest requested files take priority. Duplicate files and
+whole files that no longer fit are marked `Omitted`; no rule is cut in half.
+This mode requires tool support and cannot be combined with `/plan`, `tools: none`
+or an allowlist. Refresh and approve the new revision before use. A flat export
+includes the full reviewed text and does not enable on-demand mode.
 Scripts are never executed by the loader. Markdown export is a flattened copy,
 not a distribution format for dependencies. To ship a versioned [SDK package](../docs/skills.md),
 put the complete `skill.json` directory under one of those roots or register it in

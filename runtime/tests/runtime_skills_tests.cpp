@@ -274,6 +274,63 @@ void professionalPackages() {
   write(root + "SKILL.md", "replaced");
   check(!manager.select("/calculate input").error.isEmpty(), "tampered directory package accepted");
 }
+void on_demand_references() {
+  QTemporaryDir data, workspace;
+  const auto root = workspace.filePath(".wuwe/skills/focused/");
+  const QByteArray header = "---\nname: Focused\ncommand: focused\nreferences: on-demand\n";
+  write(root + "SKILL.md", header + "---\nLook up the relevant reference.");
+  write(root + "references/a.md", QByteArray(8000, 'A'));
+  write(root + "references/b.md", QByteArray(8000, 'B'));
+  write(root + "templates/output.md", "EAGER TEMPLATE");
+  skill_manager manager(data.path());
+  manager.setWorkspace(workspace.path());
+  const auto item = get(manager, "focused");
+  check(item["body"].toString().contains("AAAAA") && item["body"].toString().contains("BBBBB"),
+    "review omitted references");
+  check(manager.setEnabled(item["id"].toString(), item["revision"].toString(), true).isEmpty(), "enable");
+  auto selected = manager.select("/focused test");
+  agent::core::agent_execution_context ctx;
+  ctx.metadata[skills::binding_key] = nlohmann::json(selected.snapshots).dump();
+  auto scope = skills::activate(data.path(), ctx, {}, false);
+  check(scope.reader && scope.reader->files.size() == 2 && scope.instructions.size() == 1 &&
+    scope.instructions.front().content == "Look up the relevant reference.\n\n## templates/output.md\nEAGER TEMPLATE",
+    "wrong eager text");
+  for (const auto* bad : {"../a.md", "references/missing.md", "templates/output.md", "SKILL.md"})
+    check(!scope.reader->invoke({.name = skills::reference_reader::name,
+      .arguments_json = nlohmann::json{{"path", bad}}.dump()}).succeeded(), "unlisted path accepted");
+  bool collision = false;
+  try {
+    (void)skills::activate(data.path(), ctx, scope.reader->descriptors(), true);
+  } catch (const std::invalid_argument&) { collision = true; }
+  check(collision, "reader shadowed an existing tool");
+  llm_request request;
+  request.context_budget = llm_context_budget{.context_window_tokens = 4096, .reserved_output_tokens = 512,
+    .overflow = llm_context_overflow_policy::reject};
+  request.messages = {{.role = "user", .content = "keep this"}};
+  for (const auto* path : {"references/a.md", "references/b.md", "references/b.md"}) {
+    auto receipt = scope.reader->invoke({.name = skills::reference_reader::name,
+      .arguments_json = nlohmann::json{{"path", path}}.dump()});
+    check(receipt.succeeded() && receipt.content == path, "unexpected reference receipt");
+    request.messages.push_back({.role = "tool", .content = receipt.content,
+      .name = skills::reference_reader::name, .tool_call_id = std::to_string(request.messages.size())});
+  }
+  scope.reader->expand(request);
+  check(request.messages.front().content == "keep this" && request.messages[1].content == "Omitted" &&
+    request.messages[2].content == "Omitted" && request.messages[3].content == "references/b.md\n\n" + std::string(8000, 'B'),
+    "budget or duplicate handling");
+  check(bool(agent::llm::context_budget_manager{}.fit(request, *request.context_budget)), "references exceeded budget");
+  write(root + "references/b.md", "replacement");
+  check(!manager.select("/focused test").error.isEmpty(), "reference edit did not invalidate approval");
+  auto resumed = skills::activate(data.path(), ctx, {}, true);
+  check(resumed.reader->files.at("references/b.md") == std::string(8000, 'B'), "resumed live file");
+  for (const auto* tools : {"none", "local_time"}) {
+    write(root + "SKILL.md", header + "tools: " + tools + "\n---\nRestricted");
+    manager.refresh();
+    check(!manager.warning().isEmpty() && !manager.select("/focused test").error.isEmpty(),
+      "restricted skill gained a reader");
+  }
+}
+
 void preview() {
   struct generator final : llm_client {
     llm_response complete(const llm_request& request) override {
@@ -310,6 +367,7 @@ int main(int argc, char** argv) try {
   QCoreApplication app(argc, argv);
   catalog();
   professionalPackages();
+  on_demand_references();
   preview();
   resume(false);
   resume(true);

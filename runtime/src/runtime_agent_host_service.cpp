@@ -407,7 +407,14 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   const auto plan_error = policy.bind(context, saved ? &*saved : nullptr, *runtime_,
     scope.restricted ? nullptr : tools_.get(), config_);
   if (!plan_error.empty()) return submission_result::failure(make_error(code::conflict, plan_error));
-  const auto run_tools = policy.tool ? compose_tool_providers(tools_, policy.tool) : tools_;
+  auto run_tools = policy.tool ? compose_tool_providers(tools_, policy.tool) : tools_;
+  if (scope.reader) {
+    if (!config_.max_tool_rounds)
+      return submission_result::failure(make_error(code::unavailable, "Skill references require a tool round"));
+    // Never mutate the shared provider: other runs must not see this catalog.
+    run_tools = run_tools ? compose_tool_providers(scope.reader, run_tools)
+                          : compose_tool_providers(scope.reader);
+  }
   auto& log = journals_[id];
   if (!log)
     log = std::make_shared<journal>();
@@ -415,7 +422,7 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   llm_client& provider = log->suggestions ? *log->suggestions : *client_;
   const int rounds = static_cast<int>(config_.max_tool_rounds);
   using scoped = agent::skills::scoped_tool_provider<composite_tool_provider>;
-  auto runner = !tools_ ? llm_agent_runner(provider, rounds)
+  auto runner = !run_tools ? llm_agent_runner(provider, rounds)
     : scope.restricted ? llm_agent_runner(provider, std::make_shared<scoped>(tools_, scope.tools), rounds)
                        : llm_agent_runner(provider, run_tools, rounds);
   const bool responding = answer.has_value();
@@ -439,7 +446,7 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
   if (!scope.instructions.empty() || !config_.analysis_model.empty() || (revision && log->turn_images) || log->suggestions) {
     llm_agent_callbacks presentation;
     presentation.prepare_model_request = [model = config_.analysis_model, images = log->turn_images,
-        planning = bool(policy.tool), instructions = std::move(scope.instructions),
+        planning = bool(policy.tool), reader = scope.reader, instructions = std::move(scope.instructions),
         suggest = bool(log->suggestions)](llm_request next) {
       // Only the provider-facing request receives this instruction, not the continuation.
       if (suggest) prepare_prompt_suggestions(next);
@@ -454,7 +461,8 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
       }
       // Only this turn's real tool results trigger analysis, including after approval.
       if (!model.empty() && std::any_of(next.messages.begin(), next.messages.end(), [&](const auto& m) {
-            return m.role == "tool" && (!planning || m.name != plans::plan_tool::name);
+            return m.role == "tool" && (!planning || m.name != plans::plan_tool::name) &&
+              (!reader || m.name != skills::reference_reader::name);
           }))
         next.model = model;
       // Only the model-facing copy gets skill text. Do not restore tools on a final answer round.
@@ -462,6 +470,7 @@ submission_result agent_host_service::launch(agent::core::agent_execution_contex
         auto pos = std::find_if(next.messages.begin(), next.messages.end(), [](const auto& m) { return m.role != "system"; });
         next.messages.insert(pos, instructions.begin(), instructions.end());
       }
+      if (reader) reader->expand(next);
       return next;
     };
     options.callbacks = compose_llm_agent_callbacks(std::move(options.callbacks), std::move(presentation));

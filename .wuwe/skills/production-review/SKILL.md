@@ -2,15 +2,18 @@
 name: Production Readiness Review
 command: production-review
 description: Review working code for behavior preservation, accidental complexity, duplication, API friction and incomplete boundaries.
+references: on-demand
 ---
 
 Start with observable behavior and a representative caller. Identify unnecessary steps, repetition and unfinished paths. Preserve meaningful complexity. Rank concrete improvements and specify the smallest test that would detect behavioral drift.
+
+Use `read_skill_reference` with the exact `references/…md` path below to inspect relevant guidance before applying it. Start with the most specific module, not the entire catalog. If a result is omitted, do not claim to have read it.
 
 Use the request, code and build settings to interpret `when` and `unless`; these are conditions, not executable expressions. Do not assume a flag is true because a module is present. Respect exceptions and their required evidence. Apply hard constraints first, recommendations second, preferences only to break ties. Examples are illustrative, not findings.
 
 Stay within the requested scope and permissions. For reviews, report concrete evidence and distinguish confirmed issues from hypotheses. State what was verified and what was not. Answer in the user's language.
 
-## Included guidance
+## Available on demand
 
 - [Generic Complexity Reduction](references/complexity-reduction.md)
 - [Generic Expressive Implementation](references/expressive-implementation.md)

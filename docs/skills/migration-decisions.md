@@ -11,7 +11,7 @@ The English guidance, source metadata, packs and test fixtures come from `ai-pol
 
 ## Why focused commands?
 
-Desktop includes the workflow and its references in the model request. The complete text must fit 65,536 UTF-8 bytes including headings, with at most 16 references. Every command carries its module dependencies locally. Generated copies are intentional: there is no cross-folder include, symlink, network fetch or runtime Python dependency. One canonical source module supplies every copy. Commands can be used independently; choose relevant passes rather than concatenating a pack into one request. A different revision, including a case edit, requires fresh user approval. Do not pre-enable commands in user settings.
+Desktop reads all files for review and snapshot integrity, not for immediate model injection. The full reviewed package must fit 65,536 UTF-8 bytes including headings, with at most 16 references. `references: on-demand` keeps only the workflow and catalog in the initial prompt. The model can use the run-local `read_skill_reference` tool to request a reviewed file. References are expanded for the model only, newest first and without duplicates, as space permits. These commands require a Runtime build with on-demand support. Every command carries its module dependencies locally. Generated copies are intentional: there is no cross-folder include, symlink, network fetch or runtime Python dependency. One canonical source module supplies every copy. Commands can be used independently; choose relevant passes rather than concatenating a pack into one request. A different revision, including a case edit, requires fresh user approval. Do not pre-enable commands in user settings.
 
 ## Repeat the migration
 

@@ -149,7 +149,7 @@ private:
   void save();
   bool submitPrompt(const QString& prompt, std::size_t keep, bool clearDraft);
   bool submitPrepared(run_request request, const QString& prompt, std::size_t keep, bool clearDraft,
-    const QStringList& ids, context::history history);
+    const QStringList& ids, context::history history, std::size_t promptTokens);
   void restoreContext();
   void refreshContext();
   int compactLimit() const;

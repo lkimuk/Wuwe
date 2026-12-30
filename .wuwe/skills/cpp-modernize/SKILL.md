@@ -2,15 +2,18 @@
 name: C++ Modernization
 command: cpp-modernize
 description: Choose supported C++17, C++20 and C++23 idioms and organize headers, sources and module boundaries.
+references: on-demand
 ---
 
 Establish the minimum compiler, library and language modes first. Compare caller behavior and portability before replacing an idiom. Keep a tested fallback for supported older configurations.
+
+Use `read_skill_reference` with the exact `references/…md` path below to inspect relevant guidance before applying it. Start with the most specific module, not the entire catalog. If a result is omitted, do not claim to have read it.
 
 Use the request, code and build settings to interpret `when` and `unless`; these are conditions, not executable expressions. Do not assume a flag is true because a module is present. Respect exceptions and their required evidence. Apply hard constraints first, recommendations second, preferences only to break ties. Examples are illustrative, not findings.
 
 Stay within the requested scope and permissions. For reviews, report concrete evidence and distinguish confirmed issues from hypotheses. State what was verified and what was not. Answer in the user's language.
 
-## Included guidance
+## Available on demand
 
 - [C++ Core Baseline](references/language-baseline.md)
 - [C++ Standard Availability](references/standard-availability.md)

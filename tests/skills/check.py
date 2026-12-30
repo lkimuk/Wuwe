@@ -48,6 +48,9 @@ def read_commands(index):
         meta = dict(line.split(': ', 1) for line in header.splitlines())
         check(meta['command'] == name and meta['name'] and meta['description'], name)
         body = body.strip()
+        check(meta.get('references') == 'on-demand' and 'read_skill_reference' in body, name)
+        check(len(body.encode()) == info['entry_bytes'] <= 4096 and
+              hashlib.sha256(body.encode()).hexdigest() == info['entry_sha256'], f'{name}: entry size or digest')
         refs = sorted((directory / 'references').glob('*.md'))
         links = re.findall(r'\]\(references/([^)]*)\)', main)
         check(len(refs) <= 16 and sorted(links) == [r.name for r in refs], f'{name}: references')

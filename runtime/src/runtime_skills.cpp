@@ -362,8 +362,10 @@ skill_manager::selection skill_manager::select(const QString& text) try {
       .limits = { .max_skills = 32 } });
   if (!resolution)
     return { .error = tr("Check skill dependencies and enabled versions.") };
-  for (const auto& item : resolution.skills)
+  for (const auto& item : resolution.skills) {
+    result.entry_tokens += skills::entryTokens(item.package);
     result.snapshots.push_back(skills::freeze(directory_, item.package).toStdString());
+  }
   return result;
 }
 catch (...) {

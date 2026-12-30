@@ -7,6 +7,9 @@
 #include <QSaveFile>
 #include <algorithm>
 #include <stdexcept>
+#include <limits>
+#include <set>
+#include <wuwe/agent/llm/context_budget.hpp>
 #include <wuwe/agent/skills/directory_skill_loader.hpp>
 #include <wuwe/common/sha256.hpp>
 
@@ -31,10 +34,14 @@ QString pathIn(const QString& root, const QString& relative) {
   return QFileInfo(path).filePath();
 }
 
-QString textOf(const Package& package) {
+constexpr auto deferred = "wuwe.runtime.references.v1";
+
+QString textOf(const Package& package, bool includeReferences = true) {
   QStringList text;
   for (const auto& id : package->manifest().instruction_resources)
     text << str(package->find_resource(id)->content);
+  if (!includeReferences)
+    return text.join("\n\n");
   for (const auto& [id, resource] : package->resources()) {
     if (resource.descriptor.kind == sdk::skill_resource_kind::template_ ||
         resource.descriptor.kind == sdk::skill_resource_kind::knowledge) {
@@ -72,7 +79,7 @@ QVariantMap parseMarkdown(QString text, const QString& fallback) {
     for (const auto& line : text.mid(4, end - 4).split('\n', Qt::SkipEmptyParts)) {
       const auto key = line.section(':', 0, 0).trimmed();
       if (!line.contains(':') ||
-          !QStringList { "name", "command", "description", "keywords", "tools" }.contains(key) ||
+          !QStringList { "name", "command", "description", "keywords", "tools", "references" }.contains(key) ||
           draft.contains(key))
         throw std::invalid_argument("Unsupported or duplicate Markdown field");
       draft[key] = line.section(':', 1).trimmed();
@@ -193,7 +200,14 @@ Package readFolder(const QString& root, const QString& relative, const QString& 
   }
   auto draft = parseMarkdown(readMarkdown(pathIn(root, relative + "/SKILL.md")),
     QFileInfo(QDir::cleanPath(path)).fileName());
+  const auto mode = field(draft, "references");
+  if (!mode.isEmpty() && mode != "on-demand")
+    throw std::invalid_argument("Expected references: on-demand");
+  const bool lazy = mode == "on-demand";
+  if (lazy && (!field(draft, "tools").isEmpty() || field(draft, "command") == "plan"))
+    throw std::invalid_argument("On-demand references require an unrestricted Markdown skill");
   auto text = field(draft, "body");
+  std::map<std::string, std::string> references;
   for (const auto& sub : { QStringLiteral("references"), QStringLiteral("templates") }) {
     const auto child = relative + '/' + sub;
     QDirIterator files(pathIn(root, child), { "*.md" }, QDir::Files);
@@ -206,12 +220,36 @@ Package readFolder(const QString& root, const QString& relative, const QString& 
     }
     names.sort();
     for (const auto& name : names) {
-      text += "\n\n## " + sub + '/' + name + "\n" + readMarkdown(pathIn(root, child + '/' + name));
-      checkText(text);
+      const auto entry = sub + '/' + name;
+      const auto content = readMarkdown(pathIn(root, child + '/' + name));
+      if (lazy && sub == "references")
+        references.emplace(entry.toStdString(), content.toStdString());
+      else {
+        text += "\n\n## " + entry + "\n" + content;
+        checkText(text);
+      }
     }
   }
   draft["body"] = text;
-  return build(draft, id, "1.0.0");
+  auto package = build(draft, id, "1.0.0");
+  if (!lazy) return package;
+  if (references.empty()) throw std::invalid_argument("Missing on-demand references");
+
+  // The reviewed package and its revision still cover every byte. Only the
+  // instructions are eager; the reader never opens a path supplied by the model.
+  auto manifest = package->manifest();
+  auto resources = package->resources();
+  manifest.metadata[deferred] = "1";
+  for (const auto& [file, content] : references) {
+    sdk::skill_resource_descriptor desc { "ref" + std::to_string(100 + resources.size()), file,
+      sdk::skill_resource_kind::knowledge, "text/markdown", content.size(), common::sha256_hex(content) };
+    manifest.resources.push_back(desc);
+    resources.emplace(desc.id, sdk::skill_resource { desc, content, desc.sha256 });
+  }
+  auto result = std::make_shared<sdk::skill_package>(std::move(manifest),
+    sdk::skill_provenance { .trust = Trust::user_supplied }, std::move(resources));
+  checkText(textOf(result));
+  return result;
 }
 
 // Never write a path supplied by a package. Preserve the original verified digest
@@ -266,6 +304,80 @@ Package thaw(const QString& directory, const QString& key) {
     std::move(resources));
 }
 
+namespace {
+std::shared_ptr<const reference_reader> readerFor(const Package& package) {
+  if (!package->manifest().metadata.contains(deferred)) return {};
+  auto reader = std::make_shared<reference_reader>();
+  for (const auto& [_, resource] : package->resources()) {
+    const auto& desc = resource.descriptor;
+    if (desc.kind == sdk::skill_resource_kind::knowledge && desc.media_type == "text/markdown" &&
+        desc.path.starts_with("references/"))
+      reader->files.emplace(desc.path, resource.content);
+  }
+  if (reader->files.empty()) throw std::invalid_argument("Missing pinned references");
+  return reader;
+}
+} // namespace
+
+std::size_t entryTokens(const Package& package) {
+  const auto reader = readerFor(package);
+  const auto content = textOf(package, !reader).toStdString();
+  const agent::llm::heuristic_context_token_estimator estimator;
+  const auto tools = reader ? estimator.estimate_tool(reader->descriptors().front().model_tool()) : 0;
+  return tools + (content.empty() ? 0 : estimator.estimate_message({ .role =
+    agent::core::trusted_for_system_message(package->provenance().trust) ? "system" : "user", .content = content }));
+}
+
+std::vector<agent::tools::tool_descriptor> reference_reader::descriptors() const {
+  auto paths = json::array();
+  for (const auto& [path, _] : files) paths.push_back(path);
+  return {{ .name = name,
+    .description = "Read one relevant Markdown reference from this turn's pinned Skill. "
+                   "Use the exact listed path. Older references may be omitted to fit context.",
+    .input_schema = {{"type", "object"}, {"additionalProperties", false}, {"required", {"path"}},
+      {"properties", {{"path", {{"type", "string"}, {"enum", std::move(paths)}}}}}},
+    .side_effect = agent::tools::tool_side_effect::read,
+    .idempotency = agent::tools::tool_idempotency::idempotent }};
+}
+
+llm_tool_result reference_reader::invoke(const agent::tools::tool_invocation& call) const {
+  const auto args = json::parse(call.arguments_json, nullptr, false);
+  if (call.name != name || !args.is_object() || args.size() != 1 || !args.contains("path") ||
+      !args.at("path").is_string() || !files.contains(args.at("path").get_ref<const std::string&>()))
+    return { .content = "Choose a listed Skill reference.",
+      .error_code = std::make_error_code(std::errc::invalid_argument),
+      .error_category = agent::tools::tool_error_category::invalid_input };
+  // Record a receipt, not the reviewed text, in the store and continuation.
+  return { .content = args.at("path").get<std::string>(), .metadata = {{"skill_reference", "1"}} };
+}
+
+void reference_reader::expand(llm_request& request) const {
+  // Measure after injecting the entry, schemas and other instructions. Never
+  // drop user history, edit tool-call pairs or cut a rule ahead of its exceptions.
+  const auto usage = agent::llm::context_budget_manager{}.measure(request);
+  const auto window = request.context_budget ? request.context_budget->context_window_tokens
+                                             : (std::numeric_limits<std::size_t>::max)();
+  const auto available = window - (std::min)(window, usage.reserved_output);
+  auto room = available - (std::min)(available, usage.input_total());
+  const agent::llm::heuristic_context_token_estimator estimator;
+  std::set<std::string> seen;
+  for (auto it = request.messages.rbegin(); it != request.messages.rend(); ++it) {
+    if (it->role != "tool" || it->name != name || !it->tool_call_id) continue;
+    const auto file = files.find(it->content);
+    if (file == files.end()) continue; // e.g. a rejected call
+    const auto& [path, body] = *file;
+    const auto cost = estimator.estimate_text(body) + 2;
+    if (seen.insert(path).second && cost <= room) {
+      it->content += "\n\n" + body;
+      it->context_source = llm_context_source::skill;
+      room -= cost;
+    } else {
+      // Keep a compact receipt even when a duplicate or older document no longer fits.
+      it->content = "Omitted";
+    }
+  }
+}
+
 activation activate(const QString& directory, agent::core::agent_execution_context& context,
   const std::vector<agent::tools::tool_descriptor>& tools, bool resume) {
   sdk::skill_resolution_result resolved { .success = true };
@@ -305,7 +417,16 @@ activation activate(const QString& directory, agent::core::agent_execution_conte
       out.restricted = true;
     }
     out.restricted |= !manifest.tools.empty();
-    const auto content = textOf(package).toStdString();
+    if (auto reader = readerFor(package)) {
+      if (out.restricted || result.packages.size() != 1 ||
+          std::any_of(tools.begin(), tools.end(), [](const auto& tool) {
+            return tool.name == reference_reader::name;
+          }))
+        throw std::invalid_argument("Skill reference tool unavailable or conflicting");
+      for (const auto& [_, body] : reader->files) total += body.size();
+      out.reader = std::move(reader);
+    }
+    const auto content = textOf(package, !out.reader).toStdString();
     total += content.size();
     if (total > maxText)
       throw std::invalid_argument("Skill context exceeds 64 KiB");

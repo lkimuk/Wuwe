@@ -216,7 +216,8 @@ def module_text(doc, source):
 
 def entry(command, refs, override):
     name, description, workflow, _ = GROUPS[command]
-    parts = [f'---\nname: {name}\ncommand: {command}\ndescription: {description}\n---', workflow,
+    parts = [f'---\nname: {name}\ncommand: {command}\ndescription: {description}\nreferences: on-demand\n---', workflow,
+             'Use `read_skill_reference` with the exact `references/…md` path below to inspect relevant guidance before applying it. Start with the most specific module, not the entire catalog. If a result is omitted, do not claim to have read it.',
              'Use the request, code and build settings to interpret `when` and `unless`; these are conditions, not executable expressions. Do not assume a flag is true because a module is present. Respect exceptions and their required evidence. Apply hard constraints first, recommendations second, preferences only to break ties. Examples are illustrative, not findings.',
              'Stay within the requested scope and permissions. For reviews, report concrete evidence and distinguish confirmed issues from hypotheses. State what was verified and what was not. Answer in the user\'s language.']
     if command in WUWE:
@@ -224,7 +225,7 @@ def entry(command, refs, override):
             f'[{n.replace("-", " ")}](references/{n}.md)' for n in CASES[command]) + '.'])
     if command == 'cpp-low-latency':
         parts.extend(['## Pack preference: cpp.low_latency', block(override)])
-    parts.extend(['## Included guidance', '\n'.join(f'- [{title}](references/{file})' for title, file in refs),
+    parts.extend(['## Available on demand', '\n'.join(f'- [{title}](references/{file})' for title, file in refs),
                   'Adapted from ai-policy-runtime (Apache-2.0). See `docs/skills/migration-decisions.md` for provenance.'])
     return '\n\n'.join(parts) + '\n'
 
@@ -286,7 +287,9 @@ def generate(source):
             text += f'\n\n## references/{name}\n' + bodies[name].strip()
         size = len(text.encode())
         require(len(bodies) <= 16 and size <= 65536, f'{command}: {len(bodies)} files, {size} bytes')
-        commands[command] = dict(modules=modules, bytes=size, sha256=sha256(text.encode()).hexdigest())
+        entry_bytes = main.split('\n---\n', 1)[1].strip().encode()
+        commands[command] = dict(modules=modules, bytes=size, sha256=sha256(text.encode()).hexdigest(),
+                                 entry_bytes=len(entry_bytes), entry_sha256=sha256(entry_bytes).hexdigest())
     require(set(owners) == set(docs), f'Unassigned: {set(docs) - set(owners)}')
     pack_rows = []
     for key, pack in packs.items():
@@ -315,10 +318,10 @@ def generate(source):
     require(counts == {'hard': 66, 'soft': 280, 'preference': 66}, counts)
     rows.extend(['## Pack-only override', '', '- `cpp.low_latency.preference.performance_when_safe` → `/cpp-low-latency` (additional to the module rules).'])
     emit(DOCS / 'migration-coverage.md', '\n'.join(rows))
-    index = ['# Wuwe project Skills', '', 'Review and enable the desired revision in Skills for this workspace. Invoke a single command followed by the task, e.g. `/cpp-lifetime Review views returned by this parser`. The command selects guidance, not permission to change files or publish anything. Each command is self-contained. Sizes are UTF-8 bytes of the full instruction including references.', '',
-             '| Command | Use it for | Modules | Bytes |', '|---|---|---:|---:|']
+    index = ['# Wuwe project Skills', '', 'Review and enable the desired revision in Skills for this workspace. Invoke a single command followed by the task, e.g. `/cpp-lifetime Review views returned by this parser`. The command selects guidance, not permission to change files or publish anything. Each command is self-contained. The initial instruction includes the workflow and catalog. The model can request individual files with `read_skill_reference` from the reviewed snapshot. Sizes are UTF-8 bytes, excluding tool schemas.', '',
+             '| Command | Use it for | Modules | Initial | Full review |', '|---|---|---:|---:|---:|']
     for name, info in commands.items():
-        index.append(f'| [/{name}](../../{SKILLS.as_posix()}/{name}/SKILL.md) | {GROUPS[name][1]} | {len(info["modules"])} | {info["bytes"]:,} |')
+        index.append(f'| [/{name}](../../{SKILLS.as_posix()}/{name}/SKILL.md) | {GROUPS[name][1]} | {len(info["modules"])} | {info["entry_bytes"]:,} | {info["bytes"]:,} |')
     index.extend(['', '## Original packs', '', 'Choose the passes relevant to the task. These lists include inherited packs, not an automatic chain or a request to run every pass. Each pass can also include supporting material outside the pack.', '', '\n\n'.join(pack_rows), '', '[Rule coverage](migration-coverage.md) · [Conversion and verification](migration-decisions.md) · [Evaluation fixtures](../../tests/skills/README.md)'])
     emit(DOCS / 'catalog.md', '\n'.join(index))
     # Keep the original routing metadata outside model context, including all aliases.

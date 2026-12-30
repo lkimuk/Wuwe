@@ -680,6 +680,7 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
   const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
   run_request request { prompt.toStdString(), sessions_->active()->conversation_id.toStdString(),
     id.toStdString() };
+  std::size_t skillTokens = 0;
   if (skills_) {
     auto selected = skills_->select(prompt);
     if (!selected.error.isEmpty()) {
@@ -691,6 +692,7 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
       return false;
     }
     if (!selected.command.isEmpty()) {
+      skillTokens = selected.entry_tokens;
       request.skill_snapshots = std::move(selected.snapshots);
       request.prompt = selected.prompt.toStdString();
     }
@@ -716,25 +718,24 @@ bool controller::submitPrompt(const QString& prompt, std::size_t keep, bool clea
   // Compact before dispatch, never in a live tool/approval loop. Preserve the
   // exact skill snapshots, attachments and draft until the message is saved.
   const auto limit = compactLimit();
-  const auto promptTokens = agent::llm::heuristic_context_token_estimator{}.estimate_message(
+  const auto promptTokens = skillTokens + agent::llm::heuristic_context_token_estimator{}.estimate_message(
     {.role = "user", .content = request.prompt});
   if (clearDraft && history.canCompact() && limit > 0 && backend_->contextProfile().client &&
       contextUsage().value("used").toLongLong() + static_cast<qint64>(promptTokens) >= limit) {
-    startCompaction(std::move(history), [this, request = std::move(request), prompt, keep, ids]() mutable {
+    startCompaction(std::move(history), [this, request = std::move(request), prompt, keep, ids, promptTokens]() mutable {
       if (draft_prompt_.trimmed() == prompt && draft_images_ == ids && canSubmit())
-        submitPrepared(std::move(request), prompt, keep, true, ids, context::project(messages_, summary_));
+        submitPrepared(std::move(request), prompt, keep, true, ids, context::project(messages_, summary_), promptTokens);
     });
     return true;
   }
-  return submitPrepared(std::move(request), prompt, keep, clearDraft, ids, std::move(history));
+  return submitPrepared(std::move(request), prompt, keep, clearDraft, ids, std::move(history), promptTokens);
 }
 
 bool controller::submitPrepared(run_request request, const QString& prompt, std::size_t keep,
-    bool clearDraft, const QStringList& ids, context::history history) {
+    bool clearDraft, const QStringList& ids, context::history history, std::size_t promptTokens) {
   if (request.context_window) {
     const auto available = request.context_window - request.output_reserve;
-    const auto input = history.tokens + agent::llm::heuristic_context_token_estimator{}.estimate_message(
-      {.role = "user", .content = request.prompt});
+    const auto input = history.tokens + promptTokens;
     if (input > static_cast<std::size_t>(available)) {
       setOperationError(tr("Message and history exceed the input budget. Shorten the message or compact the chat."));
       return false;

@@ -44,6 +44,7 @@ public:
     QString command, prompt, error;
     std::vector<std::string> snapshots;
     bool creator = false;
+    std::size_t entry_tokens = 0;
   };
   selection select(const QString& text);
 signals:
