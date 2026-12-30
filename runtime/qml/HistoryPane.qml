@@ -6,8 +6,14 @@ import QtQuick.Layouts
 Rectangle {
     id: pane
     required property var agent
+    required property var shell
     required property bool dark
-    property bool collapsed: false
+    required property bool collapsed
+    signal toggleSidebar()
+    readonly property int expandedWidth: Math.round(Math.max(214, Math.min(280, shell.width * 0.22)))
+    property real collapseProgress: collapsed ? 1 : 0
+    Behavior on collapseProgress { NumberAnimation { duration: 160; easing.type: Easing.InOutCubic } }
+    width: Math.round(expandedWidth + (56 - expandedWidth) * collapseProgress)
     property string initialState: ""
     readonly property var projects: sidebarModel.projectList.filter(group => !sidebarModel.hidden.includes(group.path))
     readonly property var currentProject: sidebarModel.catalog.projects.get(agent.workspace)
@@ -190,29 +196,44 @@ Rectangle {
         anchors { top: parent.top; right: parent.right; bottom: parent.bottom }
         width: 1; color: pane.divider
     }
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: pane.collapsed ? 12 : 8
-        spacing: 0
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 42
-            Layout.bottomMargin: 6
-            Label {
-                visible: !pane.collapsed
-                Layout.leftMargin: pane.inset
-                Layout.fillWidth: true
-                text: "Wuwe Desktop"; color: pane.foreground
-                font.pixelSize: 15; font.weight: Font.DemiBold
-            }
-            AgentButton {
-                objectName: "toggleHistory"
-                Layout.rightMargin: pane.collapsed ? 0 : 3
-                text: pane.collapsed ? qsTr("Show sidebar") : qsTr("Hide sidebar")
-                symbol: "sidebar"
-                onClicked: pane.collapsed = !pane.collapsed
-            }
+    Item {
+        id: sidebarHeader
+        objectName: "sidebarHeader"
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+        height: 32 + Math.round(34 * pane.collapseProgress)
+        AppMenuBar {
+            id: menuButton
+            objectName: "titleMenuButton"
+            x: 10 + Math.round(4 * pane.collapseProgress); y: 2
+            width: 28; height: 28
+            shell: pane.shell
+            agent: pane.agent
         }
+        Label {
+            objectName: "desktopTitle"
+            anchors { left: menuButton.right; leftMargin: 8; right: toggle.left; rightMargin: 8; verticalCenter: menuButton.verticalCenter }
+            text: pane.shell.title
+            font.pixelSize: 14; font.weight: Font.DemiBold
+            color: pane.foreground
+            opacity: Math.max(0, 1 - 2 * pane.collapseProgress)
+            visible: opacity > 0
+            elide: Text.ElideRight
+        }
+        AgentButton {
+            id: toggle
+            objectName: "toggleHistory"
+            anchors { right: parent.right; rightMargin: 14; bottom: parent.bottom; bottomMargin: 2 }
+            width: 28; height: 28
+            text: pane.collapsed ? qsTr("Show sidebar") : qsTr("Hide sidebar")
+            symbol: "sidebar"
+            onClicked: pane.toggleSidebar()
+        }
+    }
+    ColumnLayout {
+        anchors { top: sidebarHeader.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        anchors.margins: pane.collapsed ? 12 : 8
+        anchors.topMargin: 8
+        spacing: 0
         ShortcutRow {
             objectName: "newChat"
             text: qsTr("New chat"); iconName: "compose"; keys: "Ctrl+N"

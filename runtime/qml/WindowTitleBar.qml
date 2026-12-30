@@ -6,7 +6,6 @@ import QtQuick.Window
 Rectangle {
     id: root
     required property var shell
-    required property var agent
     // Windows can report a borderless maximized surface as FullScreen when the taskbar is hidden.
     readonly property bool maximized: shell.visibility === Window.Maximized || shell.visibility === Window.FullScreen
     readonly property bool customFrame: shell.customFrame
@@ -24,44 +23,39 @@ Rectangle {
         width: parent.width; height: 1; anchors.bottom: parent.bottom
         color: root.shell.dark ? "#303030" : "#e3e4e7"
     }
+    MouseArea {
+        id: drag
+        objectName: "titleDragArea"
+        // The sidebar title is draggable too. Its buttons sit above this hit area.
+        anchors { fill: parent; leftMargin: -root.x }
+        enabled: root.customFrame
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        property point origin
+        property bool moving: false
+        onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) root.toggleMaximized() }
+        onPressed: mouse => {
+            origin = Qt.point(mouse.x, mouse.y)
+            moving = false
+            if (mouse.button === Qt.RightButton) root.systemMenu(origin)
+        }
+        onPositionChanged: mouse => {
+            if (moving || !(mouse.buttons & Qt.LeftButton) ||
+                Math.abs(mouse.x - origin.x) + Math.abs(mouse.y - origin.y) < Qt.styleHints.startDragDistance) return
+            moving = true
+            if (root.maximized) {
+                const cursor = mapToGlobal(mouse.x, mouse.y)
+                const ratio = origin.x / width
+                root.shell.showNormal()
+                root.shell.x = Math.round(cursor.x - root.shell.width * ratio)
+                root.shell.y = Math.round(cursor.y - Math.min(origin.y, 16))
+            }
+            root.shell.startSystemMove()
+        }
+    }
     RowLayout {
         anchors.fill: parent
         spacing: 0
-        AppMenuBar {
-            objectName: "titleMenuButton"
-            Layout.leftMargin: 10
-            Layout.preferredWidth: 28; Layout.preferredHeight: 28
-            shell: root.shell
-            agent: root.agent
-        }
-        MouseArea {
-            id: drag
-            objectName: "titleDragArea"
-            Layout.fillWidth: true; Layout.fillHeight: true
-            enabled: root.customFrame
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
-            property point origin
-            property bool moving: false
-            onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) root.toggleMaximized() }
-            onPressed: mouse => {
-                origin = Qt.point(mouse.x, mouse.y)
-                moving = false
-                if (mouse.button === Qt.RightButton) root.systemMenu(mapToItem(root, origin))
-            }
-            onPositionChanged: mouse => {
-                if (moving || !(mouse.buttons & Qt.LeftButton) ||
-                    Math.abs(mouse.x - origin.x) + Math.abs(mouse.y - origin.y) < Qt.styleHints.startDragDistance) return
-                moving = true
-                if (root.maximized) {
-                    const cursor = mapToGlobal(mouse.x, mouse.y)
-                    const ratio = (x + origin.x) / root.width
-                    root.shell.showNormal()
-                    root.shell.x = Math.round(cursor.x - root.shell.width * ratio)
-                    root.shell.y = Math.round(cursor.y - Math.min(origin.y, 16))
-                }
-                root.shell.startSystemMove()
-            }
-        }
+        Item { Layout.fillWidth: true }
         AgentButton {
             objectName: "titleThemeButton"
             text: qsTr("Switch theme")
@@ -70,7 +64,7 @@ Rectangle {
         }
         Rectangle {
             Layout.leftMargin: 8; Layout.rightMargin: 8
-            width: 1; height: 12; color: root.shell.dark ? "#383838" : "#dedee2"
+            implicitWidth: 1; implicitHeight: 12; color: root.shell.dark ? "#383838" : "#dedee2"
             visible: root.customFrame
         }
         WindowTitleButton {
@@ -88,7 +82,7 @@ Rectangle {
             buttonType: "close"; text: qsTr("Close"); onClicked: root.shell.close()
         }
     }
-    // Use the window surface, not the content area between header and footer.
+    // Resize handles span the full window, including the sidebar and footer.
     Repeater {
         parent: root.parent
         model: root.customFrame ? [Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge,

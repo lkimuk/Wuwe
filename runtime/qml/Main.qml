@@ -9,11 +9,6 @@ ApplicationWindow {
     readonly property bool customFrame: Qt.platform.os === "windows"
     flags: customFrame ? Qt.Window | Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
                          | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint | Qt.WindowCloseButtonHint : Qt.Window
-    header: WindowTitleBar {
-        objectName: "windowTitleBar"
-        shell: window
-        agent: runtime
-    }
     width: 1200
     height: 770
     Settings {
@@ -146,7 +141,7 @@ ApplicationWindow {
     }
     readonly property bool commandsEnabled: !preferences.visible && !permission.visible && !confirmDelete.visible && !rating.visible
         && !guide.visible && !about.visible && !folderDialog.visible && !terminalDialog.visible
-    Shortcut { sequence: "Ctrl+B"; enabled: window.commandsEnabled; onActivated: history.collapsed = !history.collapsed }
+    Shortcut { sequence: "Ctrl+B"; enabled: window.commandsEnabled; onActivated: layout.collapsed = !layout.collapsed }
     Shortcut { sequence: "Ctrl+K"; enabled: window.commandsEnabled; onActivated: history.searchChats() }
     Shortcut { sequence: "Ctrl+I"; enabled: window.commandsEnabled && !runtime.running; onActivated: composer.focusPrompt() }
     function toggleTheme() { themeMode = dark ? "light" : "dark" }
@@ -197,14 +192,21 @@ ApplicationWindow {
             AgentButton { Layout.alignment: Qt.AlignRight; text: qsTr("Close"); filled: true; onClicked: about.close() }
         }
     }
+    WindowTitleBar {
+        id: titleBar
+        objectName: "windowTitleBar"
+        anchors { top: parent.top; left: history.right; right: parent.right }
+        shell: window
+    }
     HistoryPane {
         id: history
+        objectName: "historyPane"
+        shell: window
+        onToggleSidebar: layout.collapsed = !layout.collapsed
         anchors { top: parent.top; bottom: parent.bottom; left: parent.left }
-        width: collapsed ? 56 : Math.max(214, Math.min(280, window.width * 0.22))
         initialState: layout.sidebarState
         onSaveState: state => layout.sidebarState = state
         collapsed: layout.collapsed
-        onCollapsedChanged: layout.collapsed = collapsed
         dark: window.dark
         agent: runtime
         onNewChat: window.newChat()
@@ -219,7 +221,7 @@ ApplicationWindow {
     }
     Item {
         id: main
-        anchors { top: parent.top; bottom: parent.bottom; left: history.right; right: parent.right }
+        anchors { top: titleBar.bottom; bottom: parent.bottom; left: history.right; right: parent.right }
         readonly property int gutter: width < 720 ? (window.hasMessages ? 36 : 18) : (width < 1080 ? 72 : 132)
         readonly property int columnWidth: Math.min(930, width - gutter * 2)
         ColumnLayout {

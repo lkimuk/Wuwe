@@ -2,6 +2,7 @@
 #include "service_settings.hpp"
 #include "runtime_controller.hpp"
 #include <QGuiApplication>
+#include <QElapsedTimer>
 #include <QKeyEvent>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -66,7 +67,17 @@ int main(int argc, char** argv) try {
   auto* header = control("windowTitleBar");
   auto* menuButton = control("titleMenuButton");
   auto* appMenu = control("appMenuBar");
-  check(header->property("height").toInt() == 32 &&
+  auto* pane = control("historyPane");
+  auto* sidebarHeader = control("sidebarHeader");
+  auto* toggle = control("toggleHistory");
+  auto* title = control("desktopTitle");
+  check(header->property("height").toInt() == 32 && pane->property("y").toInt() == 0 &&
+    header->property("x") == pane->property("width") &&
+    pane->findChild<QObject*>("sidebarHeader") == sidebarHeader &&
+    sidebarHeader->findChild<QObject*>("titleMenuButton") == menuButton &&
+    sidebarHeader->findChild<QObject*>("toggleHistory") == toggle &&
+    sidebarHeader->findChild<QObject*>("desktopTitle") == title &&
+    title->property("text") == engine.rootObjects().first()->property("title") &&
     control("titleDragArea")->property("width").toInt() > 0, "missing window chrome");
   check(menuButton->property("symbol") == "menu" && !appMenu->property("visible").toBool() &&
     QMetaObject::invokeMethod(menuButton, "clicked") && appMenu->property("visible").toBool() &&
@@ -101,10 +112,23 @@ int main(int argc, char** argv) try {
   check(composer->property("height").toInt() == 130 && !control("sendMessage")->property("enabled").toBool(),
     "first-run composer");
   const auto width = composer->property("width").toInt();
-  QMetaObject::invokeMethod(control("toggleHistory"), "clicked");
-  QCoreApplication::processEvents();
-  check(composer->property("width").toInt() != width, "sidebar did not resize conversation");
-  QMetaObject::invokeMethod(control("toggleHistory"), "clicked");
+  auto toggleAndWait = [&](int targetWidth) {
+    check(QMetaObject::invokeMethod(toggle, "clicked"), "sidebar toggle unavailable");
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (pane->property("width").toInt() != targetWidth && elapsed.elapsed() < 2000)
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    check(pane->property("width").toInt() == targetWidth && header->property("x").toInt() == targetWidth,
+      "sidebar and window controls did not resize together");
+  };
+  const auto expandedWidth = pane->property("width").toInt();
+  toggleAndWait(56);
+  check(!title->property("visible").toBool() && toggle->property("x") == menuButton->property("x") &&
+    toggle->property("y").toInt() >= menuButton->property("height").toInt() &&
+    composer->property("width").toInt() != width, "collapsed sidebar did not stack controls");
+  toggleAndWait(expandedWidth);
+  check(title->property("visible").toBool() && toggle->property("y") == menuButton->property("y") &&
+    toggle->property("x").toInt() > title->property("x").toInt(), "sidebar header did not expand");
   check(QMetaObject::invokeMethod(control("chatModelSelectorTrigger"), "clicked"), "open model settings");
   QCoreApplication::processEvents();
   check(preferences->property("width").toInt() >= 780 && control("settingsNavigation") &&
