@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -9,6 +10,15 @@ Rectangle {
     required property bool configured
     required property bool dark
     signal openFolder()
+    property var skills: null
+    property var actions: []
+    readonly property bool menuVisible: picker.visible
+    function pick(command) {
+        const rest = picker.visible ? "" : prompt.text.replace(/^\/[a-z0-9_-]*($|\s+)/, "")
+        box.agent.draftPrompt = "/" + command + " " + rest
+        focusPrompt()
+        prompt.cursorPosition = prompt.length
+    }
     function focusPrompt() { prompt.forceActiveFocus() }
     readonly property bool showPromptSuggestion: !!agent.promptSuggestion && configured && agent.canSubmit
         && !prompt.inputMethodComposing && !prompt.length && !agent.draftPrompt.length && !agent.draftImages.length
@@ -96,9 +106,21 @@ Rectangle {
                     Label { anchors.centerIn: parent; text: "→"; color: hint.color; font.pixelSize: 13 }
                 }
             }
+            Label {
+                visible: picker.visible && prompt.text === "/" && !prompt.inputMethodComposing
+                x: prompt.cursorRectangle.x + 4
+                y: prompt.cursorRectangle.y
+                text: qsTr("Type to filter")
+                color: box.dark ? "#a6a6aa" : "#656b75"
+                font: prompt.font
+            }
             Keys.priority: Keys.BeforeItem
             Keys.onPressed: event => {
                 if (inputMethodComposing) return
+                if (picker.visible && picker.handleKey(event)) {
+                    event.accepted = true
+                    return
+                }
                 if (box.showPromptSuggestion && event.modifiers === Qt.NoModifier &&
                         (event.key === Qt.Key_Right || event.key === Qt.Key_Escape)) {
                     event.accepted = true
@@ -123,6 +145,18 @@ Rectangle {
                     else if (send.enabled && !box.agent.running) box.agent.submit()
                 }
             }
+        }
+    }
+    SlashMenu {
+        id: picker
+        editor: prompt
+        dark: box.dark
+        skills: box.agent.running ? null : box.skills
+        actions: box.agent.running || box.agent.savePending ? [] : box.actions
+        onChoose: command => box.pick(command)
+        onInvoke: action => {
+            box.agent.draftPrompt = ""
+            action.run()
         }
     }
     RowLayout {
@@ -181,7 +215,7 @@ Rectangle {
             symbol: box.agent.running ? "stop" : "send"
             text: box.agent.running ? qsTr("Stop") : qsTr("Send")
             primary: true; round: true
-            enabled: box.agent.running || ((prompt.text.trim().length > 0 || box.agent.draftImages.length > 0) && box.agent.canSubmit && box.configured)
+            enabled: box.agent.running || (prompt.text !== "/" && (prompt.text.trim().length > 0 || box.agent.draftImages.length > 0) && box.agent.canSubmit && box.configured)
             onClicked: box.agent.running ? box.agent.cancel() : box.agent.submit()
         }
     }

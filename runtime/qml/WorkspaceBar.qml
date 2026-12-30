@@ -31,9 +31,15 @@ RowLayout {
     readonly property color warning: dark ? "#efbc72" : "#945711"
     spacing: 2
     height: 34
+    function openProjectMenu() {
+        if (busy) return
+        if (!scoped && !projects.length) chooseFolder()
+        else projectMenu.open()
+    }
     function openPermissions() {
         if (connected && permissionButton.enabled) permissions.open()
     }
+    function openModels() { modelSelector.openSelector() }
     onBusyChanged: if (busy) { projectMenu.close(); connectionMenu.close(); permissions.close() }
     Connections {
         target: bar.agent
@@ -138,8 +144,7 @@ RowLayout {
         enabled: !bar.busy
         onClicked: {
             if (projectMenu.visible) projectMenu.close()
-            else if (!bar.scoped && !bar.projects.length) bar.chooseFolder()
-            else projectMenu.open()
+            else bar.openProjectMenu()
         }
         Options {
             y: -height - 5
@@ -300,6 +305,7 @@ RowLayout {
     }
     Item { Layout.fillWidth: true; Layout.minimumWidth: 4 }
     ChatModelSelector {
+        id: modelSelector
         objectName: "chatModelSelector"
         Layout.maximumWidth: bar.width * (bar.branch ? 0.31 : 0.46)
         Layout.minimumWidth: 86

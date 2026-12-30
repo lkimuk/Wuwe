@@ -304,6 +304,10 @@
 <context>
     <name>Composer</name>
     <message>
+        <source>Type to filter</source>
+        <translation>输入以筛选</translation>
+    </message>
+    <message>
         <source>Ask anything</source>
         <translation>问点什么吧</translation>
     </message>
@@ -678,6 +682,42 @@
 <context>
     <name>Main</name>
     <message><source>Compacting context…</source><translation>正在压缩上下文…</translation></message>
+    <message>
+        <source>Model</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Permission mode</source>
+        <translation>权限模式</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>自动</translation>
+    </message>
+    <message>
+        <source>Manual</source>
+        <translation>手动</translation>
+    </message>
+    <message>
+        <source>Project</source>
+        <translation>项目</translation>
+    </message>
+    <message>
+        <source>Choose folder</source>
+        <translation>选择文件夹</translation>
+    </message>
+    <message>
+        <source>New chat</source>
+        <translation>新建会话</translation>
+    </message>
+    <message>
+        <source>Search chats</source>
+        <translation>搜索会话</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>设置</translation>
+    </message>
     <message>
         <source>Environment profile</source>
         <translation>环境变量配置</translation>
@@ -1273,6 +1313,22 @@
 </context>
 <context>
     <name>SettingsPage</name>
+    <message>
+        <source>Skills</source>
+        <translation>Skills</translation>
+    </message>
+    <message>
+        <source>Skill library</source>
+        <translation>Skills 库</translation>
+    </message>
+    <message>
+        <source>Create, import and test skills, or choose which ones to enable.</source>
+        <translation>新建、导入、试运行或启用 Skills。</translation>
+    </message>
+    <message>
+        <source>Manage skills</source>
+        <translation>管理 Skills</translation>
+    </message>
     <message>
         <source>Search settings</source>
         <translation>搜索设置</translation>
@@ -1948,6 +2004,271 @@
     <message>
         <source>Image</source>
         <translation>图片</translation>
+    </message>
+</context>
+<context>
+    <name>SkillsWindow</name>
+    <message>
+        <source>Preview result</source>
+        <translation>试运行结果</translation>
+    </message>
+    <message>
+        <source>Skills</source>
+        <translation>Skills</translation>
+    </message>
+    <message>
+        <source>Built-in</source>
+        <translation>内置</translation>
+    </message>
+    <message>
+        <source>Personal</source>
+        <translation>个人</translation>
+    </message>
+    <message>
+        <source>Project</source>
+        <translation>项目</translation>
+    </message>
+    <message>
+        <source>Installed</source>
+        <translation>已安装</translation>
+    </message>
+    <message>
+        <source>Extension</source>
+        <translation>扩展</translation>
+    </message>
+    <message>
+        <source>Markdown files (*.md)</source>
+        <translation>Markdown 文件 (*.md)</translation>
+    </message>
+    <message>
+        <source>Remove this skill and its version history?</source>
+        <translation>移除此 Skill 及其版本历史？</translation>
+    </message>
+    <message>
+        <source>New</source>
+        <translation>新建</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>导入</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>刷新</translation>
+    </message>
+    <message>
+        <source>Describe a skill…</source>
+        <translation>用自然语言创建…</translation>
+    </message>
+    <message>
+        <source>Find a name or /command</source>
+        <translation>搜索名称或 /命令</translation>
+    </message>
+    <message>
+        <source>All sources</source>
+        <translation>全部来源</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>已停用</translation>
+    </message>
+    <message>
+        <source>No matching skills</source>
+        <translation>没有匹配的 Skills</translation>
+    </message>
+    <message>
+        <source>Describe the work to repeat</source>
+        <translation>描述你想重复完成的工作</translation>
+    </message>
+    <message>
+        <source>New personal skill</source>
+        <translation>新建个人 Skill</translation>
+    </message>
+    <message>
+        <source>Review the text below. Only this text is sent to the selected model to draft a skill. Remove private details first.</source>
+        <translation>请先检查并移除隐私内容。只会将下方文字发送给当前模型，用于生成 Skill 草稿。</translation>
+    </message>
+    <message>
+        <source>For example: Turn my notes into a weekly report with progress, blockers and next steps.</source>
+        <translation>例如：把我的工作记录整理成周报，列出进展、问题和下周计划。</translation>
+    </message>
+    <message>
+        <source>Generate draft</source>
+        <translation>生成草稿</translation>
+    </message>
+    <message>
+        <source>Disable</source>
+        <translation>停用</translation>
+    </message>
+    <message>
+        <source>Enable this version</source>
+        <translation>启用此版本</translation>
+    </message>
+    <message>
+        <source>Enable</source>
+        <translation>启用</translation>
+    </message>
+    <message>
+        <source>Review the instructions and tools before enabling. Changes require approval again.</source>
+        <translation>请先检查工作指令与工具列表。内容变动后需重新确认。</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <source>When should this skill be used?</source>
+        <translation>什么情况下使用这个 Skill？</translation>
+    </message>
+    <message>
+        <source>Instructions, output template and quality checks (Markdown)</source>
+        <translation>工作指令、输出模板和检查标准（Markdown）</translation>
+    </message>
+    <message>
+        <source>Auto-match</source>
+        <translation>自动匹配</translation>
+    </message>
+    <message>
+        <source>Trigger phrases, separated by commas</source>
+        <translation>触发短语，用逗号分隔</translation>
+    </message>
+    <message>
+        <source>Tools</source>
+        <translation>工具</translation>
+    </message>
+    <message>
+        <source>Use normal chat permissions</source>
+        <translation>沿用当前会话权限</translation>
+    </message>
+    <message>
+        <source>none = no tools. List required tool names with commas, or leave blank for chat defaults. Previews never use tools.</source>
+        <translation>none 表示禁用工具。多个工具名用逗号分隔，留空沿用会话权限。试运行不调用工具。</translation>
+    </message>
+    <message>
+        <source>Sample input for the current model</source>
+        <translation>发送给当前模型的试运行输入</translation>
+    </message>
+    <message>
+        <source>Try</source>
+        <translation>试运行</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message>
+        <source>Export</source>
+        <translation>导出</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>移除</translation>
+    </message>
+    <message>
+        <source>Use in chat</source>
+        <translation>在对话中使用</translation>
+    </message>
+    <message>
+        <source>Save as new version</source>
+        <translation>保存为新版本</translation>
+    </message>
+    <message>
+        <source>Save skill</source>
+        <translation>保存 Skill</translation>
+    </message>
+    <message>
+        <source>Waiting for the model…</source>
+        <translation>等待模型回复…</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+</context>
+<context>
+    <name>wuwe::runtime::skill_manager</name>
+    <message>
+        <source>Enter a trigger phrase of at least two characters.</source>
+        <translation>请填写至少两个字符的触发短语。</translation>
+    </message>
+    <message>
+        <source>Cannot read the skill index. Restore it before saving.</source>
+        <translation>无法读取 Skills 索引，请先恢复索引再保存。</translation>
+    </message>
+    <message>
+        <source>Cannot save the skill index.</source>
+        <translation>无法保存 Skills 索引。</translation>
+    </message>
+    <message>
+        <source>Copy the skill to change its command.</source>
+        <translation>请先复制此 Skill，再更改命令。</translation>
+    </message>
+    <message>
+        <source>Reload this skill before saving.</source>
+        <translation>请刷新此 Skill 后再保存。</translation>
+    </message>
+    <message>
+        <source>Command already in use.</source>
+        <translation>此命令已在使用。</translation>
+    </message>
+    <message>
+        <source>Unavailable</source>
+        <translation>不可用</translation>
+    </message>
+    <message>
+        <source>Choose a local Markdown file.</source>
+        <translation>请选择本地 Markdown 文件。</translation>
+    </message>
+    <message>
+        <source>Cannot write the Markdown file.</source>
+        <translation>无法写入 Markdown 文件。</translation>
+    </message>
+    <message>
+        <source>Conflicting skill versions.</source>
+        <translation>Skill 版本冲突。</translation>
+    </message>
+    <message>
+        <source>Unknown or disabled skill: /%1</source>
+        <translation>Skill 不存在或未启用：/%1</translation>
+    </message>
+    <message>
+        <source>Check skill dependencies and enabled versions.</source>
+        <translation>请检查 Skill 的依赖项及已启用的版本。</translation>
+    </message>
+    <message>
+        <source>Model request failed. Check your connection.</source>
+        <translation>模型请求失败，请检查连接。</translation>
+    </message>
+    <message>
+        <source>Cannot verify the skill. Nothing was sent.</source>
+        <translation>无法验证此 Skill，未发送消息。</translation>
+    </message>
+</context>
+<context>
+    <name>SlashMenu</name>
+    <message>
+        <source>Commands</source>
+        <translation>命令</translation>
+    </message>
+    <message>
+        <source>Skills</source>
+        <translation>Skills</translation>
+    </message>
+    <message>
+        <source>All Skills</source>
+        <translation>全部 Skills</translation>
+    </message>
+    <message>
+        <source>All commands</source>
+        <translation>全部命令</translation>
+    </message>
+    <message>
+        <source>Results</source>
+        <translation>筛选结果</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>返回</translation>
     </message>
 </context>
 <context>

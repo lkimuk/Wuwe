@@ -511,6 +511,73 @@ the host cap (30 minutes by default; set `WUWE_RUNTIME_MAX_COMMAND_SECONDS` to
 1–7200 before launching). Stop cancels the running process tree. A timeout is not
 a rollback: inspect local and remote state before retrying an operation.
 
+## Skills
+
+Open **Settings → Skills → Manage skills**. In chat, type `/` to browse Skills
+and shortcuts. Filter by command or name, or open **All Skills** or **All commands**.
+Hover or use ↑/↓ to see a Skill’s description. Tab or Enter inserts the selected
+Skill without sending. Esc goes back or dismisses the menu. Model, permission
+and project shortcuts open the existing selectors without changing settings.
+For example `/review check the changes` applies the skill to this turn only.
+The other bundled commands are `/read`, `/debug`, `/design`, `/plan`, `/write`
+and `/skill-creator`. Edit the Markdown in `runtime/skills/<command>/SKILL.md`
+and rebuild to change the embedded set. Only embedded resources and packages
+explicitly trusted by the application can supply system instructions.
+
+**New** creates a personal skill without calling a model. **Describe a skill**,
+`/skill-creator <description>` and requests such as `帮我创建一个周报 Skill` use the
+selected model to generate an editable draft from your description. A preview
+sends the sample and instructions to the selected model. Neither operation
+includes chat history, uses tools or publishes anything.
+Save explicitly; select a previous version and save again to restore it as a new
+version. Removal drops the index and history, not snapshots pinned by old runs.
+
+Personal auto-match is opt-in. List specific comma-separated phrases (at least
+two characters). The longest case-insensitive substring wins; ties between
+skills do not activate. Explicit commands take precedence. Automatic matches
+leave the original message unchanged.
+
+Try importing [weekly-report.md](examples/weekly-report.md), check **Auto-match**
+and save. Enter `生成周报：已完成登录模块，支付模块还在联调。` to use it.
+
+Import/export a UTF-8 `.md` file or place `SKILL.md` in
+`<AppDataLocation>/skills/personal/<command>/` (installed) or
+`<project>/.wuwe/skills/<command>/` (connected project only). Select Refresh,
+review the instructions and enable that version. Folder or reference edits
+invalidate the previous confirmation. Use a short lowercase ASCII folder name.
+Example, with optional single-line headers (not general YAML):
+
+```markdown
+---
+name: Weekly report
+command: weekly-report
+description: Group notes by project and identify blockers
+keywords: weekly report, 周报
+tools: none
+---
+Separate completed work, blockers and next steps. Do not invent dates.
+```
+
+`tools: none` disables tools; an empty or omitted list uses normal chat permissions
+except for `/plan`, which always has an empty tool scope, including older snapshots.
+A comma-separated tool list restricts invocation to the declared tools, subject
+to normal policy and approvals. Small `references/*.md` and `templates/*.md`
+files are included in the reviewed instructions (16 per directory, 64 KiB total).
+Scripts are never executed by the loader. Markdown export is a flattened copy,
+not a distribution format for dependencies. To ship a versioned [SDK package](../docs/skills.md),
+put the complete `skill.json` directory under one of those roots or register it in
+`extension_context::skills()`. The optional manifest metadata keys `command` and
+`keywords` use the same syntax. Use `runtime` as the knowledge source and require
+`knowledge_search` for the configured desktop corpus. Required tools must be registered
+by the host; for example a calculation skill can require an extension's exact tool
+version. Only enabled dependencies are resolved. A conflicting local command gets
+a source prefix, never priority over the bundled command.
+
+A run pins verified package snapshots and the activation fingerprint. Approval
+recovery fails closed if the pinned bytes cannot be verified. The provider-facing
+request receives skill text; the session and run metadata store no instruction body.
+Treat the application data directory, including snapshots, as private.
+
 ## Extension API
 
 Wuwe Desktop is extensible without modifying its controller or desktop shell. An extension

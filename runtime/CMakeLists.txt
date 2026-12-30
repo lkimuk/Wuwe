@@ -84,6 +84,7 @@ qt_add_qml_module(wuwe_runtime
         qml/McpPage.qml
         qml/SettingsTextField.qml
         qml/SettingsWindow.qml
+        qml/SkillsWindow.qml
         qml/WindowTitleBar.qml
         qml/WindowTitleButton.qml
         qml/WindowResizeHandle.qml
@@ -96,6 +97,7 @@ qt_add_qml_module(wuwe_runtime
         qml/Composer.qml
         qml/FeedbackEditor.qml
         qml/InteractionPanel.qml
+        qml/SlashMenu.qml
         qml/WorkspaceBar.qml
         qml/ContextIndicator.qml
         qml/ContextPopup.qml

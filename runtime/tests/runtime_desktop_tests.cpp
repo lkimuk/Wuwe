@@ -2,11 +2,13 @@
 #include "markdown_renderer.hpp"
 #include "runtime_desktop.hpp"
 #include "runtime_settings.hpp"
+#include "runtime_skills.hpp"
 #include "image_attachments.hpp"
 #include "window_chrome.hpp"
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QInputMethodEvent>
 #include <QDir>
 #include <QElapsedTimer>
@@ -291,9 +293,12 @@ int main(int argc, char** argv) {
       "Markdown exposed an image resource or lost escaped code");
     ui->setImageDirectory(temp.filePath("images"));
     ImageAttachments attachments(*ui);
+    skill_manager skills(temp.path());
+    ui->setSkills(&skills);
     WindowChrome chrome;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("windowChrome", &chrome);
+    engine.rootContext()->setContextProperty("desktopSkills", &skills);
     engine.rootContext()->setContextProperty("imageAttachments", &attachments);
     engine.rootContext()->setContextProperty("markdownRenderer", &markdown);
     engine.rootContext()->setContextProperty("desktopLayoutUrl", QUrl::fromLocalFile(temp.filePath("desktop.ini")));
@@ -347,6 +352,76 @@ int main(int argc, char** argv) {
     click("saveContextSettings");
     check(ui->contextUsage()["windowSource"] == "reference" && ui->contextUsage()["threshold"].toInt() == 0 &&
       QMetaObject::invokeMethod(popup, "close"), "Automatic window was not restored");
+    auto composer = root->findChild<QQuickItem*>("agentComposer");
+    check(composer && !composer->findChild<QObject*>("manageSkills") &&
+      list->metaObject()->indexOfSignal("saveSkill(int)") < 0, "Skill actions leaked into chat");
+    auto preferences = root->findChild<QQuickWindow*>("preferencesDialog");
+    auto navigation = root->findChild<QQuickItem*>("settingsNavigation");
+    check(preferences && navigation && QMetaObject::invokeMethod(preferences, "open") &&
+      navigation->setProperty("currentIndex", 3), "Cannot open skill settings");
+    QCoreApplication::processEvents();
+    check(!preferences->findChild<QObject*>("reviewSkillConversation"), "Chat extraction action still present");
+    click("openSkillLibrary");
+    auto skillWindow = root->findChild<QQuickWindow*>("skillsWindow");
+    check(skillWindow && skillWindow->isVisible() && skillWindow->transientParent() == preferences,
+      "Missing skill center");
+    click("describeSkill");
+    auto idea = skillWindow->findChild<QQuickItem*>("skillIdea");
+    check(idea && idea->isVisible() && idea->property("text").toString().isEmpty() &&
+      !skills.busy() && server.requests.size() == 2, "Skill creation should start with a blank description");
+    click("newSkill");
+    for (const auto field : {"skillName", "skillCommand", "skillDescription", "skillBody"})
+      check(skillWindow->findChild<QObject*>(field)->setProperty("text", "weekly"), "Skill editor field");
+    click("publishSkill");
+    check(skills.select("/weekly input").snapshots.size() == 1, "Skill editor did not publish");
+    click("useSkillInChat");
+    check(!preferences->isVisible() && !skillWindow->isVisible() && ui->draftPrompt() == "/weekly ",
+      "Using a skill did not return to chat");
+    auto prompt = engine.rootObjects().first()->findChild<QQuickItem*>("agentPrompt");
+    prompt->forceActiveFocus();
+    auto slashMenu = root->findChild<QQuickItem*>("skillSuggestions");
+    auto slashList = root->findChild<QQuickItem*>("slashOptions");
+    auto description = root->findChild<QQuickItem*>("slashDescription");
+    auto slashKey = [&](int code) {
+      QKeyEvent event(QEvent::KeyPress, code, Qt::NoModifier);
+      QCoreApplication::sendEvent(prompt, &event);
+      QCoreApplication::processEvents();
+    };
+    ui->setDraftPrompt("/");
+    until([&] { return slashMenu && slashMenu->isVisible() && slashList && slashList->property("count").toInt() > 4; },
+      "Slash menu missing");
+    auto* sendButton = root->findChild<QQuickItem*>("sendMessage");
+    check(slashMenu->width() <= 280 && slashMenu->height() < composer->y() && description &&
+      !description->isVisible() && sendButton && !sendButton->isEnabled(),
+      "Slash menu clipped, showed unsolicited help or allowed sending a bare slash");
+    auto* chatWindow = composer->window();
+    chatWindow->requestActivate();
+    QCoreApplication::processEvents();
+    auto* row = slashList->property("currentItem").value<QQuickItem*>();
+    check(row && row->height() > 0, "Missing slash menu delegate");
+    const auto pos = slashList->mapToScene(QPointF(slashList->width() / 2, row->height() * 2.5));
+    QMouseEvent move(QEvent::MouseMove, pos, pos, chatWindow->mapToGlobal(pos.toPoint()),
+      Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(chatWindow, &move);
+    QCoreApplication::processEvents();
+    check(description->isVisible() && slashList->property("currentIndex").toInt() == 2,
+      "Hover did not preview the Skill");
+    slashKey(Qt::Key_Up);
+    check(description->isVisible() && slashList->property("currentIndex").toInt() == 1,
+      "Keyboard navigation did not preview the Skill");
+    slashKey(Qt::Key_Down);
+    slashKey(Qt::Key_Down);
+    slashKey(Qt::Key_Right);
+    check(slashMenu->property("page") == "skills" && slashList->property("count").toInt() == skills.items().size(),
+      "All Skills is incomplete");
+    slashKey(Qt::Key_Left);
+    check(slashMenu->property("page").toString().isEmpty(), "Cannot return from All Skills");
+    slashKey(Qt::Key_Escape);
+    check(!slashMenu->isVisible() && ui->draftPrompt() == "/", "Escape changed the draft");
+    ui->setDraftPrompt("/WEE");
+    until([&] { return slashMenu->isVisible() && slashList->property("count").toInt() == 1; }, "Skill filter failed");
+    slashKey(Qt::Key_Return);
+    check(ui->draftPrompt() == "/weekly " && !ui->running(), "Slash completion submitted too early");
     ui->setDraftPrompt("next");
     ui->submit();
     until([&] { return !ui->running(); }, "Second turn incomplete");
@@ -630,6 +705,14 @@ int main(int argc, char** argv) {
     check(QMetaObject::invokeMethod(permission->findChild<QObject*>("cancelWorkspace"), "clicked") &&
       ui->activeSessionId() == firstChat && ui->permissionMode() == "manual" && ui->workspaceConnected(),
       "Cancel changed permissions or chat");
+    prompt->forceActiveFocus();
+    ui->setDraftPrompt("/permissions");
+    until([&] { return slashMenu->isVisible(); }, "Permission shortcut missing");
+    slashKey(Qt::Key_Return);
+    auto permissionPopup = window->findChild<QObject*>("permissionMenu");
+    check(permissionPopup && permissionPopup->property("visible").toBool() && ui->draftPrompt().isEmpty() &&
+      ui->permissionMode() == "manual" && QMetaObject::invokeMethod(permissionPopup, "close"),
+      "Slash shortcut changed the mode instead of opening the existing picker");
     ui->setDraftPrompt("unfinished draft");
     click("composerPermissions");
     auto manual = window->findChild<QQuickItem*>("manualPermission");
@@ -908,10 +991,35 @@ int main(int argc, char** argv) {
       !migrated->legacyWorkspace() && migrated->permissionMode() == "manual" &&
       oldStore.load(oldChat->id)->permission_mode == workspace_mode::manual, "Legacy reconnect did not migrate");
     engine.rootContext()->setContextProperty("runtime", ui.get());
+    check(!ui->createSession().isEmpty(), "Cannot start skill conversation");
+    ui->setPromptSuggestionsEnabled(false);
+    ui->setDraftPrompt("/weekly sample");
+    ui->submit();
+    until([&] { return !ui->running(); }, "Skill conversation did not finish");
+    const auto& sentSkill = server.requests.back();
+    check(sentSkill.at("messages").size() == 2 && sentSkill["messages"][0]["role"] == "user" &&
+      sentSkill["messages"][0]["content"] == "weekly" && sentSkill["messages"][1]["content"] == "sample" &&
+      (!sentSkill.contains("tools") || sentSkill["tools"].empty()), "Skill prompt or tool isolation failed");
+    ui->setDraftPrompt("/write second");
+    ui->submit();
+    until([&] { return !ui->running(); }, "Built-in skill did not finish");
+    const auto& builtIn = server.requests.back().at("messages");
+    check(builtIn.front()["role"] == "system" && builtIn.back()["content"] == "second" && builtIn.size() == 4,
+      "Built-in not projected or personal skill leaked");
+    check(skills.publish({ { "command", "digest" }, { "name", "Digest" }, { "description", "Summarize" },
+      { "keywords", "daily summary" }, { "autoMatch", true }, { "tools", "none" },
+      { "body", "Use short bullets" } }).isEmpty(), "Cannot create automatic skill");
+    ui->setDraftPrompt("daily summary please");
+    ui->submit();
+    until([&] { return !ui->running(); }, "Automatic skill did not finish");
+    check(server.requests.back().at("messages").front().at("content") == "Use short bullets" &&
+      ui->messages().at(ui->messages().size() - 2).toMap()["content"] == "daily summary please",
+      "Auto-match failed or rewrote the user message");
     check(!ui->createSession().isEmpty(), "Cannot start interaction conversation");
     ui->setDraftPrompt("review the store");
     ui->submit();
-    auto composer = window->findChild<QQuickItem*>("agentComposer");
+    // The original window was destroyed for the restart fixture.
+    composer = window->findChild<QQuickItem*>("agentComposer");
     list = window->findChild<QObject*>("agentChatList");
     check(composer && list, "Missing controls after restart");
     auto panel = window->findChild<QQuickItem*>("interactionPanel");
@@ -994,12 +1102,17 @@ int main(int argc, char** argv) {
     check(server.requests.back()["messages"].back().dump().find("Use the original dates") != std::string::npos,
       "Requested feedback did not reach the model");
     check(!ui->createSession().isEmpty(), "Cannot start plan conversation");
+    ui->setDraftPrompt("/plan checklist only");
+    ui->submit();
+    until([&] { return !ui->running(); }, "Plan-only request did not finish");
+    check(ui->status() == "completed" && server.requests.back().value("tools", json::array()).empty(),
+      "Plan-only Skill advertised tools");
     const auto beforePlan = server.requests.size();
     ui->setDraftPrompt("checklist fixture");
     ui->submit();
     until([&] { return !ui->running(); }, "Checklist request did not finish");
     check(server.requests.size() == beforePlan + 3 && ui->status() == "completed", "Expected start, early answer and correction");
-    check(!ui->messages().first().toMap()["taskPlan"].toMap().isEmpty(), "Plan missing from original prompt");
+    check(!ui->messages().at(2).toMap()["taskPlan"].toMap().isEmpty(), "Plan missing from original prompt");
     until([&] { return findVisible(findVisible, chat, "agentTaskPlan"); }, "Checklist not visible");
     auto* plan = findVisible(findVisible, chat, "agentTaskPlan");
     auto* firstStep = plan ? findVisible(findVisible, plan, "taskPlanStep0") : nullptr;

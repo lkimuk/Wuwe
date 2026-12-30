@@ -1,6 +1,7 @@
 #include "runtime_settings.hpp"
 #include "service_settings.hpp"
 #include "runtime_controller.hpp"
+#include "runtime_skills.hpp"
 #include <QGuiApplication>
 #include <QElapsedTimer>
 #include <QKeyEvent>
@@ -51,7 +52,9 @@ int main(int argc, char** argv) try {
   auto sessions = std::make_shared<session_manager>(std::make_shared<file_session_store>(dir.filePath("sessions")));
   controller ui({}, sessions);
   service_settings services(dir.path());
+  skill_manager skills(dir.path());
   QQmlApplicationEngine engine;
+  engine.rootContext()->setContextProperty("desktopSkills", &skills);
   engine.rootContext()->setContextProperty("serviceSettings", &services);
   engine.rootContext()->setContextProperty("runtime", &ui);
   engine.rootContext()->setContextProperty("extensionPanels", QVariantList{});
@@ -129,6 +132,21 @@ int main(int argc, char** argv) try {
   toggleAndWait(expandedWidth);
   check(title->property("visible").toBool() && toggle->property("y") == menuButton->property("y") &&
     toggle->property("x").toInt() > title->property("x").toInt(), "sidebar header did not expand");
+  auto* prompt = control("agentPrompt");
+  check(QMetaObject::invokeMethod(window, "requestActivate") && QMetaObject::invokeMethod(composer, "focusPrompt"),
+    "Cannot focus composer");
+  QCoreApplication::processEvents();
+  check(prompt->property("activeFocus").toBool(), "Main window did not regain input focus after closing settings");
+  ui.setDraftPrompt("/model");
+  QCoreApplication::processEvents();
+  check(control("skillSuggestions")->property("visible").toBool(), "Model shortcut missing");
+  QKeyEvent chooseModel(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+  QCoreApplication::sendEvent(prompt, &chooseModel);
+  QCoreApplication::processEvents();
+  check(preferences->property("visible").toBool() && ui.draftPrompt().isEmpty() && !ui.running(),
+    "Model shortcut did not open settings on first run");
+  QMetaObject::invokeMethod(preferences, "close");
+  QCoreApplication::processEvents();
   check(QMetaObject::invokeMethod(control("chatModelSelectorTrigger"), "clicked"), "open model settings");
   QCoreApplication::processEvents();
   check(preferences->property("width").toInt() >= 780 && control("settingsNavigation") &&
@@ -140,7 +158,17 @@ int main(int argc, char** argv) try {
   check(repair.setPromptSuggestionsEnabled(true).isEmpty() && hints->property("checked").toBool(),
     "suggestions not re-enabled");
   auto* nav = control("settingsNavigation");
-  check(nav->property("count").toInt() == 4, "settings categories");
+  check(nav->property("count").toInt() == 5, "settings categories");
+  nav->setProperty("currentIndex", 3);
+  QCoreApplication::processEvents();
+  auto* library = control("openSkillLibrary");
+  check(library->property("visible").toBool() && library->property("enabled").toBool() &&
+    QMetaObject::invokeMethod(library, "clicked") && control("skillsWindow")->property("visible").toBool(),
+    "Skills unavailable in settings without a configured model");
+  QMetaObject::invokeMethod(control("skillsWindow"), "close");
+  QCoreApplication::processEvents();
+  check(preferences->property("visible").toBool() && library->property("visible").toBool(),
+    "Closing skills did not return to settings");
   nav->setProperty("currentIndex", 1);
   QCoreApplication::processEvents();
   check(control("embeddingModel")->property("visible").toBool(), "knowledge page");

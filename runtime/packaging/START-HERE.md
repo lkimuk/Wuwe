@@ -46,6 +46,17 @@ and authenticated proxy URLs are not converted to environment variables. Command
 default to 2 minutes, network tools to 5 minutes and builds to 15 minutes. Use Stop
 to cancel. Check the remote state after a timeout before trying a push again.
 
+## Skills
+
+Open **Settings → Skills → Manage skills** to create, try, copy or export a skill.
+Type `/` in chat to filter by name or command. Hover or use ↑/↓ for a description,
+then press Tab or Enter to insert a Skill, e.g. `/review check the current changes`.
+**All commands** lists the available app shortcuts. Esc goes back or closes the menu.
+Import a Markdown file or describe a new skill with `/skill-creator` to generate
+a draft without including chat history. Save explicitly to publish it locally.
+Project skills live under `.wuwe/skills/<command>/SKILL.md`. Review their text
+and tools before enabling them. The selected model receives the active instructions.
+
 ## Optional services
 
 Open **Menu → File → Preferences → Settings**. Service settings are local plaintext

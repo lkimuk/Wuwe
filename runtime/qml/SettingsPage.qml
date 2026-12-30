@@ -88,7 +88,7 @@ Item {
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         interactive: contentHeight > height
-                        model: [qsTr("Models"), qsTr("Knowledge"), qsTr("MCP"), qsTr("Appearance")]
+                        model: [qsTr("Models"), qsTr("Knowledge"), qsTr("MCP"), qsTr("Skills"), qsTr("Appearance")]
 
                         delegate: ItemDelegate {
                             id: navDelegate
@@ -159,6 +159,28 @@ Item {
                     id: mcp
                     theme: root
                     service: root.services
+                }
+                Item {
+                    id: skillsPage
+                    readonly property var shell: root.windowHost.owner
+                    ColumnLayout {
+                        anchors.fill: parent; anchors.margins: 32
+                        spacing: 16
+                        Label { text: qsTr("Skills"); font.pixelSize: 26; font.weight: Font.DemiBold }
+                        SettingRow {
+                            id: libraryRow
+                            theme: root; title: qsTr("Skill library"); searchQuery: root.searchQuery
+                            description: qsTr("Create, import and test skills, or choose which ones to enable.")
+                            SettingsButton {
+                                objectName: "openSkillLibrary"
+                                theme: root; text: qsTr("Manage skills")
+                                enabled: !!skillsPage.shell.skills
+                                onClicked: skillsPage.shell.manageSkills()
+                            }
+                        }
+                        Label { visible: !libraryRow.visible; text: qsTr("No settings found") }
+                        Item { Layout.fillHeight: true }
+                    }
                 }
                 Item {
                     ColumnLayout {

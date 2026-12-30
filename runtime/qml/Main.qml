@@ -79,6 +79,25 @@ ApplicationWindow {
     readonly property var settings: typeof desktopSettings === "undefined" ? null : desktopSettings
     readonly property bool configured: !settings || !settings.issue
 
+    readonly property var skills: typeof desktopSkills === "undefined" ? null : desktopSkills
+    function manageSkills() {
+        if (skills && !runtime.running) skillWindow.open()
+    }
+    SkillsWindow {
+        id: skillWindow
+        objectName: "skillsWindow"
+        owner: preferences.visible ? preferences : window
+        manager: window.skills
+        onUseCommand: command => {
+            if (preferences.visible) preferences.close()
+            composer.pick(command)
+        }
+        onCreatedFromChat: runtime.draftPrompt = ""
+    }
+    Connections {
+        target: window.skills
+        function onCreateRequested(description) { skillWindow.create(description, true) }
+    }
     SettingsWindow {
         id: preferences
         objectName: "preferencesDialog"
@@ -139,7 +158,7 @@ ApplicationWindow {
         if (!runtime.running && (hasMessages || runtime.workspace)) runtime.createSession()
         composer.focusPrompt()
     }
-    readonly property bool commandsEnabled: !preferences.visible && !permission.visible && !confirmDelete.visible && !rating.visible
+    readonly property bool commandsEnabled: !skillWindow.visible && !preferences.visible && !permission.visible && !confirmDelete.visible && !rating.visible
         && !guide.visible && !about.visible && !folderDialog.visible && !terminalDialog.visible
     Shortcut { sequence: "Ctrl+B"; enabled: window.commandsEnabled; onActivated: layout.collapsed = !layout.collapsed }
     Shortcut { sequence: "Ctrl+K"; enabled: window.commandsEnabled; onActivated: history.searchChats() }
@@ -329,7 +348,7 @@ ApplicationWindow {
             onJumpRequested: row => transcript.jumpToTurn(row)
         }
         Label {
-            visible: !window.hasMessages && !reviewBox.visible
+            visible: !window.hasMessages && !reviewBox.visible && !composer.menuVisible
             anchors { horizontalCenter: parent.horizontalCenter; bottom: composer.top; bottomMargin: 18 }
             text: qsTr("What would you like to ask?")
             font.pixelSize: main.width < 560 ? 28 : 34
@@ -448,6 +467,22 @@ ApplicationWindow {
             configured: window.configured
             dark: window.dark
             onOpenFolder: window.chooseFolder(true)
+            skills: window.skills
+            actions: [
+                { key: "model", label: qsTr("Model"), value: window.modelLabel, available: !!window.settings,
+                  run: () => workspaceBar.openModels() },
+                { key: "permissions", label: qsTr("Permission mode"), available: workspaceBar.connected && runtime.canSubmit,
+                  value: runtime.permissionMode === "auto" ? qsTr("Auto") : qsTr("Manual"),
+                  run: () => workspaceBar.openPermissions() },
+                { key: "project", label: qsTr("Project"), value: workspaceBar.scoped ? workspaceBar.folderName : qsTr("Choose folder"),
+                  run: () => workspaceBar.openProjectMenu() },
+                { key: "new", label: qsTr("New chat"), shortcut: "Ctrl+N", available: !runtime.draftImages.length,
+                  run: () => window.newChat() },
+                { key: "search", label: qsTr("Search chats"), shortcut: "Ctrl+K", run: () => history.searchChats() },
+                { key: "settings", label: qsTr("Settings"), shortcut: "Ctrl+,", available: !!window.settings,
+                  run: () => window.configure() },
+                { key: "help", label: qsTr("Getting started"), run: () => window.showGuide() }
+            ]
             Component.onCompleted: focusPrompt()
         }
         WorkspaceBar {

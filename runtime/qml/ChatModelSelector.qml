@@ -75,6 +75,14 @@ Item {
         return Math.max(112, Math.ceil(widest) + 28)
     }
 
+    function openSelector() {
+        if (!active) return
+        errorMessage = ""
+        if (!profiles.length) { configure(); return }
+        selectionPopup.open()
+        if (selectedProfile) settings.loadChatModels()
+    }
+
     AbstractButton {
         id: compactButton
 
@@ -83,12 +91,7 @@ Item {
         enabled: root.active
         hoverEnabled: true
         Accessible.name: root.compactText
-        onClicked: {
-            root.errorMessage = ""
-            if (!root.profiles.length) { root.configure(); return }
-            selectionPopup.open()
-            if (root.selectedProfile) root.settings.loadChatModels()
-        }
+        onClicked: root.openSelector()
 
         contentItem: RowLayout {
             anchors.fill: parent

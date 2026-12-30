@@ -1,4 +1,5 @@
 #include "runtime_controller.hpp"
+#include "runtime_skills.hpp"
 #include "window_chrome.hpp"
 #include "markdown_renderer.hpp"
 #include "terminal_launcher.hpp"
@@ -95,7 +96,11 @@ int main(int argc, char* argv[]) try {
   auto store = std::make_shared<wuwe::runtime::file_session_store>(root + "/sessions");
   auto sessions = std::make_shared<wuwe::runtime::session_manager>(std::move(store));
   auto initial = connectHost({}, wuwe::runtime::workspace_catalog::current);
+  wuwe::runtime::skill_manager skillManager(root, &skills, [&settings] {
+    return wuwe::runtime::preview_client(settings.current());
+  });
   wuwe::runtime::controller runtime(std::move(initial), sessions);
+  runtime.setSkills(&skillManager);
   runtime.setImageDirectory(root + "/images");
   ImageAttachments attachments(runtime);
   runtime.setPromptSuggestionsEnabled(settings.promptSuggestionsEnabled());
@@ -137,6 +142,7 @@ int main(int argc, char* argv[]) try {
   engine.rootContext()->setContextProperty(QStringLiteral("serviceSettings"), &services);
   engine.rootContext()->setContextProperty(QStringLiteral("desktopSettings"), &settings);
   engine.rootContext()->setContextProperty(QStringLiteral("runtime"), &runtime);
+  engine.rootContext()->setContextProperty(QStringLiteral("desktopSkills"), &skillManager);
   engine.rootContext()->setContextProperty(QStringLiteral("imageAttachments"), &attachments);
   engine.rootContext()->setContextProperty(QStringLiteral("extensionPanels"), extensions.panelModels());
 
