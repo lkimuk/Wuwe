@@ -180,6 +180,10 @@ endpoints. Missing configuration does not trigger automatic provider selection.
 
 Default utility tools are `utc_time`, `sha256_text` and `local_time`. Sharing the computer's
 local time and zone requires approval once per invocation. Denial ends the run.
+Click the approval card or use Tab to focus it. **Ctrl+Enter** (**⌘+Enter** on macOS)
+approves once or resumes an already approved run. **Esc** denies only a pending
+request. Plain Enter, repeated key presses from holding a key, and shortcuts outside
+the card do not approve a request.
 Outside a project, file access, shell commands and other workspace operations are not registered.
 Streaming text is a transient preview; only completed user/assistant pairs are sent
 as history within a conversation. Only dispatched steering text augments the user

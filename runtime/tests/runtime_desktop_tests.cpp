@@ -112,6 +112,86 @@ public:
   }
 };
 
+// Exercise keyboard decisions through the actual window without executing tools.
+static void check_approval_keys(QQuickWindow* window, controller& ui) {
+  using resolution = wuwe::agent::runtime::approval_resolution;
+  struct review_backend final : backend {
+    void submit(run_request request, run_callback callback) override {
+      wuwe::agent::host::approval_view approval;
+      approval.tool_name = "fixture";
+      approval.resolution = request.prompt == "resume" ? resolution::approved : resolution::pending;
+      callback({ .run_id = request.run_id, .status = "waiting_for_approval", .approval = approval });
+    }
+    void decide(const std::string& id, std::uint64_t, const wuwe::agent::host::approval_view&,
+        bool allow, run_callback callback) override {
+      callback({ .run_id = id, .status = allow ? "completed" : "failed" });
+    }
+    void poll(const std::string&, std::uint64_t, run_callback callback) override {
+      callback({ .status = "unexpected poll" });
+    }
+    void cancel(const std::string&, std::uint64_t, run_callback callback) override {
+      callback({ .status = "cancelled" });
+    }
+  };
+  ui.setWorkspaceFactory([](const QString&, workspace_catalog) { return std::make_shared<review_backend>(); });
+  ui.invalidateServices();
+  check(!ui.createSession().isEmpty(), "Cannot create keyboard approval fixture");
+  auto card = window->findChild<QQuickItem*>("toolReview");
+  auto text = window->findChild<QQuickItem*>("toolReviewText");
+  auto approve = window->findChild<QQuickItem*>("approveTool");
+  auto deny = window->findChild<QQuickItem*>("denyTool");
+  check(card && text && approve && deny && deny->property("keyHint") == "Esc" &&
+      !approve->property("keyHint").toString().isEmpty(), "Missing keyboard approval controls");
+  auto request = [&](const QString& prompt) {
+    ui.setDraftPrompt(prompt);
+    ui.submit();
+    until([&] { return card->isVisible(); }, "Approval prompt not shown");
+  };
+  auto key = [&](int code, Qt::KeyboardModifiers mods = Qt::NoModifier, bool repeat = false) {
+    QKeyEvent press(QEvent::KeyPress, code, mods, {}, repeat);
+    QCoreApplication::sendEvent(window, &press);
+    QKeyEvent release(QEvent::KeyRelease, code, mods, {}, repeat);
+    QCoreApplication::sendEvent(window, &release);
+  };
+  window->requestActivate();
+  request("approve");
+  until([&] {
+    for (auto* button : {approve, deny}) {
+      auto* labels = button->property("contentItem").value<QQuickItem*>();
+      if (!labels || labels->implicitWidth() <= 0 || labels->width() < labels->implicitWidth()) return false;
+    }
+    return true;
+  }, "Shortcut hints overflow the approval buttons");
+  window->contentItem()->forceActiveFocus();
+  key(Qt::Key_Return, Qt::ControlModifier);
+  key(Qt::Key_Escape);
+  check(card->isVisible() && deny->isVisible(), "Shortcut escaped the approval card");
+  approve->forceActiveFocus(Qt::TabFocusReason);
+  check(approve->hasActiveFocus(), "Cannot focus approval button");
+  key(Qt::Key_Return);
+  key(Qt::Key_Enter, Qt::KeypadModifier);
+  key(Qt::Key_Return, Qt::ControlModifier | Qt::ShiftModifier);
+  key(Qt::Key_Return, Qt::ControlModifier, true);
+  key(Qt::Key_Escape, Qt::NoModifier, true);
+  check(card->isVisible(), "Unexpected key or auto-repeat decided the request");
+  key(Qt::Key_Return, Qt::ControlModifier);
+  until([&] { return !ui.running(); }, "Ctrl+Enter did not approve");
+  check(ui.status() == "completed", "Ctrl+Enter denied the request");
+  request("deny");
+  text->forceActiveFocus();
+  key(Qt::Key_Escape);
+  until([&] { return !ui.running(); }, "Esc did not deny");
+  check(ui.status() == "failed", "Esc approved the request");
+  request("resume");
+  check(ui.approved() && !deny->isVisible(), "Approved run still offers denial");
+  card->forceActiveFocus(Qt::TabFocusReason);
+  key(Qt::Key_Escape);
+  check(ui.approved() && card->isVisible(), "Esc changed an existing approval");
+  key(Qt::Key_Enter, Qt::ControlModifier | Qt::KeypadModifier);
+  until([&] { return !ui.running(); }, "Keypad shortcut did not resume");
+  check(ui.status() == "completed", "Resume did not complete");
+}
+
 int main(int argc, char** argv) {
   QGuiApplication app(argc, argv);
   try {
@@ -901,6 +981,7 @@ int main(int argc, char** argv) {
     auto* summary = findVisible(findVisible, plan, "taskPlanSummary");
     check(summary && QMetaObject::invokeMethod(summary, "clicked") && !plan->property("expanded").toBool(),
       "Plan collapse failed");
+    check_approval_keys(window, *ui);
     return 0;
   }
   catch (const std::exception& error) {

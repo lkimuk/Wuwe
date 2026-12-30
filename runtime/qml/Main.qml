@@ -337,11 +337,50 @@ ApplicationWindow {
         }
         Rectangle {
             id: reviewBox
+            objectName: "toolReview"
             anchors { horizontalCenter: parent.horizontalCenter; bottom: composer.top; bottomMargin: visible ? 12 : 0 }
             visible: runtime.approvalText.length > 0
             height: visible ? Math.min(window.height * 0.26, review.implicitHeight + 85) : 0
             width: main.columnWidth
             color: palette.base; radius: 12
+            border.color: palette.highlight
+            border.width: activeFocus || review.activeFocus ? 1 : 0
+            activeFocusOnTab: true
+            MouseArea {
+                anchors.fill: parent
+                onPressed: reviewBox.forceActiveFocus(Qt.MouseFocusReason)
+            }
+
+            // Never register approval as a window shortcut. Only the focused card
+            // and its controls can decide; plain Enter must not activate a button.
+            function handleDecisionKey(event) {
+                const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                const escape = event.key === Qt.Key_Escape && event.modifiers === Qt.NoModifier
+                if (!enter && !escape) return
+                event.accepted = true
+                if (event.isAutoRepeat || !visible || !enabled || !window.commandsEnabled) return
+                if (escape) {
+                    if (!runtime.approved) runtime.decide(false)
+                } else if ((event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier) {
+                    runtime.decide(true)
+                }
+            }
+            Keys.onPressed: event => handleDecisionKey(event)
+
+            component ReviewButton: AgentButton {
+                id: action
+                required property string keyHint
+                Accessible.description: keyHint
+                implicitWidth: labels.implicitWidth + leftPadding + rightPadding
+                verticalPadding: 0
+                Keys.onPressed: event => reviewBox.handleDecisionKey(event)
+                contentItem: RowLayout {
+                    id: labels
+                    spacing: 10
+                    Label { text: action.text; color: action.ink }
+                    Label { text: action.keyHint; color: action.ink; font.pixelSize: 11; opacity: 0.85 }
+                }
+            }
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: 12
                 ScrollView {
@@ -349,6 +388,8 @@ ApplicationWindow {
                     contentWidth: availableWidth
                     TextArea {
                         id: review
+                        objectName: "toolReviewText"
+                        Keys.onPressed: event => reviewBox.handleDecisionKey(event)
                         readOnly: true; text: runtime.approvalText
                         textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
                         onTextChanged: cursorPosition = 0
@@ -357,13 +398,15 @@ ApplicationWindow {
                 }
                 RowLayout {
                     Layout.alignment: Qt.AlignRight
-                    AgentButton {
+                    ReviewButton {
                         objectName: "denyTool"; text: qsTr("Deny"); visible: !runtime.approved
+                        keyHint: "Esc"
                         onClicked: runtime.decide(false)
                     }
-                    AgentButton {
+                    ReviewButton {
                         objectName: "approveTool"; primary: true
                         text: runtime.approved ? qsTr("Resume") : qsTr("Approve once")
+                        keyHint: Qt.platform.os === "osx" ? "⌘Enter" : "Ctrl+Enter"
                         onClicked: runtime.decide(true)
                     }
                 }
