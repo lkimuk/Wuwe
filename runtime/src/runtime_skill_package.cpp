@@ -40,11 +40,9 @@ QString textOf(const Package& package, bool includeReferences = true) {
   QStringList text;
   for (const auto& id : package->manifest().instruction_resources)
     text << str(package->find_resource(id)->content);
-  if (!includeReferences)
-    return text.join("\n\n");
   for (const auto& [id, resource] : package->resources()) {
     if (resource.descriptor.kind == sdk::skill_resource_kind::template_ ||
-        resource.descriptor.kind == sdk::skill_resource_kind::knowledge) {
+        (includeReferences && resource.descriptor.kind == sdk::skill_resource_kind::knowledge)) {
       if (resource.descriptor.media_type.starts_with("text/"))
         text << "## " + str(resource.descriptor.path) + "\n" + str(resource.content);
     }
@@ -79,7 +77,7 @@ QVariantMap parseMarkdown(QString text, const QString& fallback) {
     for (const auto& line : text.mid(4, end - 4).split('\n', Qt::SkipEmptyParts)) {
       const auto key = line.section(':', 0, 0).trimmed();
       if (!line.contains(':') ||
-          !QStringList { "name", "command", "description", "keywords", "tools", "references" }.contains(key) ||
+          !QStringList { "name", "command", "description", "keywords", "tools", "references", "category" }.contains(key) ||
           draft.contains(key))
         throw std::invalid_argument("Unsupported or duplicate Markdown field");
       draft[key] = line.section(':', 1).trimmed();
@@ -101,6 +99,8 @@ QString markdown(const QVariantMap& draft) {
   QString text = "---\n";
   for (const auto key : { "name", "command", "description", "keywords", "tools" })
     text += QString::fromLatin1(key) + ": " + field(draft, key).simplified() + "\n";
+  if (!field(draft, "category").isEmpty()) text += "category: " + field(draft, "category").simplified() + "\n";
+  if (field(draft, "references") == "on-demand") text += "references: on-demand\n";
   text += "---\n" + field(draft, "body") + "\n";
   checkText(text);
   return text;
@@ -122,6 +122,12 @@ Package build(const QVariantMap& draft, const QString& id, const QString& versio
   if (d.name.size() > 256 || d.description.size() > 1024 || field(draft, "keywords").size() > 512)
     throw std::invalid_argument("Skill name, description or keywords too long");
   manifest.metadata["command"] = command.toStdString();
+  const auto category = field(draft, "category");
+  if (!category.isEmpty()) {
+    if (!QStringList{"general", "cpp", "cmake", "python", "git", "engineering"}.contains(category))
+      throw std::invalid_argument("Invalid Skill category");
+    manifest.metadata["category"] = category.toStdString();
+  }
   manifest.metadata["keywords"] = field(draft, "keywords").simplified().toStdString();
   const auto tools = field(draft, "tools");
   if (tools == "none")
@@ -143,9 +149,38 @@ Package build(const QVariantMap& draft, const QString& id, const QString& versio
   manifest.instruction_resources.push_back(resource.id);
   std::map<std::string, sdk::skill_resource> resources { { resource.id,
     { resource, content, resource.sha256 } } };
-  return std::make_shared<sdk::skill_package>(std::move(manifest),
+  const auto files = draft.value("files").toMap();
+  if (!files.isEmpty()) {
+    static const QRegularExpression validFile("\\A(references|templates)/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}\\.md\\z");
+    std::set<QString> names;
+    int references = 0, templates = 0;
+    for (auto it = files.cbegin(); it != files.cend(); ++it) {
+      const auto& path = it.key();
+      if (!validFile.match(path).hasMatch() || !names.insert(path.toCaseFolded()).second)
+        throw std::invalid_argument("Use a unique Markdown filename in references/ or templates/");
+      const bool ref = path.startsWith("references/");
+      if (++(ref ? references : templates) > 16) throw std::invalid_argument("Too many Skill files");
+      const auto text = it.value().toString().trimmed();
+      checkText(text);
+      auto raw = text.toStdString();
+      sdk::skill_resource_descriptor desc{(ref ? "ref" : "template") + std::to_string(100 + resources.size()), path.toStdString(),
+        ref ? sdk::skill_resource_kind::knowledge : sdk::skill_resource_kind::template_,
+        "text/markdown", raw.size(), common::sha256_hex(raw)};
+      manifest.resources.push_back(desc);
+      resources.emplace(desc.id, sdk::skill_resource{desc, std::move(raw), desc.sha256});
+    }
+    if (templates) manifest.metadata["wuwe.runtime.editor.v1"] = "1";
+    if (references) {
+      if (!tools.isEmpty() || command == "plan" || command == "skill-creator")
+        throw std::invalid_argument("On-demand references require normal chat permissions");
+      manifest.metadata[deferred] = "1";
+    }
+  }
+  auto result = std::make_shared<sdk::skill_package>(std::move(manifest),
     sdk::skill_provenance { .trust = trusted ? Trust::application_trusted : Trust::user_supplied },
     std::move(resources));
+  if (!files.isEmpty()) checkText(textOf(result));
+  return result;
 }
 
 QVariantMap describe(const Package& package) {
@@ -158,6 +193,15 @@ QVariantMap describe(const Package& package) {
   QStringList tools;
   for (const auto& tool : manifest.tools)
     tools << str(tool.name);
+  QVariantMap files;
+  if (package->find_resource("main") && (manifest.metadata.contains(deferred) ||
+      manifest.metadata.contains("wuwe.runtime.editor.v1"))) {
+    for (const auto& [_, resource] : package->resources()) {
+      const auto& path = resource.descriptor.path;
+      if (path.starts_with("references/") || path.starts_with("templates/"))
+        files.insert(str(path), str(resource.content));
+    }
+  }
   auto command = meta("command");
   if (command.isEmpty())
     command = str(d.id).section('.', -1).toLower();
@@ -168,6 +212,9 @@ QVariantMap describe(const Package& package) {
     { "command", command },
     { "keywords", meta("keywords") },
     { "tools", meta("tools") == "none" ? QStringLiteral("none") : tools.join(", ") },
+    { "category", meta("category") },
+    { "files", files },
+    { "entry", files.isEmpty() ? textOf(package) : str(package->find_resource("main")->content) },
     { "body", textOf(package) } };
 }
 
@@ -196,49 +243,28 @@ Package markdownFolder(const QString& name, const QString& id, bool trusted, con
   const bool lazy = mode == "on-demand";
   if (lazy && (!field(draft, "tools").isEmpty() || field(draft, "command") == "plan"))
     throw std::invalid_argument("On-demand references require an unrestricted Markdown skill");
-  auto text = field(draft, "body");
-  std::map<std::string, std::string> references;
+  QVariantMap files;
+  bool hasReferences = false;
   for (const auto& sub : { QStringLiteral("references"), QStringLiteral("templates") }) {
-    QDirIterator files(locate(sub), { "*.md" }, QDir::Files);
-    QStringList names;
-    while (files.hasNext()) {
-      if (names.size() == 16)
-        throw std::invalid_argument("Too many reference files");
-      files.next();
-      names << files.fileName();
-    }
-    names.sort();
-    for (const auto& filename : names) {
-      const auto entry = sub + '/' + filename;
-      const auto content = readMarkdown(locate(entry));
-      if (lazy && sub == "references")
-        references.emplace(entry.toStdString(), content.toStdString());
-      else {
-        text += "\n\n## " + entry + "\n" + content;
-        checkText(text);
-      }
+    QDirIterator it(locate(sub), { "*.md" }, QDir::Files);
+    int count = 0;
+    while (it.hasNext()) {
+      if (++count > 16) throw std::invalid_argument("Too many reference files");
+      it.next();
+      const auto path = sub + '/' + it.fileName();
+      files.insert(path, readMarkdown(locate(path)));
+      if (sub == "references") hasReferences = true;
     }
   }
-  draft["body"] = text;
-  auto package = build(draft, id, "1.0.0", trusted);
-  if (!lazy) return package;
-  if (references.empty()) throw std::invalid_argument("Missing on-demand references");
-
-  // The reviewed package and its revision still cover every byte. Only the
-  // instructions are eager; the reader never opens a path supplied by the model.
-  auto manifest = package->manifest();
-  auto resources = package->resources();
-  manifest.metadata[deferred] = "1";
-  for (const auto& [file, content] : references) {
-    sdk::skill_resource_descriptor desc { "ref" + std::to_string(100 + resources.size()), file,
-      sdk::skill_resource_kind::knowledge, "text/markdown", content.size(), common::sha256_hex(content) };
-    manifest.resources.push_back(desc);
-    resources.emplace(desc.id, sdk::skill_resource { desc, content, desc.sha256 });
-  }
-  auto result = std::make_shared<sdk::skill_package>(std::move(manifest),
-    sdk::skill_provenance { .trust = package->provenance().trust }, std::move(resources));
-  checkText(textOf(result));
-  return result;
+  if (lazy && !hasReferences) throw std::invalid_argument("Missing on-demand references");
+  // Existing inline Markdown folders must not silently acquire a reader tool.
+  if (!lazy && hasReferences) {
+    auto text = field(draft, "body");
+    for (auto it = files.cbegin(); it != files.cend(); ++it)
+      text += "\n\n## " + it.key() + "\n" + it.value().toString();
+    draft["body"] = text;
+  } else draft["files"] = files;
+  return build(draft, id, "1.0.0", trusted);
 }
 } // namespace
 

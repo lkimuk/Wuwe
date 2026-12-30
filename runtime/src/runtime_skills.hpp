@@ -36,6 +36,7 @@ public:
   Q_INVOKABLE QString setModelSelectable(const QString& id, const QString& revision, bool allowed);
   Q_INVOKABLE QString setModelChoices(const QVariantList& versions, bool allowed);
   Q_INVOKABLE QString exportFile(const QString& id, const QUrl& file) const;
+  Q_INVOKABLE QString exportFolder(const QString& id, const QUrl& parent) const;
   Q_INVOKABLE QVariantMap importFile(const QUrl& file) const;
   Q_INVOKABLE QVariantList history(const QString& id) const;
   Q_INVOKABLE QString remove(const QString& id, const QString& revision);

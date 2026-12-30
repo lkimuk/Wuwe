@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QTemporaryDir>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 #include <wuwe/agent/llm/llm_client.h>
@@ -327,6 +328,37 @@ catch (const std::exception& e) {
   return QString::fromUtf8(e.what());
 }
 
+QString skill_manager::exportFolder(const QString& id, const QUrl& parent) const try {
+  const auto* item = find(id);
+  if (!item || !parent.isLocalFile()) return tr("Choose a local folder.");
+  auto draft = item->fields;
+  const auto files = draft.value("files").toMap();
+  const auto command = draft.value("command").toString();
+  QDir folder(parent.toLocalFile());
+  if (!folder.exists() || folder.exists(command)) return tr("Choose a folder without a subfolder named %1.").arg(command);
+  draft["body"] = draft.value("entry");
+  // Validate names again, including for imported or extension-provided metadata.
+  (void)skills::build(draft, "export.skill", "1.0.0");
+  QTemporaryDir stage(folder.filePath(".skill-XXXXXX"));
+  if (!stage.isValid()) return tr("Cannot write the Markdown file.");
+  const auto write = [&](const QString& relative, const QString& text) {
+    QFile file(stage.filePath(relative));
+    const auto bytes = text.toUtf8();
+    if (!QDir().mkpath(QFileInfo(file).absolutePath()) || !file.open(QIODevice::WriteOnly | QIODevice::NewOnly) ||
+        file.write(bytes) != bytes.size() || !file.flush()) throw std::runtime_error("Cannot export Skill");
+  };
+  for (auto it = files.cbegin(); it != files.cend(); ++it) {
+    write(it.key(), it.value().toString());
+    if (it.key().startsWith("references/")) draft["references"] = "on-demand";
+  }
+  write("SKILL.md", skills::markdown(draft));
+  if (!folder.rename(stage.path(), command)) return tr("Cannot write the Markdown file.");
+  stage.setAutoRemove(false);
+  return {};
+} catch (const std::exception& e) {
+  return QString::fromUtf8(e.what());
+}
+
 QVariantMap skill_manager::importFile(const QUrl& url) const try {
   const QFileInfo file(url.toLocalFile());
   if (!url.isLocalFile() || file.suffix().toLower() != "md")
@@ -468,7 +500,7 @@ void skill_manager::preview(const QVariantMap& draft, const QString& sample, boo
   else {
     const auto package = skills::build(draft, "preview.skill", "1.0.0");
     request.messages.push_back({ .role = "user",
-      .content = package->find_resource("main")->content,
+      .content = skills::describe(package).value("body").toString().toStdString(),
       .context_source = llm_context_source::skill });
   }
   request.messages.push_back({ .role = "user", .content = sample.toStdString() });
