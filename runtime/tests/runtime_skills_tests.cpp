@@ -5,6 +5,8 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QTemporaryDir>
 #include <QThread>
 #include <algorithm>
@@ -56,6 +58,34 @@ void catalog() {
   for (const auto* command :
     { "review", "design", "debug", "read", "write", "plan", "skill-creator" })
     check(get(manager, command)["enabled"].toBool(), "builtin missing");
+  check(manager.warning().isEmpty(), "invalid embedded library");
+  const auto engineering = get(manager, "cpp-concurrency");
+  check(engineering["source"] == "builtin" && engineering["enabled"].toBool() &&
+    engineering["canSelect"].toBool() && !engineering["modelSelectable"].toBool() &&
+    engineering["body"].toString().contains("references/thread-pools-executors.md") &&
+    !engineering["body"].toString().contains("## Wuwe checks"), "bundled engineering Skill");
+  auto chosen = manager.select("/cpp-concurrency review shutdown");
+  check(chosen.snapshots.size() == 1, "bundled selection without a project");
+  agent::core::agent_execution_context context;
+  context.metadata[skills::binding_key] = nlohmann::json(chosen.snapshots).dump();
+  const auto active = skills::activate(data.path(), context, {}, false);
+  check(active.instructions.size() == 1 && active.instructions[0].role == "system" && active.reader &&
+    active.reader->files.at("references/thread-pools-executors.md").find("cpp.executor.") != std::string::npos &&
+    !active.reader->files.contains("references/worker-ownership.md"), "built-in references incomplete or project case leaked");
+  const auto projectPath = workspace.filePath(".wuwe/skills/cpp-concurrency/");
+  write(projectPath + "SKILL.md", "---\nname: Local\ncommand: cpp-concurrency\n---\nLocal guidance");
+  manager.setWorkspace(workspace.path());
+  check(manager.select("/cpp-concurrency check").snapshots == chosen.snapshots &&
+    !manager.select("/project-cpp-concurrency check").error.isEmpty(), "project shadowed embedded Skill");
+  const auto local = get(manager, "project-cpp-concurrency");
+  check(manager.setEnabled(local["id"].toString(), local["revision"].toString(), true).isEmpty(), "review local");
+  const auto localSelection = manager.select("/project-cpp-concurrency check");
+  check(localSelection.snapshots.size() == 1 && !agent::core::trusted_for_system_message(
+    skills::thaw(data.path(), QString::fromStdString(localSelection.snapshots.front()))->provenance().trust),
+    "project copy acquired built-in trust");
+  manager.setWorkspace({});
+  check(manager.select("/cpp-concurrency check").snapshots == chosen.snapshots &&
+    !manager.select("/project-cpp-concurrency check").error.isEmpty(), "built-in disappeared on disconnect");
   check(manager.select("帮我创建一个周报 Skill").creator &&
           manager.select("帮我创建一个周报技能").creator &&
           manager.select("/skill-creator").creator,
@@ -201,6 +231,30 @@ void resume(bool corrupt) {
     check(store->load("run")->status == status::completed && client->calls == 2 && tool->count == 1,
       "pinned run failed");
   }
+}
+void personalBeforeUpgrade() {
+  // A user could publish /cpp-review before Desktop bundled that command.
+  QTemporaryDir data;
+  auto draft = weekly();
+  draft["command"] = "cpp-review";
+  draft.remove("tools");
+  const auto old = skills::build(draft, "personal.cpp-review", "1.0.0");
+  const auto key = skills::freeze(data.path(), old);
+  const QJsonObject record{{"versions", QJsonArray{key}}};
+  write(data.filePath("skills/index.json"), QJsonDocument(QJsonObject{{"personal.cpp-review", record}}).toJson());
+  skill_manager manager(data.path());
+  const auto item = get(manager, "personal-cpp-review");
+  check(manager.select("/personal-cpp-review check").snapshots == std::vector{key.toStdString()} &&
+    get(manager, "cpp-review")["source"] == "builtin", "personal command lost on upgrade");
+  check(manager.setModelSelectable(item["id"].toString(), item["revision"].toString(), true).isEmpty(),
+    "personal alias grant");
+  const auto selection = manager.select("check this");
+  check(selection.error.isEmpty() && selection.catalog == skills::catalog_keys{{"personal-cpp-review", key.toStdString()}},
+    "personal alias blocked ordinary chat or granted the built-in");
+  auto edited = item;
+  edited["body"] = "Updated personal instructions";
+  check(manager.publish(edited).isEmpty() && manager.history("personal.cpp-review").size() == 2 &&
+    !get(manager, "personal-cpp-review")["modelSelectable"].toBool(), "cannot update personal alias independently");
 }
 void professionalPackages() {
   using namespace wuwe::agent::skills;
@@ -507,6 +561,7 @@ void preview() {
 int main(int argc, char** argv) try {
   QCoreApplication app(argc, argv);
   catalog();
+  personalBeforeUpgrade();
   professionalPackages();
   on_demand_references();
   modelSelection(false);

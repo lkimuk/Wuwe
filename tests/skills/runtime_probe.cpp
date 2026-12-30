@@ -1,4 +1,4 @@
-// Integration check for project Skills. Local mock model; no user settings.
+// Integration check for bundled Desktop Skills. Local mock model; no user settings.
 #include "runtime_skills.hpp"
 #include "runtime_agent_host_service.hpp"
 #include <wuwe/agent/llm/context_budget.hpp>
@@ -8,7 +8,6 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
-#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <iostream>
 #include <map>
@@ -31,13 +30,13 @@ QString asString(const json& field) {
 QVariantMap find(const skill_manager& manager, const QString& name) {
   for (const auto& value : manager.items()) {
     const auto item = value.toMap();
-    if (item.value("command") == name && item.value("source") == "project") return item;
+    if (item.value("command") == name && item.value("source") == "builtin") return item;
   }
-  throw std::runtime_error("Missing project command: " + name.toStdString());
+  throw std::runtime_error("Missing built-in command: " + name.toStdString());
 }
 
 // Test the prepared provider request, not just package activation. The mock
-// requests the largest document and verifies the full response on round two.
+// requests the largest document and verifies the full response after activation.
 struct reader_client final : wuwe::llm_client {
   std::string entry, path, expected, command;
   int calls = 0;
@@ -116,39 +115,23 @@ void verify(const QString& project, const json& suite) {
   QTemporaryDir workspace, settings;
   check(workspace.isValid() && settings.isValid(), "No temporary directory");
   const auto& commands = suite.at("commands");
-  const auto root = workspace.filePath(".wuwe/skills/");
-  const QRegularExpression safeName("^[a-z][a-z0-9_-]{0,47}$");
-  const QRegularExpression safeFile("^[a-z0-9_-]+[.]md$");
-  for (const auto& [key, info] : commands.items()) {
-    const auto name = QString::fromStdString(key);
-    check(safeName.match(name).hasMatch(), key);
-    const auto from = QDir(project).filePath(".wuwe/skills/" + name + '/');
-    const auto to = root + name + '/';
-    check(QDir().mkpath(to + "references") && QFile::copy(from + "SKILL.md", to + "SKILL.md"), key);
-    for (const auto& reference : info.at("references")) {
-      const auto file = asString(reference);
-      check(safeFile.match(file).hasMatch(), key);
-      const auto path = "references/" + file;
-      check(QFile::copy(from + path, to + path), key + ": cannot copy reference");
-    }
-  }
-  skill_manager manager(settings.path());
-  manager.setWorkspace(workspace.path());
+  const auto root = QDir(project).filePath("runtime/skills/");
+  skill_manager manager(settings.path()); // No workspace: availability must not rely on a checkout.
   check(manager.warning().isEmpty(), manager.warning().toStdString());
   std::map<std::string, Context> pinned;
   for (const auto& [key, info] : commands.items()) {
     const auto name = QString::fromStdString(key);
     const auto item = find(manager, name);
-    check(item.value("review").toBool() && !item.value("enabled").toBool() &&
-      !manager.select("/" + name + " test").error.isEmpty(), key + ": enabled without review");
-    check(manager.setEnabled(item.value("id").toString(), item.value("revision").toString(), true).isEmpty(), key);
+    check(!item.value("review").toBool() && item.value("enabled").toBool() &&
+      item.value("canSelect").toBool() && !item.value("modelSelectable").toBool() &&
+      item.value("id").toString() == "org.wuwe." + name, key + ": built-in defaults");
     const auto selected = manager.select("/" + name + " test");
     check(selected.error.isEmpty() && selected.command == name && selected.prompt == "test" &&
       selected.snapshots.size() == 1, key + ": selection failed");
     auto& context = pinned[key];
     context.metadata[skills::binding_key] = json(selected.snapshots).dump();
     const auto result = skills::activate(settings.path(), context, {}, false);
-    check(result.instructions.size() == 1 && result.instructions.front().role == "user", key + ": trust");
+    check(result.instructions.size() == 1 && result.instructions.front().role == "system", key + ": trust");
     const auto& body = result.instructions.front().content;
     const auto digest = QCryptographicHash::hash(QByteArray::fromStdString(body), QCryptographicHash::Sha256);
     const auto full = item.value("body").toString().toUtf8();
@@ -188,6 +171,7 @@ void verify(const QString& project, const json& suite) {
     const auto item = find(manager, QString::fromStdString(key));
     check(manager.setModelSelectable(item.value("id").toString(), item.value("revision").toString(), true).isEmpty(), key);
   }
+  manager.setWorkspace(workspace.path()); // Unrelated empty workspace, no .wuwe files.
   const auto choice = manager.select("test");
   check(choice.catalog.size() == pinned.size() && choice.snapshots.empty() && choice.command.isEmpty(), "catalog missing");
   for (auto& [key, context] : pinned) {
@@ -200,28 +184,35 @@ void verify(const QString& project, const json& suite) {
   }
   std::cout << "Model-selected workflows and references: " << pinned.size() * 3 << " OK; catalog "
             << choice.entry_tokens << " tokens\n";
-  // Change only temporary copies, after all commands have been authorized together.
-  for (const auto& [key, info] : commands.items()) {
-    const auto file = asString(info.at("references").at(0));
-    QFile edit(root + QString::fromStdString(key) + "/references/" + file);
-    check(edit.open(QIODevice::Append) && edit.write("\nChanged.\n") == 10, key + ": temporary edit");
-  }
-  manager.refresh();
-  check(manager.warning().isEmpty(), manager.warning().toStdString());
+  manager.setWorkspace({});
+  skill_manager reopened(settings.path());
+  check(reopened.select("test").catalog == choice.catalog, "built-in grants lost on restart");
   for (auto& [key, context] : pinned) {
     const auto name = QString::fromStdString(key);
-    check(!find(manager, name).value("enabled").toBool() && !manager.select("/" + name + " test").error.isEmpty(),
-      key + ": stale revision accepted");
+    const auto item = find(reopened, name);
+    check(reopened.setEnabled(item["id"].toString(), item["revision"].toString(), false).isEmpty() &&
+      !reopened.select("/" + name + " test").error.isEmpty(), key + ": disabled built-in available");
     const auto restored = skills::activate(settings.path(), context, {}, true);
     const auto body = QByteArray::fromStdString(restored.instructions.at(0).content);
     check(QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex().toStdString() ==
-      commands.at(key).at("entry_sha256").get<std::string>() && restored.reader &&
-      restored.reader->files.at("references/" + commands.at(key).at("references").at(0).get<std::string>()).find("\nChanged.") == std::string::npos,
-      key + ": changed snapshot");
+      commands.at(key).at("entry_sha256").get<std::string>() && restored.reader, key + ": changed snapshot");
+  }
+  check(reopened.select("test").catalog.empty(), "disabled catalog retained");
+  // Local Wuwe checks remain opt-in and cannot replace or enter the embedded library.
+  manager.setWorkspace(project);
+  for (const auto* key : {"cpp-concurrency", "cmake-package"}) {
+    const auto local = QStringLiteral("wuwe-") + key;
+    bool found = false;
+    for (const auto& value : manager.items()) {
+      const auto item = value.toMap();
+      if (item["command"] != local) continue;
+      found = item["source"] == "project" && item["review"].toBool() && !item["enabled"].toBool();
+    }
+    check(found, "missing project-only regression cases");
   }
   manager.setWorkspace({});
   for (const auto& item : manager.items()) check(item.toMap().value("source") != "project", "workspace leak");
-  std::cout << pinned.size() << " project Skills: activation, revocation, resume and isolation OK; "
+  std::cout << pinned.size() << " built-in Skills: no project, cross-project, revocation, resume and isolation OK; "
             << suite.at("cases").size() << " fixture inputs (" << negatives << " negative) OK\n";
 }
 } // namespace

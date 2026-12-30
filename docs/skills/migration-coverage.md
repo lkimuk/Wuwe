@@ -2,7 +2,7 @@
 
 Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Each ID appears once below. The primary file is linked; other activations use identical generated copies. No source rule was discarded.
 
-## [cmake.dependencies.package_management](../../.wuwe/skills/cmake-package/references/package-management.md)
+## [cmake.dependencies.package_management](../../runtime/skills/cmake-package/references/package-management.md)
 
 `skills/domain/cmake/dependencies/package_management.skill.yaml` → `/cmake-package`, `/cmake-dependencies`
 
@@ -12,7 +12,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cmake.dependencies.choose_fetchcontent_or_externalproject_intentionally`
 - preference: `cmake.dependencies.preference_imported_targets`
 
-## [cmake.distribution.install_export_package](../../.wuwe/skills/cmake-package/references/install-export-package.md)
+## [cmake.distribution.install_export_package](../../runtime/skills/cmake-package/references/install-export-package.md)
 
 `skills/domain/cmake/distribution/install_export_package.skill.yaml` → `/cmake-package`
 
@@ -22,7 +22,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cmake.install.keep_cpack_secondary`
 - preference: `cmake.install.preference_relocatable_targets`
 
-## [cmake.project.compiler_options](../../.wuwe/skills/cmake-targets/references/compiler-options.md)
+## [cmake.project.compiler_options](../../runtime/skills/cmake-targets/references/compiler-options.md)
 
 `skills/domain/cmake/project/compiler_options.skill.yaml` → `/cmake-targets`, `/cmake-testing`
 
@@ -33,7 +33,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cmake.compiler.treat_abi_options_consistently`
 - preference: `cmake.compiler.preference_target_features`
 
-## [cmake.project.sources_options_modules](../../.wuwe/skills/cmake-targets/references/sources-options-modules.md)
+## [cmake.project.sources_options_modules](../../runtime/skills/cmake-targets/references/sources-options-modules.md)
 
 `skills/domain/cmake/project/sources_options_modules.skill.yaml` → `/cmake-targets`
 
@@ -44,7 +44,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cmake.custom_commands.keep_portable`
 - preference: `cmake.sources.preference_explicit_sources`
 
-## [cmake.project.target_model](../../.wuwe/skills/cmake-targets/references/target-model.md)
+## [cmake.project.target_model](../../runtime/skills/cmake-targets/references/target-model.md)
 
 `skills/domain/cmake/project/target_model.skill.yaml` → `/cmake-targets`, `/cmake-package`, `/cmake-dependencies`, `/cmake-testing`
 
@@ -54,7 +54,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cmake.target_model.avoid_mutating_consumer_state`
 - preference: `cmake.target_model.preference_target_properties`
 
-## [cmake.project.usage_requirements](../../.wuwe/skills/cmake-targets/references/usage-requirements.md)
+## [cmake.project.usage_requirements](../../runtime/skills/cmake-targets/references/usage-requirements.md)
 
 `skills/domain/cmake/project/usage_requirements.skill.yaml` → `/cmake-targets`, `/cmake-package`, `/cmake-dependencies`
 
@@ -63,7 +63,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cmake.usage_requirements.avoid_unnecessary_transitive_links`
 - preference: `cmake.usage_requirements.preference_minimal_propagation`
 
-## [cmake.quality.testing_and_analysis](../../.wuwe/skills/cmake-testing/references/testing-and-analysis.md)
+## [cmake.quality.testing_and_analysis](../../runtime/skills/cmake-testing/references/testing-and-analysis.md)
 
 `skills/domain/cmake/quality/testing_and_analysis.skill.yaml` → `/cmake-testing`
 
@@ -73,7 +73,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cmake.quality.attach_analysis_to_targets`
 - preference: `cmake.quality.preference_preset_quality_gates`
 
-## [cmake.reproducibility.presets_toolchains](../../.wuwe/skills/cmake-dependencies/references/presets-toolchains.md)
+## [cmake.reproducibility.presets_toolchains](../../runtime/skills/cmake-dependencies/references/presets-toolchains.md)
 
 `skills/domain/cmake/reproducibility/presets_toolchains.skill.yaml` → `/cmake-dependencies`, `/cmake-testing`
 
@@ -83,7 +83,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cmake.toolchain.keep_cross_settings_in_toolchain`
 - preference: `cmake.presets.preference_named_presets`
 
-## [cpp.api_design.interface_intent](../../.wuwe/skills/cpp-review/references/interface-intent.md)
+## [cpp.api_design.interface_intent](../../runtime/skills/cpp-review/references/interface-intent.md)
 
 `skills/domain/cpp/api_design/interface_intent.skill.yaml` → `/cpp-review`, `/cpp-api`, `/cpp-containers`
 
@@ -95,7 +95,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.api.intent.use_nodiscard_for_non_error_important_results`
 - preference: `cpp.api.intent.preference_explicit_semantics`
 
-## [cpp.api_design.ownership_in_interfaces](../../.wuwe/skills/cpp-api/references/ownership-in-interfaces.md)
+## [cpp.api_design.ownership_in_interfaces](../../runtime/skills/cpp-api/references/ownership-in-interfaces.md)
 
 `skills/domain/cpp/api_design/ownership_in_interfaces.skill.yaml` → `/cpp-api`
 
@@ -107,7 +107,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.api.owner.encode_nullability`
 - preference: `cpp.api.owner.preference_unique_over_shared`
 
-## [cpp.api_design.parameter_passing](../../.wuwe/skills/cpp-api/references/parameter-passing.md)
+## [cpp.api_design.parameter_passing](../../runtime/skills/cpp-api/references/parameter-passing.md)
 
 `skills/domain/cpp/api_design/parameter_passing.skill.yaml` → `/cpp-api`
 
@@ -118,7 +118,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.param.avoid_output_parameters`
 - preference: `cpp.param.preference_vocabulary_types`
 
-## [cpp.core.baseline](../../.wuwe/skills/cpp-review/references/language-baseline.md)
+## [cpp.core.baseline](../../runtime/skills/cpp-review/references/language-baseline.md)
 
 `skills/domain/cpp/base/language_baseline.skill.yaml` → `/cpp-review`, `/cpp-api`, `/cpp-modernize`
 
@@ -126,7 +126,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.core.prefer_standard_library`
 - preference: `cpp.core.preference.clarity_over_cleverness`
 
-## [cpp.concurrency.atomics_memory_model](../../.wuwe/skills/cpp-atomics/references/atomics-memory-model.md)
+## [cpp.concurrency.atomics_memory_model](../../runtime/skills/cpp-atomics/references/atomics-memory-model.md)
 
 `skills/domain/cpp/concurrency/atomics_memory_model.skill.yaml` → `/cpp-atomics`
 
@@ -138,7 +138,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.atomic.avoid_custom_lock_free_structures`
 - preference: `cpp.atomic.preference_simple_protocols`
 
-## [cpp.concurrency.concurrent_data_structures](../../.wuwe/skills/cpp-containers/references/concurrent-data-structures.md)
+## [cpp.concurrency.concurrent_data_structures](../../runtime/skills/cpp-containers/references/concurrent-data-structures.md)
 
 `skills/domain/cpp/concurrency/concurrent_data_structures.skill.yaml` → `/cpp-containers`
 
@@ -149,7 +149,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.concurrent_container.prefer_existing_library`
 - preference: `cpp.concurrent_container.preference_atomic_operation_api`
 
-## [cpp.concurrency.condition_variables](../../.wuwe/skills/cpp-concurrency/references/condition-variables.md)
+## [cpp.concurrency.condition_variables](../../runtime/skills/cpp-concurrency/references/condition-variables.md)
 
 `skills/domain/cpp/concurrency/condition_variables.skill.yaml` → `/cpp-concurrency`
 
@@ -160,7 +160,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.condvar.prefer_future_for_one_shot`
 - preference: `cpp.condvar.preference_predicated_wait`
 
-## [cpp.concurrency.coroutines_and_execution](../../.wuwe/skills/cpp-execution/references/coroutines-and-execution.md)
+## [cpp.concurrency.coroutines_and_execution](../../runtime/skills/cpp-execution/references/coroutines-and-execution.md)
 
 `skills/domain/cpp/concurrency/coroutines_and_execution.skill.yaml` → `/cpp-execution`
 
@@ -172,7 +172,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.parallel.choose_policy_by_semantics`
 - preference: `cpp.coroutine.preference_high_level_async`
 
-## [cpp.concurrency.data_race_safety](../../.wuwe/skills/cpp-concurrency/references/data-race-safety.md)
+## [cpp.concurrency.data_race_safety](../../runtime/skills/cpp-concurrency/references/data-race-safety.md)
 
 `skills/domain/cpp/concurrency/data_race_safety.skill.yaml` → `/cpp-concurrency`, `/cpp-containers`, `/cpp-atomics`, `/cpp-execution`, `/cpp-low-latency`
 
@@ -182,7 +182,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.concurrent.avoid_exposed_unsynchronized_state`
 - preference: `cpp.concurrent.preference_isolated_state`
 
-## [cpp.concurrency.lock_free_expert](../../.wuwe/skills/cpp-atomics/references/lock-free-expert.md)
+## [cpp.concurrency.lock_free_expert](../../runtime/skills/cpp-atomics/references/lock-free-expert.md)
 
 `skills/domain/cpp/concurrency/lock_free_expert.skill.yaml` → `/cpp-atomics`
 
@@ -192,7 +192,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.lock_free.test_beyond_tsan`
 - preference: `cpp.lock_free.preference_library_or_lock`
 
-## [cpp.concurrency.synchronization_and_locks](../../.wuwe/skills/cpp-concurrency/references/synchronization-and-locks.md)
+## [cpp.concurrency.synchronization_and_locks](../../runtime/skills/cpp-concurrency/references/synchronization-and-locks.md)
 
 `skills/domain/cpp/concurrency/synchronization_and_locks.skill.yaml` → `/cpp-concurrency`, `/cpp-containers`
 
@@ -204,7 +204,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.lock.use_atomic_multi_mutex_locking`
 - preference: `cpp.lock.preference_scoped_locking`
 
-## [cpp.concurrency.tasks_and_futures](../../.wuwe/skills/cpp-concurrency/references/tasks-and-futures.md)
+## [cpp.concurrency.tasks_and_futures](../../runtime/skills/cpp-concurrency/references/tasks-and-futures.md)
 
 `skills/domain/cpp/concurrency/tasks_and_futures.skill.yaml` → `/cpp-concurrency`, `/cpp-execution`
 
@@ -214,7 +214,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.task.bound_task_creation`
 - preference: `cpp.task.preference_tasks_over_threads`
 
-## [cpp.concurrency.thread_lifetime](../../.wuwe/skills/cpp-concurrency/references/thread-lifetime.md)
+## [cpp.concurrency.thread_lifetime](../../runtime/skills/cpp-concurrency/references/thread-lifetime.md)
 
 `skills/domain/cpp/concurrency/thread_lifetime.skill.yaml` → `/cpp-concurrency`, `/cpp-execution`
 
@@ -224,7 +224,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.thread.avoid_detached_threads`
 - preference: `cpp.thread.preference_scoped_thread_owner`
 
-## [cpp.concurrency.thread_pools_executors](../../.wuwe/skills/cpp-concurrency/references/thread-pools-executors.md)
+## [cpp.concurrency.thread_pools_executors](../../runtime/skills/cpp-concurrency/references/thread-pools-executors.md)
 
 `skills/domain/cpp/concurrency/thread_pools_executors.skill.yaml` → `/cpp-concurrency`, `/cpp-execution`
 
@@ -233,7 +233,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.executor.preserve_worker_liveness`
 - preference: `cpp.executor.preference_explicit_executor_boundary`
 
-## [cpp.error_handling.error_model](../../.wuwe/skills/cpp-review/references/error-model.md)
+## [cpp.error_handling.error_model](../../runtime/skills/cpp-review/references/error-model.md)
 
 `skills/domain/cpp/error_handling/error_model.skill.yaml` → `/cpp-review`, `/cpp-lifetime`, `/cpp-api`, `/cpp-concurrency`, `/cpp-execution`
 
@@ -244,7 +244,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.error.centralize_repeated_exception_translation`
 - preference: `cpp.error.preference_local_recovery`
 
-## [cpp.performance.allocation_control](../../.wuwe/skills/cpp-low-latency/references/allocation-control.md)
+## [cpp.performance.allocation_control](../../runtime/skills/cpp-low-latency/references/allocation-control.md)
 
 `skills/domain/cpp/performance/allocation_control.skill.yaml` → `/cpp-low-latency`
 
@@ -258,7 +258,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.alloc.avoid_premature_optimization`
 - preference: `cpp.alloc.preference_clarity_outside_hot_path`
 
-## [cpp.performance.hot_path](../../.wuwe/skills/cpp-low-latency/references/hot-path.md)
+## [cpp.performance.hot_path](../../runtime/skills/cpp-low-latency/references/hot-path.md)
 
 `skills/domain/cpp/performance/hot_path.skill.yaml` → `/cpp-low-latency`
 
@@ -268,7 +268,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.hot_path.prefer_cache_friendly_layout`
 - preference: `cpp.hot_path.preference_performance_when_safe`
 
-## [cpp.resource_management.raii](../../.wuwe/skills/cpp-review/references/raii.md)
+## [cpp.resource_management.raii](../../runtime/skills/cpp-review/references/raii.md)
 
 `skills/domain/cpp/resource_management/raii.skill.yaml` → `/cpp-review`, `/cpp-lifetime`, `/cpp-modernize`, `/cpp-concurrency`, `/cpp-containers`, `/cpp-low-latency`
 
@@ -282,7 +282,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.raii.prefer_make_unique_or_make_shared`
 - preference: `cpp.raii.preference_single_owner`
 
-## [cpp.safety.bounds_safety](../../.wuwe/skills/cpp-review/references/bounds-safety.md)
+## [cpp.safety.bounds_safety](../../runtime/skills/cpp-review/references/bounds-safety.md)
 
 `skills/domain/cpp/safety/bounds_safety.skill.yaml` → `/cpp-review`
 
@@ -294,7 +294,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.bounds.do_not_reuse_stateful_views_when_source_can_change`
 - preference: `cpp.bounds.preference_range_intent`
 
-## [cpp.safety.ownership_and_lifetime](../../.wuwe/skills/cpp-lifetime/references/ownership-and-lifetime.md)
+## [cpp.safety.ownership_and_lifetime](../../runtime/skills/cpp-lifetime/references/ownership-and-lifetime.md)
 
 `skills/domain/cpp/safety/ownership_and_lifetime.skill.yaml` → `/cpp-lifetime`, `/cpp-review`, `/cpp-api`, `/cpp-modernize`, `/cpp-concurrency`, `/cpp-containers`, `/cpp-execution`, `/cpp-low-latency`
 
@@ -306,7 +306,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.ownership.use_owner_types_for_transfer`
 - preference: `cpp.ownership.preference_explicit_lifetime`
 
-## [cpp.safety.type_safety](../../.wuwe/skills/cpp-review/references/type-safety.md)
+## [cpp.safety.type_safety](../../runtime/skills/cpp-review/references/type-safety.md)
 
 `skills/domain/cpp/safety/type_safety.skill.yaml` → `/cpp-review`
 
@@ -318,7 +318,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.type.prevent_easily_swappable_parameters`
 - preference: `cpp.type.preference_domain_types`
 
-## [cpp.safety.undefined_behavior](../../.wuwe/skills/cpp-review/references/undefined-behavior.md)
+## [cpp.safety.undefined_behavior](../../runtime/skills/cpp-review/references/undefined-behavior.md)
 
 `skills/domain/cpp/safety/undefined_behavior.skill.yaml` → `/cpp-review`, `/cpp-lifetime`, `/cpp-api`, `/cpp-modernize`, `/cpp-concurrency`, `/cpp-containers`, `/cpp-atomics`, `/cpp-execution`, `/cpp-low-latency`
 
@@ -332,7 +332,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.ub.avoid_default_switch_when_exhaustiveness_matters`
 - preference: `cpp.ub.preference_safety_first`
 
-## [cpp.source_structure.source_file_organization](../../.wuwe/skills/cpp-modernize/references/source-file-organization.md)
+## [cpp.source_structure.source_file_organization](../../runtime/skills/cpp-modernize/references/source-file-organization.md)
 
 `skills/domain/cpp/source_structure/source_file_organization.skill.yaml` → `/cpp-modernize`, `/cpp-api`
 
@@ -346,7 +346,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.source.place_constexpr_interfaces_where_consumers_can_use_them`
 - preference: `cpp.source.preference_minimal_dependency`
 
-## [cpp.standard.cpp17.best_practices](../../.wuwe/skills/cpp-modernize/references/cpp17-best-practices.md)
+## [cpp.standard.cpp17.best_practices](../../runtime/skills/cpp-modernize/references/cpp17-best-practices.md)
 
 `skills/domain/cpp/standard/cpp17_best_practices.skill.yaml` → `/cpp-modernize`, `/cpp-api`, `/cpp-templates`, `/cpp-low-latency`
 
@@ -357,7 +357,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp17.prefer_if_switch_initializer`
 - preference: `cpp17.preference_modern_vocabulary_types`
 
-## [cpp.standard.cpp20.best_practices](../../.wuwe/skills/cpp-templates/references/cpp20-best-practices.md)
+## [cpp.standard.cpp20.best_practices](../../runtime/skills/cpp-templates/references/cpp20-best-practices.md)
 
 `skills/domain/cpp/standard/cpp20_best_practices.skill.yaml` → `/cpp-templates`, `/cpp-api`, `/cpp-modernize`, `/cpp-low-latency`
 
@@ -368,7 +368,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp20.prefer_constexpr_capable_facilities`
 - preference: `cpp20.preference_precise_modern_facility`
 
-## [cpp.standard.cpp23.best_practices](../../.wuwe/skills/cpp-api/references/cpp23-best-practices.md)
+## [cpp.standard.cpp23.best_practices](../../runtime/skills/cpp-api/references/cpp23-best-practices.md)
 
 `skills/domain/cpp/standard/cpp23_best_practices.skill.yaml` → `/cpp-api`, `/cpp-modernize`
 
@@ -380,7 +380,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp23.consider_bind_back_over_bind_for_simple_binding`
 - preference: `cpp23.preference_precise_modern_facility`
 
-## [cpp.standard.standard_availability](../../.wuwe/skills/cpp-modernize/references/standard-availability.md)
+## [cpp.standard.standard_availability](../../runtime/skills/cpp-modernize/references/standard-availability.md)
 
 `skills/domain/cpp/standard/standard_availability.skill.yaml` → `/cpp-modernize`, `/cpp-review`, `/cpp-api`, `/cpp-templates`, `/cpp-atomics`, `/cpp-execution`, `/cpp-low-latency`, `/cpp-verify`
 
@@ -390,7 +390,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.standard.provide_version_appropriate_fallback`
 - preference: `cpp.standard.preference_available_facility`
 
-## [cpp.templates.generic_constraints](../../.wuwe/skills/cpp-templates/references/generic-constraints.md)
+## [cpp.templates.generic_constraints](../../runtime/skills/cpp-templates/references/generic-constraints.md)
 
 `skills/domain/cpp/templates/generic_constraints.skill.yaml` → `/cpp-templates`
 
@@ -404,7 +404,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.templates.factor_parameter_independent_code`
 - preference: `cpp.templates.preference_named_concepts`
 
-## [cpp.verification.execution](../../.wuwe/skills/cpp-verify/references/execution.md)
+## [cpp.verification.execution](../../runtime/skills/cpp-verify/references/execution.md)
 
 `skills/domain/cpp/verification/execution.skill.yaml` → `/cpp-verify`
 
@@ -417,7 +417,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.verify.execution.inspect_fuzzing_for_untrusted_inputs`
 - preference: `cpp.verify.execution.preference_targeted_before_full_matrix`
 
-## [cpp.verification.tooling](../../.wuwe/skills/cpp-review/references/tooling.md)
+## [cpp.verification.tooling](../../runtime/skills/cpp-review/references/tooling.md)
 
 `skills/domain/cpp/verification/tooling.skill.yaml` → `/cpp-review`, `/cpp-verify`
 
@@ -431,7 +431,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `cpp.verify.use_build_generators_and_package_managers`
 - preference: `cpp.verify.preference_repeatable_tooling`
 
-## [git.collaboration.conflict_and_review](../../.wuwe/skills/git-workflow/references/conflict-and-review.md)
+## [git.collaboration.conflict_and_review](../../runtime/skills/git-workflow/references/conflict-and-review.md)
 
 `skills/domain/git/collaboration/conflict_and_review.skill.yaml` → `/git-workflow`
 
@@ -444,7 +444,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `git.review.match_pr_title_style`
 - preference: `git.review.preference_reviewable_diff`
 
-## [git.history.rewrite_safety](../../.wuwe/skills/git-workflow/references/history-rewrite-safety.md)
+## [git.history.rewrite_safety](../../runtime/skills/git-workflow/references/history-rewrite-safety.md)
 
 `skills/domain/git/history/history_rewrite_safety.skill.yaml` → `/git-workflow`, `/git-commit`
 
@@ -455,7 +455,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `git.history_keep_rewrites_local`
 - preference: `git.history.preference_revert_shared_reset_local`
 
-## [git.workflow.branching_and_sync](../../.wuwe/skills/git-workflow/references/branching-and-sync.md)
+## [git.workflow.branching_and_sync](../../runtime/skills/git-workflow/references/branching-and-sync.md)
 
 `skills/domain/git/workflow/branching_and_sync.skill.yaml` → `/git-workflow`
 
@@ -469,7 +469,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `git.branch_choose_merge_or_rebase_intentionally`
 - preference: `git.branch.preference_topic_branch_over_mainline_work`
 
-## [git.workflow.commit_hygiene](../../.wuwe/skills/git-commit/references/commit-hygiene.md)
+## [git.workflow.commit_hygiene](../../runtime/skills/git-commit/references/commit-hygiene.md)
 
 `skills/domain/git/workflow/commit_hygiene.skill.yaml` → `/git-commit`
 
@@ -484,7 +484,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `git.commit.run_lightweight_checks_before_commit`
 - preference: `git.commit.preference_small_reviewable_commits`
 
-## [git.workflow.stash_and_clean_safety](../../.wuwe/skills/git-cleanup/references/stash-and-clean-safety.md)
+## [git.workflow.stash_and_clean_safety](../../runtime/skills/git-cleanup/references/stash-and-clean-safety.md)
 
 `skills/domain/git/workflow/stash_and_clean_safety.skill.yaml` → `/git-cleanup`
 
@@ -495,7 +495,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `git.stash.prefer_stash_branch_for_old_entries`
 - preference: `git.stash.preference_temporary_state_over_wip_commit`
 
-## [git.workflow.working_tree_safety](../../.wuwe/skills/git-workflow/references/working-tree-safety.md)
+## [git.workflow.working_tree_safety](../../runtime/skills/git-workflow/references/working-tree-safety.md)
 
 `skills/domain/git/workflow/working_tree_safety.skill.yaml` → `/git-workflow`, `/git-commit`, `/git-cleanup`
 
@@ -506,7 +506,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `git.working_tree.stage_intentionally`
 - preference: `git.working_tree.preference_explicit_over_implicit`
 
-## [python.api_design.interfaces_and_typing](../../.wuwe/skills/python-api/references/interfaces-and-typing.md)
+## [python.api_design.interfaces_and_typing](../../runtime/skills/python-api/references/interfaces-and-typing.md)
 
 `skills/domain/python/api_design/interfaces_and_typing.skill.yaml` → `/python-api`
 
@@ -518,7 +518,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.api.prefer_properties_over_trivial_accessors`
 - preference: `python.api.preference_explicit_contract_over_implicit_convention`
 
-## [python.core.pythonic_baseline](../../.wuwe/skills/python-review/references/pythonic-baseline.md)
+## [python.core.pythonic_baseline](../../runtime/skills/python-review/references/pythonic-baseline.md)
 
 `skills/domain/python/base/pythonic_baseline.skill.yaml` → `/python-review`, `/python-api`, `/python-testing`, `/python-cli`, `/python-packaging`, `/python-concurrency`, `/python-performance`
 
@@ -533,7 +533,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.core.validate_appropriate_level`
 - preference: `python.core.preference_readability_over_cleverness`
 
-## [python.classes.classes_protocols](../../.wuwe/skills/python-api/references/classes-protocols.md)
+## [python.classes.classes_protocols](../../runtime/skills/python-api/references/classes-protocols.md)
 
 `skills/domain/python/classes/classes_protocols.skill.yaml` → `/python-api`
 
@@ -545,7 +545,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.classes.special_methods_match_protocols`
 - preference: `python.classes.preference_composition_over_inheritance`
 
-## [python.cli.cli_applications](../../.wuwe/skills/python-cli/references/cli-applications.md)
+## [python.cli.cli_applications](../../runtime/skills/python-cli/references/cli-applications.md)
 
 `skills/domain/python/cli/cli_applications.skill.yaml` → `/python-cli`, `/python-packaging`
 
@@ -556,7 +556,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.cli.define_entry_points_for_packages`
 - preference: `python.cli.preference_testable_main`
 
-## [python.concurrency.async_and_concurrency](../../.wuwe/skills/python-concurrency/references/async-and-concurrency.md)
+## [python.concurrency.async_and_concurrency](../../runtime/skills/python-concurrency/references/async-and-concurrency.md)
 
 `skills/domain/python/concurrency/async_and_concurrency.skill.yaml` → `/python-concurrency`, `/python-performance`
 
@@ -567,7 +567,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.concurrency.handle_timeouts_and_cancellation`
 - preference: `python.concurrency.preference_message_passing`
 
-## [python.functions.function_contracts](../../.wuwe/skills/python-api/references/function-contracts.md)
+## [python.functions.function_contracts](../../runtime/skills/python-api/references/function-contracts.md)
 
 `skills/domain/python/functions/function_contracts.skill.yaml` → `/python-api`
 
@@ -579,7 +579,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.functions.avoid_flag_multiplexing`
 - preference: `python.functions.preference_explicit_parameters`
 
-## [python.packaging.project_packaging](../../.wuwe/skills/python-packaging/references/project-packaging.md)
+## [python.packaging.project_packaging](../../runtime/skills/python-packaging/references/project-packaging.md)
 
 `skills/domain/python/packaging/project_packaging.skill.yaml` → `/python-packaging`, `/python-performance`
 
@@ -591,7 +591,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.packaging.smoke_test_builds`
 - preference: `python.packaging.preference_existing_toolchain`
 
-## [python.performance.performance_engineering](../../.wuwe/skills/python-concurrency/references/performance-engineering.md)
+## [python.performance.performance_engineering](../../runtime/skills/python-concurrency/references/performance-engineering.md)
 
 `skills/domain/python/performance/performance_engineering.skill.yaml` → `/python-concurrency`, `/python-performance`
 
@@ -602,7 +602,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.performance.stream_large_data`
 - preference: `python.performance.preference_algorithmic_fix`
 
-## [python.quality.data_model_and_control_flow](../../.wuwe/skills/python-review/references/data-model-and-control-flow.md)
+## [python.quality.data_model_and_control_flow](../../runtime/skills/python-review/references/data-model-and-control-flow.md)
 
 `skills/domain/python/quality/data_model_and_control_flow.skill.yaml` → `/python-review`, `/python-performance`
 
@@ -613,7 +613,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.quality.stream_with_generators`
 - preference: `python.quality.preference_clear_loop_over_dense_expression`
 
-## [python.safety.resources_and_errors](../../.wuwe/skills/python-review/references/resources-and-errors.md)
+## [python.safety.resources_and_errors](../../runtime/skills/python-review/references/resources-and-errors.md)
 
 `skills/domain/python/safety/resources_and_errors.skill.yaml` → `/python-review`, `/python-cli`, `/python-concurrency`
 
@@ -624,7 +624,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.safety.make_failure_contract_explicit`
 - preference: `python.safety.preference_context_manager_over_manual_cleanup`
 
-## [python.security.security_boundaries](../../.wuwe/skills/python-cli/references/security-boundaries.md)
+## [python.security.security_boundaries](../../runtime/skills/python-cli/references/security-boundaries.md)
 
 `skills/domain/python/security/security_boundaries.skill.yaml` → `/python-cli`
 
@@ -637,7 +637,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.security.parameterize_queries`
 - preference: `python.security.preference_allowlist_over_dynamic_dispatch`
 
-## [python.style.readability_and_naming](../../.wuwe/skills/python-review/references/readability-and-naming.md)
+## [python.style.readability_and_naming](../../runtime/skills/python-review/references/readability-and-naming.md)
 
 `skills/domain/python/style/readability_and_naming.skill.yaml` → `/python-review`, `/python-testing`
 
@@ -651,7 +651,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.style.comments_explain_why`
 - preference: `python.style.preference_project_style_over_external_defaults`
 
-## [python.testing.testing_practices](../../.wuwe/skills/python-review/references/testing-practices.md)
+## [python.testing.testing_practices](../../runtime/skills/python-review/references/testing-practices.md)
 
 `skills/domain/python/testing/testing_practices.skill.yaml` → `/python-review`, `/python-testing`, `/python-packaging`
 
@@ -662,7 +662,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.testing.cover_boundaries_and_failures`
 - preference: `python.testing.preference_deterministic_tests`
 
-## [python.typing.static_typing](../../.wuwe/skills/python-review/references/static-typing.md)
+## [python.typing.static_typing](../../runtime/skills/python-review/references/static-typing.md)
 
 `skills/domain/python/typing/static_typing.skill.yaml` → `/python-review`, `/python-api`, `/python-testing`
 
@@ -673,7 +673,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `python.typing.use_overloads_selectively`
 - preference: `python.typing.preference_validation_over_cast`
 
-## [generic.architecture.hierarchy_cleanup](../../.wuwe/skills/refactor/references/hierarchy-cleanup.md)
+## [generic.architecture.hierarchy_cleanup](../../runtime/skills/refactor/references/hierarchy-cleanup.md)
 
 `skills/generic/architecture/hierarchy_cleanup.skill.yaml` → `/refactor`
 
@@ -682,7 +682,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `generic.hierarchy.avoid_cycles`
 - preference: `generic.hierarchy.preference_clear_call_chain`
 
-## [generic.code_quality.api_usability](../../.wuwe/skills/production-review/references/api-usability.md)
+## [generic.code_quality.api_usability](../../runtime/skills/production-review/references/api-usability.md)
 
 `skills/generic/code_quality/api_usability.skill.yaml` → `/production-review`
 
@@ -691,7 +691,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `generic.api.hide_incidental_wiring`
 - preference: `generic.api.preference_simple_common_case`
 
-## [generic.code_quality.complexity_reduction](../../.wuwe/skills/production-review/references/complexity-reduction.md)
+## [generic.code_quality.complexity_reduction](../../runtime/skills/production-review/references/complexity-reduction.md)
 
 `skills/generic/code_quality/complexity_reduction.skill.yaml` → `/production-review`, `/refactor`
 
@@ -701,7 +701,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `generic.complexity.avoid_over_abstraction`
 - preference: `generic.complexity.preference_effective_over_accidental`
 
-## [generic.code_quality.expressive_implementation](../../.wuwe/skills/production-review/references/expressive-implementation.md)
+## [generic.code_quality.expressive_implementation](../../runtime/skills/production-review/references/expressive-implementation.md)
 
 `skills/generic/code_quality/expressive_implementation.skill.yaml` → `/production-review`, `/refactor`
 
@@ -709,7 +709,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `generic.expression.avoid_clever_expression`
 - preference: `generic.expression.preference_clear_native_expression`
 
-## [generic.code_quality.implementation_polish](../../.wuwe/skills/production-review/references/implementation-polish.md)
+## [generic.code_quality.implementation_polish](../../runtime/skills/production-review/references/implementation-polish.md)
 
 `skills/generic/code_quality/implementation_polish.skill.yaml` → `/production-review`
 
@@ -718,7 +718,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `generic.polish.replace_temporary_implementation_details`
 - preference: `generic.polish.preference_finished_component`
 
-## [generic.refactoring.component_grouping](../../.wuwe/skills/refactor/references/component-grouping.md)
+## [generic.refactoring.component_grouping](../../runtime/skills/refactor/references/component-grouping.md)
 
 `skills/generic/refactoring/component_grouping.skill.yaml` → `/refactor`
 
@@ -727,7 +727,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `generic.grouping.avoid_large_bucket_components`
 - preference: `generic.grouping.preference_cohesion`
 
-## [generic.refactoring.duplication_extraction](../../.wuwe/skills/production-review/references/duplication-extraction.md)
+## [generic.refactoring.duplication_extraction](../../runtime/skills/production-review/references/duplication-extraction.md)
 
 `skills/generic/refactoring/duplication_extraction.skill.yaml` → `/production-review`, `/refactor`
 
@@ -735,7 +735,7 @@ Upstream: `ai-policy-runtime` at `2002961ac4005328ff656deed489c77a4caab89c`. Eac
 - soft: `generic.duplication.keep_incidental_similarity_local`
 - preference: `generic.duplication.preference_shared_responsibility`
 
-## [generic.refactoring.parameterized_abstraction](../../.wuwe/skills/refactor/references/parameterized-abstraction.md)
+## [generic.refactoring.parameterized_abstraction](../../runtime/skills/refactor/references/parameterized-abstraction.md)
 
 `skills/generic/refactoring/parameterized_abstraction.skill.yaml` → `/refactor`
 

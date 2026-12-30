@@ -1,4 +1,4 @@
-"""Build Wuwe project Skills from a local ai-policy-runtime checkout. No runtime imports."""
+"""Build Wuwe Desktop's bundled engineering Skills from a local ai-policy-runtime checkout."""
 import argparse
 from collections import Counter
 from hashlib import sha256
@@ -10,7 +10,7 @@ import subprocess
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILLS = Path('.wuwe/skills')
+SKILLS = Path('runtime/skills')
 DOCS = Path('docs/skills')
 TESTS = Path('tests/skills')
 # Roots are source file stems. Dependencies are resolved by full module ID below.
@@ -126,15 +126,6 @@ GROUPS = {
         'working_tree_safety stash_and_clean_safety'),
 }
 
-CASES = {
-    'cpp-concurrency': ['cancellation-conflicts', 'worker-ownership', 'async-lease-lifetime'],
-    'cmake-package': ['package-discovery'],
-}
-WUWE = {
-    'cpp-concurrency': 'For Wuwe, start at `runtime/src/runtime_agent_host_service.cpp` and its header. Distinguish Stop, executor acknowledgement, the terminal write and actual exit. Check stale owners on resume, Qt thread affinity, queued callbacks and event-loop progress. From a configured test build run `ctest -R \'^wuwe_runtime_(backend|controller|agent_host)_tests$\' --no-tests=error --output-on-failure` with the correct configuration.',
-    'cmake-package': 'For Wuwe, follow `runtime/README.md`, `runtime/CMakeLists.txt` and `cmake/wuwe-runtime-config.cmake.in`. Build the full installable configuration with `WUWE_ENABLE_INSTALL=ON` and `WUWE_BUILD_RUNTIME=ON`, not just RuntimeDesktop. Use matching Qt and SQLite dependencies. Check `find_package(wuwe-runtime 1.0 CONFIG REQUIRED)` and `find_package(wuwe 1.0 CONFIG REQUIRED)` separately. Run `ctest --test-dir <consumer-build> --no-tests=error --output-on-failure` for each, with the correct configuration.',
-}
-
 # A pack becomes a sequence of focused passes, not one oversized activation.
 PASSES = {
     'cpp.safe_generation': 'cpp-review cpp-verify',
@@ -220,13 +211,10 @@ def entry(command, refs, override):
              'Use `read_skill_reference` with the exact `references/…md` path below to inspect relevant guidance before applying it. Start with the most specific module, not the entire catalog. If a result is omitted, do not claim to have read it.',
              'Use the request, code and build settings to interpret `when` and `unless`; these are conditions, not executable expressions. Do not assume a flag is true because a module is present. Respect exceptions and their required evidence. Apply hard constraints first, recommendations second, preferences only to break ties. Examples are illustrative, not findings.',
              'Stay within the requested scope and permissions. For reviews, report concrete evidence and distinguish confirmed issues from hypotheses. State what was verified and what was not. Answer in the user\'s language.']
-    if command in WUWE:
-        parts.extend(['## Wuwe checks', WUWE[command], 'Fixed cases, not current findings: ' + ', '.join(
-            f'[{n.replace("-", " ")}](references/{n}.md)' for n in CASES[command]) + '.'])
     if command == 'cpp-low-latency':
         parts.extend(['## Pack preference: cpp.low_latency', block(override)])
     parts.extend(['## Available on demand', '\n'.join(f'- [{title}](references/{file})' for title, file in refs),
-                  'Adapted from ai-policy-runtime (Apache-2.0). See `docs/skills/migration-decisions.md` for provenance.'])
+                  'Adapted from ai-policy-runtime (Apache-2.0) for Wuwe Desktop.'])
     return '\n\n'.join(parts) + '\n'
 
 
@@ -279,9 +267,6 @@ def generate(source):
             name = files[key]
             bodies[name] = module_text(docs[key], paths[key])
             emit(folder / 'references' / name, bodies[name])
-        for case in CASES.get(command, []):
-            name = case + '.md'
-            bodies[name] = (ROOT / folder / 'references' / name).read_text(encoding='utf-8')
         text = main.split('\n---\n', 1)[1].strip()
         for name in sorted(bodies):
             text += f'\n\n## references/{name}\n' + bodies[name].strip()
@@ -318,7 +303,7 @@ def generate(source):
     require(counts == {'hard': 66, 'soft': 280, 'preference': 66}, counts)
     rows.extend(['## Pack-only override', '', '- `cpp.low_latency.preference.performance_when_safe` → `/cpp-low-latency` (additional to the module rules).'])
     emit(DOCS / 'migration-coverage.md', '\n'.join(rows))
-    index = ['# Wuwe project Skills', '', 'Review and enable the desired revision in Skills for this workspace. To let the model choose, check **Allow the model to choose this version** and ask normally. Only allowed commands and descriptions are offered initially. The model can call `activate_skill` to load a workflow. To select one directly, use e.g. `/cpp-lifetime Review views returned by this parser`. Neither path grants permission to change files or publish anything. Each workflow includes a reference catalog. The model can request individual files with `read_skill_reference` from the reviewed snapshot. Initial and full review sizes are per Skill in UTF-8 bytes, excluding tool schemas.', '',
+    index = ['# Wuwe Desktop engineering Skills', '', 'These 27 built-in Skills ship with Wuwe Desktop and work with or without a project. Find them under **Settings → Skills → Manage skills → Built-in**. To let the model choose, check **Allow the model to choose this version** and ask normally. Only allowed commands and descriptions are offered initially. The model can call `activate_skill` to load a workflow. To select one directly, use e.g. `/cpp-lifetime Review views returned by this parser`. Neither path grants permission to change files or publish anything. Each workflow includes a reference catalog. The model can request individual files with `read_skill_reference` from the reviewed snapshot. Initial and full review sizes are per Skill in UTF-8 bytes, excluding tool schemas.', '',
              '| Command | Use it for | Modules | Initial | Full review |', '|---|---|---:|---:|---:|']
     for name, info in commands.items():
         index.append(f'| [/{name}](../../{SKILLS.as_posix()}/{name}/SKILL.md) | {GROUPS[name][1]} | {len(info["modules"])} | {info["entry_bytes"]:,} | {info["bytes"]:,} |')

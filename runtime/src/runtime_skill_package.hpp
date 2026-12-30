@@ -21,6 +21,7 @@ Package build(
 QVariantMap describe(const Package& package);
 // Estimated first-turn cost including the run-local reference tool, not its files.
 std::size_t entryTokens(const Package& package);
+Package readBuiltin(const QString& name);
 Package readFolder(const QString& root, const QString& relative, const QString& id);
 QStringList folders(const QString& root, const QString& relative);
 QString readMarkdown(const QString& path);

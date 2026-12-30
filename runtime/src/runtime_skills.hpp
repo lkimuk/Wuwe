@@ -68,6 +68,9 @@ private:
   const agent::skills::skill_registry* extensions_;
   client_factory client_;
   QList<entry> entries_;
+  // Immutable embedded resources: do not reparse the engineering library on every prompt.
+  QList<skills::Package> builtins_;
+  QStringList builtin_warnings_;
   QJsonObject state_;
   bool invalid_ = false, busy_ = false;
   std::stop_source stop_;

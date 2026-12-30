@@ -11,6 +11,7 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+BUILTIN = ROOT / 'runtime/skills'
 PROJECT = ROOT / '.wuwe/skills'
 DOCS = ROOT / 'docs/skills'
 # The old compiler sometimes combined or humanized source rules. Match the
@@ -37,11 +38,22 @@ def text(file):
 
 
 def read_commands(index):
-    builtin = {p.parent.name for p in (ROOT / 'runtime/skills').glob('*/SKILL.md')}
+    builtin = {p.parent.name for p in BUILTIN.glob('*/SKILL.md')}
+    project = {p.parent.name for p in PROJECT.glob('*/SKILL.md')}
+    engineering = set(index['commands'])
+    check(len(engineering) == 27 and engineering <= builtin, 'missing bundled engineering Skills')
+    check(not engineering.intersection(project), 'old project copies shadow the new library')
+    for name, count in [('wuwe-cpp-concurrency', 3), ('wuwe-cmake-package', 1)]:
+        check(name in project and name not in builtin, f'{name}: project-only cases')
+        folder = PROJECT / name
+        entry = text(folder / 'SKILL.md')
+        refs = list((folder / 'references').glob('*.md'))
+        check(f'command: {name}\n' in entry and len(refs) == count and
+              all(f'](references/{f.name})' in entry and re.match(r'### [CP]-0[123] ', text(f)) for f in refs), name)
     commands, modules, levels = {}, {}, {}
     for name, info in index['commands'].items():
-        check(re.fullmatch('[a-z][a-z0-9_-]{0,47}', name) and name not in builtin, name)
-        directory = PROJECT / name
+        check(re.fullmatch('[a-z][a-z0-9_-]{0,47}', name), name)
+        directory = BUILTIN / name
         check(not (directory / 'skill.json').exists(), f'{name}: manifest would shadow SKILL.md')
         main = text(directory / 'SKILL.md')
         header, body = main.removeprefix('---\n').split('\n---\n', 1)
@@ -60,9 +72,7 @@ def read_commands(index):
             data = text(ref).strip()
             body += f'\n\n## references/{ref.name}\n{data}'
             match = re.search(r'^Module `([^`]+)`', data, re.M)
-            if not match:
-                check(re.match(r'### [CP]-0[123] ', data), ref)
-                continue
+            check(match, f'{ref}: expected a source module, not project guidance')
             key = match[1]
             check(key not in loaded and modules.setdefault(key, data) == data, f'{ref}: duplicate or divergent')
             loaded.add(key)

@@ -185,21 +185,11 @@ QStringList folders(const QString& root, const QString& relative) {
   return names;
 }
 
-Package readFolder(const QString& root, const QString& relative, const QString& id) {
-  const auto path = pathIn(root, relative);
-  if (QFileInfo::exists(path + "/skill.json")) {
-    sdk::directory_skill_loader loader({ .root = QFileInfo(root).filesystemFilePath(),
-      .max_resource_bytes = maxText,
-      .max_package_bytes = 512 * 1024 });
-    // The SDK requires portable separators even on Windows.
-    const auto utf8 = relative.toStdString();
-    auto loaded = loader.load(std::u8string(utf8.begin(), utf8.end()));
-    if (!loaded)
-      throw std::invalid_argument(loaded.message);
-    return loaded.package;
-  }
-  auto draft = parseMarkdown(readMarkdown(pathIn(root, relative + "/SKILL.md")),
-    QFileInfo(QDir::cleanPath(path)).fileName());
+namespace {
+// Both formats use identical resource ordering and limits. Only the compiled
+// resource namespace is trusted; disk paths still go through checked_path.
+Package markdownFolder(const QString& name, const QString& id, bool trusted, const auto& locate) {
+  auto draft = parseMarkdown(readMarkdown(locate(QStringLiteral("SKILL.md"))), name);
   const auto mode = field(draft, "references");
   if (!mode.isEmpty() && mode != "on-demand")
     throw std::invalid_argument("Expected references: on-demand");
@@ -209,8 +199,7 @@ Package readFolder(const QString& root, const QString& relative, const QString& 
   auto text = field(draft, "body");
   std::map<std::string, std::string> references;
   for (const auto& sub : { QStringLiteral("references"), QStringLiteral("templates") }) {
-    const auto child = relative + '/' + sub;
-    QDirIterator files(pathIn(root, child), { "*.md" }, QDir::Files);
+    QDirIterator files(locate(sub), { "*.md" }, QDir::Files);
     QStringList names;
     while (files.hasNext()) {
       if (names.size() == 16)
@@ -219,9 +208,9 @@ Package readFolder(const QString& root, const QString& relative, const QString& 
       names << files.fileName();
     }
     names.sort();
-    for (const auto& name : names) {
-      const auto entry = sub + '/' + name;
-      const auto content = readMarkdown(pathIn(root, child + '/' + name));
+    for (const auto& filename : names) {
+      const auto entry = sub + '/' + filename;
+      const auto content = readMarkdown(locate(entry));
       if (lazy && sub == "references")
         references.emplace(entry.toStdString(), content.toStdString());
       else {
@@ -231,7 +220,7 @@ Package readFolder(const QString& root, const QString& relative, const QString& 
     }
   }
   draft["body"] = text;
-  auto package = build(draft, id, "1.0.0");
+  auto package = build(draft, id, "1.0.0", trusted);
   if (!lazy) return package;
   if (references.empty()) throw std::invalid_argument("Missing on-demand references");
 
@@ -247,9 +236,35 @@ Package readFolder(const QString& root, const QString& relative, const QString& 
     resources.emplace(desc.id, sdk::skill_resource { desc, content, desc.sha256 });
   }
   auto result = std::make_shared<sdk::skill_package>(std::move(manifest),
-    sdk::skill_provenance { .trust = Trust::user_supplied }, std::move(resources));
+    sdk::skill_provenance { .trust = package->provenance().trust }, std::move(resources));
   checkText(textOf(result));
   return result;
+}
+} // namespace
+
+Package readBuiltin(const QString& name) {
+  static const QRegularExpression valid("\\A[a-z][a-z0-9_-]{0,47}\\z");
+  if (!valid.match(name).hasMatch()) throw std::invalid_argument("Invalid built-in Skill name");
+  const QDir folder(":/wuwe/skills/" + name);
+  return markdownFolder(name, "org.wuwe." + name, true,
+    [&](const QString& file) { return folder.filePath(file); });
+}
+
+Package readFolder(const QString& root, const QString& relative, const QString& id) {
+  const auto path = pathIn(root, relative);
+  if (QFileInfo::exists(path + "/skill.json")) {
+    sdk::directory_skill_loader loader({ .root = QFileInfo(root).filesystemFilePath(),
+      .max_resource_bytes = maxText,
+      .max_package_bytes = 512 * 1024 });
+    // The SDK requires portable separators even on Windows.
+    const auto utf8 = relative.toStdString();
+    auto loaded = loader.load(std::u8string(utf8.begin(), utf8.end()));
+    if (!loaded)
+      throw std::invalid_argument(loaded.message);
+    return loaded.package;
+  }
+  return markdownFolder(QFileInfo(QDir::cleanPath(path)).fileName(), id, false,
+    [&](const QString& file) { return pathIn(root, relative + '/' + file); });
 }
 
 // Never write a path supplied by a package. Preserve the original verified digest
@@ -336,7 +351,8 @@ void model_catalog::add(const std::string& command, const Package& package) {
   if (!modelSelectable(package) || entries_.size() >= limit || !valid.match(str(command)).hasMatch())
     throw std::invalid_argument("Invalid model-selectable Skill");
   const auto& original = package->manifest().metadata.at("command");
-  if (command != original && command != "project-" + original && command != "installed-" + original)
+  const bool personalAlias = command == "personal-" + original && package->descriptor().id == "personal." + original;
+  if (command != original && !personalAlias && command != "project-" + original && command != "installed-" + original)
     throw std::invalid_argument("Skill command changed");
   checkText(textOf(package));
   auto reader = readerFor(package);

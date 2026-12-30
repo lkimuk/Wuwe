@@ -287,7 +287,7 @@ AppDialogWindow {
                         sheet.error = sheet.manager.publish(sheet.draft())
                         if (!sheet.error) {
                             if (sheet.fromChat) sheet.createdFromChat()
-                            sheet.reload("personal." + command.text.trim())
+                            sheet.reload(sheet.current.id || "personal." + command.text.trim())
                         }
                     }
                 }

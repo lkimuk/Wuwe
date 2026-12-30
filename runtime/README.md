@@ -519,9 +519,18 @@ Hover or use ↑/↓ to see a Skill’s description. Tab or Enter inserts the se
 Skill without sending. Esc goes back or dismisses the menu. Model, permission
 and project shortcuts open the existing selectors without changing settings.
 For example `/review check the changes` applies the skill to this turn only.
-The other bundled commands are `/read`, `/debug`, `/design`, `/plan`, `/write`
-and `/skill-creator`. Edit the Markdown in `runtime/skills/<command>/SKILL.md`
-and rebuild to change the embedded set. Only embedded resources and packages
+Desktop bundles 34 Skills: `/review`, `/read`, `/debug`, `/design`, `/plan`,
+`/write`, `/skill-creator` and [27 engineering Skills](../docs/skills/catalog.md)
+for C++, CMake, Python, Git and general engineering. Their Markdown entries and
+references are compiled into the application. Find them under **Built-in** even
+in an empty chat. No project checkout, Python or separate installation is needed.
+Built-ins are enabled by default for explicit commands. Model choice remains a
+separate per-version opt-in; existing project grants do not transfer.
+
+The Wuwe repository adds `/wuwe-cpp-concurrency` and `/wuwe-cmake-package` for
+its own historical regression cases. They are not distributed as built-ins.
+Maintain the engineering entries with [the converter](../docs/skills/migration-decisions.md)
+and rebuild after changing `runtime/skills/`. Only embedded resources and packages
 explicitly trusted by the application can supply system instructions.
 
 **New** creates a personal skill without calling a model. **Describe a skill**,

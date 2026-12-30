@@ -430,6 +430,10 @@ int main(int argc, char** argv) {
     check(slashMenu->property("page").toString().isEmpty(), "Cannot return from All Skills");
     slashKey(Qt::Key_Escape);
     check(!slashMenu->isVisible() && ui->draftPrompt() == "/", "Escape changed the draft");
+    ui->setDraftPrompt("/cpp-conc");
+    until([&] { return slashMenu->isVisible() && slashList->property("count").toInt() == 1; }, "Missing bundled C++ Skill");
+    slashKey(Qt::Key_Return);
+    check(ui->draftPrompt() == "/cpp-concurrency " && !ui->running(), "Engineering command not available in plain chat");
     ui->setDraftPrompt("/WEE");
     until([&] { return slashMenu->isVisible() && slashList->property("count").toInt() == 1; }, "Skill filter failed");
     slashKey(Qt::Key_Return);

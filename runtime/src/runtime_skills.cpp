@@ -46,6 +46,14 @@ skill_manager::skill_manager(
     return true;
   }();
   Q_UNUSED(initialized);
+  const QDir resources(":/wuwe/skills");
+  for (const auto& name : resources.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+    try {
+      builtins_.append(skills::readBuiltin(name));
+    } catch (const std::exception& e) {
+      builtin_warnings_ << name + ": " + QString::fromUtf8(e.what());
+    }
+  }
   refresh();
 }
 
@@ -136,14 +144,9 @@ void skill_manager::refresh() {
       warnings << label + ": " + QString::fromUtf8(e.what());
     }
   };
-  const QDir resources(":/wuwe/skills");
-  for (const auto& name : resources.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-    attempt(name, [&] {
-      auto draft =
-        skills::parseMarkdown(skills::readMarkdown(resources.filePath(name + "/SKILL.md")), name);
-      add(skills::build(draft, "org.wuwe." + name, "1.0.0", true), builtin);
-    });
-  }
+  warnings.append(builtin_warnings_);
+  for (const auto& package : builtins_)
+    attempt(str(package->descriptor().id), [&] { add(package, builtin); });
   if (extensions_) {
     for (const auto& p : extensions_->snapshot().packages()) {
       if (!p->descriptor().id.starts_with("personal.") &&
@@ -207,22 +210,28 @@ QString skill_manager::publish(const QVariantMap& draft) try {
         }))
       return tr("Enter a trigger phrase of at least two characters.");
   }
-  const auto id = "personal." + command;
   const auto editing = draft.value("id").toString();
-  if (!editing.isEmpty() && editing != id)
-    return tr("Copy the skill to change its command.");
-  if (const auto* old = find(id)) {
-    if (editing != id || old->fields.value("revision") != draft.value("revision"))
+  const auto id = editing.isEmpty() ? "personal." + command : editing;
+  auto saved = draft;
+  if (!editing.isEmpty()) {
+    const auto* old = find(id);
+    if (!old || old->fields.value("source") != personal || old->fields.value("revision") != draft.value("revision"))
       return tr("Reload this skill before saving.");
+    // Desktop upgrades can turn the public command into a personal- alias.
+    // Keep the original package identity and history when saving a new version.
+    const auto original = str(old->package->manifest().metadata.at("command"));
+    if (command != old->fields.value("command").toString() && command != original)
+      return tr("Copy the skill to change its command.");
+    saved["command"] = original;
+  } else {
+    if (state_.contains(id)) return tr("Reload this skill before saving.");
+    for (const auto& item : entries_)
+      if (item.fields.value("command") == command)
+        return tr("Command already in use.");
   }
-  else if (!editing.isEmpty() || state_.contains(id))
-    return tr("Reload this skill before saving.");
-  for (const auto& item : entries_)
-    if (item.fields.value("command") == command && item.fields.value("id") != id)
-      return tr("Command already in use.");
   auto next = state_;
   auto versions = state_.value(id).toObject().value("versions").toArray();
-  const auto package = skills::build(draft, id, "1.0." + QString::number(versions.size()));
+  const auto package = skills::build(saved, id, "1.0." + QString::number(versions.size()));
   versions.append(skills::freeze(directory_, package));
   next[id] =
     QJsonObject { { "versions", versions }, { "autoMatch", draft.value("autoMatch").toBool() } };

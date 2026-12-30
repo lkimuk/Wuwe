@@ -28,7 +28,11 @@ add_library(wuwe_runtime_core STATIC
     src/runtime_plan_policy.cpp src/runtime_plan_policy.hpp
     src/runtime_controller.cpp src/runtime_agent_host_service.cpp src/runtime_desktop.cpp src/runtime_workspace.cpp src/runtime_extension.cpp src/runtime_session_migration.cpp
 )
-file(GLOB builtin_skills CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/skills/*/SKILL.md")
+file(GLOB builtin_skills CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/skills/*/SKILL.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/skills/*/references/*.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/skills/*/templates/*.md"
+)
 set(skill_resources "<RCC><qresource prefix=\"/wuwe/skills\">")
 foreach(skill IN LISTS builtin_skills)
     file(RELATIVE_PATH alias "${CMAKE_CURRENT_SOURCE_DIR}/skills" "${skill}")

@@ -48,7 +48,11 @@ to cancel. Check the remote state after a timeout before trying a push again.
 
 ## Skills
 
-Open **Settings → Skills → Manage skills** to create, try, copy or export a skill.
+Open **Settings → Skills → Manage skills** and select **Built-in**. The 27
+engineering Skills (C++, CMake, Python, Git and general engineering) work without
+a project or extra downloads. Try `/cpp-review Review this code` or allow a
+Skill via **Allow the model to choose this version** to use it in ordinary chat.
+You can also create, try, copy or export a Skill.
 Type `/` in chat to filter by name or command. Hover or use ↑/↓ for a description,
 then press Tab or Enter to insert a Skill, e.g. `/review check the current changes`.
 **All commands** lists the available app shortcuts. Esc goes back or closes the menu.
