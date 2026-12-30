@@ -875,7 +875,9 @@ void controller::applySnapshot(run_snapshot snapshot) {
       const bool success = event.data.value("succeeded", true);
       const auto state = started ? "started" : success ? "completed" : "failed";
       auto label = (started ? tr("Started: ") : success ? tr("Completed: ") : tr("Failed: ")) + name;
-      if (event.data.contains("exit_code"))
+      if (event.data.contains("timeout_ms"))
+        label += tr(" (timed out after %1 ms)").arg(QString::fromStdString(event.data.value("timeout_ms", "")));
+      else if (event.data.contains("exit_code"))
         label += tr(" (exit %1)").arg(QString::fromStdString(event.data.at("exit_code").get<std::string>()));
       const bool paired = !messages_.empty() && messages_.back().role == "tool" &&
         messages_.back().state == "started" && messages_.back().tool_name == name;

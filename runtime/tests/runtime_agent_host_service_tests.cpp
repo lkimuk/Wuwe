@@ -322,6 +322,52 @@ void host_service_requires_and_resumes_approval(bool approve) {
   throw std::runtime_error("approved run did not complete");
 }
 
+void approvals_do_not_reset_tool_windows() {
+  struct model final : wuwe::llm_client {
+    int requests = 0;
+    wuwe::llm_response complete(const wuwe::llm_request& request) override {
+      ++requests;
+      if (request.tools.empty()) return {.content = "final from evidence"};
+      return {.tool_calls = {{.id = "call-" + std::to_string(requests), .name = "dangerous", .arguments_json = "{}"}}};
+    }
+  };
+  using namespace wuwe;
+  namespace ar = wuwe::agent::runtime;
+  auto client = std::make_shared<model>();
+  auto tools = std::make_shared<composite_tool_provider>();
+  auto provider = std::make_shared<test_tool_provider>();
+  tools->add(provider);
+  auto store = std::make_shared<ar::in_memory_agent_run_store>();
+  wuwe::runtime::agent_host_service service(client, tools, std::make_shared<manual_approval>(), 1, store, {}, 2);
+  agent::host::create_run_request request;
+  request.input = {{"prompt", "bounded tools"}};
+  const auto submitted = service.create_run({}, request);
+  require(bool(submitted), "Cannot start bounded approval fixture");
+  const auto id = submitted.value_if()->run_id;
+  for (int round = 0; round <= 2; ++round) {
+    agent::host::run_view view;
+    for (int attempt = 0; attempt < 200; ++attempt) {
+      auto current = service.get_run({}, {id});
+      require(bool(current), "Cannot inspect bounded approval fixture");
+      view = *current.value_if();
+      // An in-flight resume still exposes the previous, already claimed approval.
+      if (view.status == ar::agent_run_status::waiting_for_approval || ar::terminal(view.status)) break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    if (round == 2) {
+      require(view.status == ar::agent_run_status::completed && provider->calls == 2 &&
+        client->requests == 4 && view.result.at("content") == "final from evidence",
+        "Resume reset the tool budget or the excess tool ran");
+      break;
+    }
+    require(view.status == ar::agent_run_status::waiting_for_approval && view.approval &&
+      provider->calls == round, "Missing per-call review");
+    const auto token = view.approval->approval_id;
+    const auto allow = service.resolve_approval({}, {id, view.revision, token, ar::approval_resolution::approved});
+    require(allow && service.resume_run({}, {id, allow.value_if()->revision, token}), "Could not resume review");
+  }
+}
+
 void domain_write_failure_stays_visible() {
   namespace ar = wuwe::agent::runtime;
   using host = wuwe::runtime::agent_host_service;
@@ -543,6 +589,7 @@ int main() {
     suggestions_are_run_local_and_transient();
     host_service_runs_a_durable_agent();
     host_service_cancels_pending_run();
+    approvals_do_not_reset_tool_windows();
     host_service_requires_and_resumes_approval(true);
     host_service_requires_and_resumes_approval(false);
     return 0;

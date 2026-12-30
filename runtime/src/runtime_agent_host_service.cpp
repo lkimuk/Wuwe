@@ -12,6 +12,7 @@
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <system_error>
 #include <utility>
 
 namespace wuwe::runtime {
@@ -174,6 +175,8 @@ struct agent_host_service::journal {
             event.data = plan ? plans::snapshot(*plan) : nlohmann::json::object();
           } else {
             if (outcome.metadata.contains("exit_code")) event.data["exit_code"] = outcome.metadata.at("exit_code");
+            if (outcome.error_code == std::errc::timed_out && outcome.metadata.contains("timeout_ms"))
+              event.data["timeout_ms"] = outcome.metadata.at("timeout_ms");
             if (!outcome.succeeded()) event.data["error"] = outcome.error_code.message();
           }
         }

@@ -298,6 +298,33 @@ void project_tool_rounds() {
     check(server.valid && !server.chat.empty() && ui.status() == "completed" && ui.approvalText().isEmpty() &&
       ui.messages().last().toMap()["content"] == "finished", "Tool loop failed before producing an answer");
   };
+  if (!QStandardPaths::findExecutable("git").isEmpty()) {
+    const auto git = project.filePath(".git");
+    check(QDir().mkpath(git + "/objects") && QDir().mkpath(git + "/refs/heads"), "Create Git fixture");
+    QFile head(git + "/HEAD"), version(project.filePath("VERSION"));
+    check(head.open(QIODevice::WriteOnly) && head.write("ref: refs/heads/main\n") > 0 &&
+      version.open(QIODevice::WriteOnly) && version.write("fixture-version\n") > 0, "Project files");
+    head.close();
+    version.close();
+    server.sequence = {{"git_branches", json::object()}, {"list_directory", {{"path", "."}}},
+      {"read_file", {{"path", "VERSION"}}}, {"run_shell", {{"command", "git --version"}}},
+      {"run_shell", {{"command", "git status --porcelain"}}}, {"run_shell", {{"command", "git diff --stat"}}},
+      {"run_shell", {{"command", "git rev-parse --is-inside-work-tree"}}},
+      {"run_shell", {{"command", "git symbolic-ref --short HEAD"}}},
+      {"run_shell", {{"command", "git status --short --branch"}}}};
+    run();
+    const auto& messages = server.chat.back().at("messages");
+    const auto& last = messages.back();
+    for (const auto& message : messages) {
+      if (message.at("role") != "tool") continue;
+      const auto result = json::parse(message.at("content").get<std::string>(), nullptr, false);
+      check(!result.is_discarded() && (!result.is_object() || result.value("ok", true)),
+        "A project tool failed before the final status query");
+    }
+    check(server.chat.size() == 10 && last.at("role") == "tool" &&
+      last.dump().find("?? VERSION") != std::string::npos && !server.chat.back().at("tools").empty(),
+      "Git status failed or a useful multi-round task stopped early");
+  }
   server.sequence = { { "update_plan",
                         { { "action", "start" },
                           { "goal", "Write and verify" },
@@ -325,6 +352,16 @@ void project_tool_rounds() {
           planned->task_plan.value("steps").toList().size() == 2 &&
           planned->task_plan.value("steps").toList().last().toMap()["status"] == "completed",
     "Project plan did not advance");
+
+  // Four errors are enough. The next proposed write must never reach the provider or disk.
+  server.sequence.assign(4, {"read_file", {{"path", "missing.txt"}}});
+  server.sequence.emplace_back("write_file", json{{"path", "not-run.txt"}, {"content", "not executed"}});
+  run();
+  const auto& final = server.chat.back();
+  check(server.chat.size() == 6 && !final.contains("tools") && !final.contains("tool_choice") &&
+    final.at("messages").back().at("role") == "user" && final.dump().find("not-run.txt") == std::string::npos &&
+    final.dump().find("missing.txt") != std::string::npos && !QFile::exists(project.filePath("not-run.txt")),
+    "Final answer lost evidence, advertised tools or executed the excess request");
 }
 
 void pending_workspace_recovery(workspace_catalog original, bool editsOnly = false) {
@@ -690,6 +727,12 @@ int main(int argc, char** argv) try {
 #endif
   if (!interpreter.isEmpty()) {
     automaticCommand("run_python_snippet", {{"code", "print(239 * 11)"}}, "2629");
+    automaticCommand("run_python_snippet", {{"code", "import time; time.sleep(5)"}, {"timeout_ms", 100}}, "timed_out");
+    const auto timeline = ui.messages();
+    check(std::any_of(timeline.begin(), timeline.end(), [](const auto& entry) {
+      const auto row = entry.toMap();
+      return row["state"] == "failed" && row["content"].toString().contains("timed out after 100 ms");
+    }), "Command timeout missing from the timeline");
   }
   const auto beforeMcp = server.handshakes;
   review("mcp_list_tools", {{"server", "web"}});
@@ -837,6 +880,6 @@ int main(int argc, char** argv) try {
   pending_approval_requires_original_key();
   return 0;
 } catch (const std::exception& error) {
-  qCritical("Service flow failed: %s", error.what());
+  std::fprintf(stderr, "Service flow failed: %s\n", error.what());
   return 1;
 }

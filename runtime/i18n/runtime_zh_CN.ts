@@ -1605,6 +1605,10 @@
         <translation>（退出码 %1）</translation>
     </message>
     <message>
+        <source> (timed out after %1 ms)</source>
+        <translation>（%1 毫秒后超时）</translation>
+    </message>
+    <message>
         <source>Run failed.</source>
         <translation>运行失败。</translation>
     </message>
